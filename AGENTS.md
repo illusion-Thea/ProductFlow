@@ -69,6 +69,7 @@ Production batches, fact versions, layered image versions, feedback, first-round
 
 ### 2.1 Workflow and Requirement Sources
 
+0. Begin each new task on a separate task branch/worktree from verified latest `develop`; read this worktree's guidelines. Keep root `main` as a stable comparison. Use the versioned [governance entry point](docs/agents/branch-governance.md) and [historical worktree inventory](docs/agents/worktrees.md). Long-lived promotions require passing current PR checks and explicit user approval for the exact PR/source SHA/target/base SHA; general development authorization is insufficient.
 1. Read this file, `.trellis/workflow.md`, and relevant `.trellis/spec/`. Preserve the managed block and existing task/developer records; follow the active Trellis workflow.
 2. Use backend/frontend spec indexes to load applicable database, error, component, state, type, quality, and DAG guidelines. Inspect the working tree and preserve unrelated user changes.
 3. Extension requirements follow [PRD V1.13](docs/garment/PRD.md), [Technical Design V1.6](docs/garment/TECH_DESIGN.md), and [the development entry point](docs/garment/DEVELOPMENT.md). Repository `docs/PRD.md` and `docs/ARCHITECTURE.md` describe the existing app. Read applicable FR/ACs; historical drafts do not override confirmed requirements.
