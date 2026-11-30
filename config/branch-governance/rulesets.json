@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "repository": "illusion-Thea/ProductFlow",
+  "status": "review-template-not-an-api-payload",
+  "task_base": "main",
+  "promotion_order": ["task", "develop", "release", "main"],
+  "retired_branch_names": ["test", "production"],
+  "freeze": {
+    "name": "productflow-long-lived-freeze",
+    "enforcement": "active",
+    "target": "branch",
+    "conditions": {"ref_name": {"include": ["refs/heads/develop", "refs/heads/release", "refs/heads/main"], "exclude": []}},
+    "bypass_actors": [],
+    "rules": [{"type": "update"}]
+  },
+  "single_developer_pr_parameters": {
+    "dismiss_stale_reviews_on_push": true,
+    "require_code_owner_review": false,
+    "require_last_push_approval": false,
+    "require_extra_approval_for_unattributed_changes": false,
+    "required_approving_review_count": 0,
+    "required_review_thread_resolution": true
+  },
+  "required_status_checks": {
+    "strict_required_status_checks_policy": false,
+    "do_not_enforce_on_create": false,
+    "checks": [
+      "Source policy",
+      "Governance (ubuntu-latest)",
+      "Governance (windows-latest)",
+      "Backend",
+      "Frontend"
+    ],
+    "integration_id": "OBSERVE_FROM_SUCCESSFUL_PR_CHECKS_BEFORE_APPLYING"
+  },
+  "preserve_rules": ["deletion", "non_fast_forward", "pull_request"],
+  "promotion": {"explicit_per_pr_source_base_target_approval": true, "restore_freeze_after_each_attempt": true}
+}

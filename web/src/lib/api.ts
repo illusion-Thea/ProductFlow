@@ -1,5 +1,16 @@
 import { normalizeApiErrorDetail } from "./apiErrors";
+import { clearExecutionIntent, executionIntent, executionPayloadHash, readExecutionIntent } from "./executionIntent";
+import type { ExecutionIntent } from "./executionIntent";
+import type { ExecutionRequestOutcome, SubmissionResolution } from "./types";
+import type { ExecutionAction, ExecutionSummary, PrototypeDraft, PrototypeExperiment, PrototypePlan, PrototypeStatus, PrototypeTask } from "./types";
 import type {
+  MaskAsset,
+  MaskInput,
+  CompositionDraft,
+  CompositionDraftInput,
+  CompositionParameters,
+  CompositionTemplate,
+  CopyPayloadV2,
   ApplyWorkflowTemplateGroupInput,
   CanvasTemplateSummary,
   CanvasTemplateListResponse,
@@ -39,6 +50,7 @@ import type {
 } from "./types";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") ?? "";
+export const verificationEnvironment = import.meta.env.VITE_VERIFICATION_ENVIRONMENT_ID as string | undefined;
 
 export class ApiError extends Error {
   status: number;
@@ -52,6 +64,24 @@ export class ApiError extends Error {
   }
 }
 
+export class PendingSubmissionError extends ApiError {
+  constructor(readonly originalPayload: unknown, readonly resume: () => Promise<unknown>) {
+    super(409, "submission_unresolved：上次提交尚未确认，请先恢复原提交。当前修改仍保留。");
+  }
+}
+
+export class MissingSubmissionPayloadError extends ApiError {
+  constructor(readonly resolve: () => Promise<SubmissionResolution>) {
+    super(409, "submission_unresolved：原提交内容不可用，请先核验原提交。当前修改仍保留。");
+  }
+}
+
+export class RecoveredSubmissionError extends ApiError {
+  constructor(readonly result: unknown) {
+    super(409, "previous_submission_recovered：上次提交已恢复；当前修改仍保留，请确认后再次提交。");
+  }
+}
+
 function toApiUrl(path: string): string {
   if (path.startsWith("http://") || path.startsWith("https://")) {
     return path;
@@ -61,12 +91,12 @@ function toApiUrl(path: string): string {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(toApiUrl(path), {
+    ...init,
     credentials: "include",
     headers: {
       ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...init?.headers,
     },
-    ...init,
   });
 
   if (!response.ok) {
@@ -86,8 +116,163 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+async function verifyExecutionEnvironment(): Promise<void> {
+  const identity = await request<{ environment_id: string; stub_only: boolean }>("/api/verification-context");
+  if (identity.environment_id !== verificationEnvironment || !identity.stub_only) throw new ApiError(409, "verification_environment_mismatch");
+}
+
+async function resolveOriginalSubmission(storageKey: string, scope: string, intent: ExecutionIntent): Promise<SubmissionResolution> {
+  await verifyExecutionEnvironment();
+  const current = readExecutionIntent(sessionStorage, storageKey);
+  if (current?.key !== intent.key || current.payloadHash !== intent.payloadHash) {
+    throw new ApiError(409, "submission_already_resolved：原提交已处理，请刷新查看结果。");
+  }
+  const [root_kind, root_id, action] = scope.split(":");
+  const outcome = await request<ExecutionRequestOutcome>(`/api/execution-requests/${intent.key}/resolve`, {
+    method: "POST", body: JSON.stringify({ root_kind, root_id, action, payload_sha256: intent.payloadHash }),
+  });
+  if (outcome.status !== "closed" && (outcome.status !== "committed" || outcome.response === undefined
+    || !Number.isInteger(outcome.response_status) || outcome.response_status < 200 || outcome.response_status >= 300)) {
+    throw new ApiError(503, "submission_unresolved_retry_same_key");
+  }
+  clearExecutionIntent(sessionStorage, storageKey, intent.key);
+  return outcome;
+}
+
+async function controlledWrite<T>(path: string, scope: string, payload: unknown, method = "POST", recoveryKey?: string): Promise<T> {
+  if (!verificationEnvironment) return request(path, { method, body: JSON.stringify(payload) });
+  await verifyExecutionEnvironment();
+  const storageKey = `productflow.execution:${verificationEnvironment}:${scope}`;
+  const [root_kind, root_id, action] = scope.split(":");
+  const query = new URLSearchParams({ root_kind, root_id, action });
+  const saved = readExecutionIntent(sessionStorage, storageKey);
+  if (recoveryKey && saved?.key !== recoveryKey) throw new ApiError(409, "submission_already_resolved：原提交已处理，请刷新查看结果。");
+  if (saved) {
+    // After reload, the server version may already have advanced. Reconcile the
+    // old intent before comparing new UI state; never create a replacement key.
+    const status = await request<ExecutionRequestOutcome<T>>(`/api/execution-requests/${saved.key}?${query}`);
+    if (status.status === "closed") {
+      clearExecutionIntent(sessionStorage, storageKey, saved.key);
+      throw new ApiError(409, "submission_closed：原提交已关闭，当前修改仍保留，请确认后再次提交。");
+    }
+    if (status.status === "committed" && status.response !== undefined) {
+      clearExecutionIntent(sessionStorage, storageKey, saved.key);
+      if (saved.payloadHash !== await executionPayloadHash(payload)) {
+        throw new RecoveredSubmissionError(status.response);
+      }
+      return status.response;
+    }
+    if (saved.payloadHash !== await executionPayloadHash(payload)) {
+      if (saved.payload === undefined) throw new MissingSubmissionPayloadError(() => resolveOriginalSubmission(storageKey, scope, saved));
+      throw new PendingSubmissionError(saved.payload, () => controlledWrite(path, scope, saved.payload, method, saved.key));
+    }
+  }
+  // A concurrent reconciliation may clear the store while lookup is in flight.
+  // Keep the captured key; recovery must never mint a replacement submission.
+  const intent = saved ?? await executionIntent(sessionStorage, storageKey, payload);
+  try {
+    const result = await request<T>(path, { method, body: JSON.stringify(payload), headers: { "Idempotency-Key": intent.key } });
+    clearExecutionIntent(sessionStorage, storageKey, intent.key);
+    return result;
+  } catch (error) {
+    if (error instanceof ApiError && error.status < 500) clearExecutionIntent(sessionStorage, storageKey, intent.key);
+    else {
+      let status: ExecutionRequestOutcome<T>;
+      try {
+        status = await request<ExecutionRequestOutcome<T>>(`/api/execution-requests/${intent.key}?${query}`);
+      } catch { throw error; /* Keep the original key after an unavailable lookup. */ }
+      if (status.status === "committed" && status.response !== undefined) {
+        clearExecutionIntent(sessionStorage, storageKey, intent.key);
+        return status.response;
+      }
+      if (status.status === "closed") {
+        clearExecutionIntent(sessionStorage, storageKey, intent.key);
+        throw new ApiError(409, "submission_closed：原提交已关闭，当前修改仍保留，请确认后再次提交。");
+      }
+    }
+    throw error;
+  }
+}
+
+function retainedSubmissionRecovery(path: string, scope: string): ApiError | null {
+  if (!verificationEnvironment) return null;
+  const storageKey = `productflow.execution:${verificationEnvironment}:${scope}`;
+  let saved: ExecutionIntent | null;
+  try { saved = readExecutionIntent(sessionStorage, storageKey); }
+  catch { return new ApiError(409, "submission_unresolved：无法读取原提交记录，当前修改仍保留。"); }
+  if (!saved) return null;
+  // Discovery is read-only and independent of the template catalog. Only an
+  // explicit recovery action may reconcile/replay this captured original key.
+  const original = saved;
+  return original.payload === undefined
+    ? new MissingSubmissionPayloadError(() => resolveOriginalSubmission(storageKey, scope, original))
+    : new PendingSubmissionError(original.payload, () => controlledWrite(path, scope, original.payload, "POST", original.key));
+}
+
 export const api = {
   toApiUrl,
+  getCompositionTemplates(): Promise<{ items: CompositionTemplate[] }> { return request("/api/composition-templates"); },
+  prepareMask(task: PrototypeTask, itemId: string, input: MaskInput): Promise<MaskAsset> {
+    return controlledWrite(`/api/prototype-tasks/${task.id}/items/${itemId}/masks`, `mask:${itemId}:prepare`, { ...input, expected_row_version: task.row_version });
+  },
+  confirmMask(task: PrototypeTask, mask: MaskAsset): Promise<ExecutionSummary> {
+    return controlledWrite(`/api/prototype-tasks/${task.id}/items/${mask.item_id}/masks/${mask.id}/confirm`, `mask:${mask.id}:confirm`, { expected_row_version: task.row_version, input_sha256: mask.input_sha256 });
+  },
+  getCompositionCreationRecovery(taskId: string, itemId: string): ApiError | null {
+    return retainedSubmissionRecovery(`/api/prototype-tasks/${taskId}/items/${itemId}/composition-drafts`, `composition:${itemId}:create`);
+  },
+  createCompositionDraft(task: PrototypeTask, itemId: string, input: CompositionDraftInput): Promise<CompositionDraft> {
+    return controlledWrite(`/api/prototype-tasks/${task.id}/items/${itemId}/composition-drafts`, `composition:${itemId}:create`, { ...input, expected_row_version: task.row_version });
+  },
+  saveCompositionDraft(draft: CompositionDraft, copy: CopyPayloadV2, parameters: CompositionParameters): Promise<CompositionDraft> {
+    return controlledWrite(`/api/prototype-tasks/${draft.task_id}/items/${draft.item_id}/composition-drafts/${draft.id}`, `composition:${draft.id}:update`, { expected_row_version: draft.row_version, copy_payload: copy, parameters }, "PATCH");
+  },
+  preflightComposition(draft: CompositionDraft): Promise<CompositionDraft> {
+    return controlledWrite(`/api/prototype-tasks/${draft.task_id}/items/${draft.item_id}/composition-drafts/${draft.id}/preflight`, `composition:${draft.id}:preflight`, { expected_row_version: draft.row_version });
+  },
+  confirmComposition(task: PrototypeTask, draft: CompositionDraft): Promise<ExecutionSummary> {
+    return controlledWrite(`/api/prototype-tasks/${task.id}/items/${draft.item_id}/composition-drafts/${draft.id}/confirm`, `composition:${draft.id}:confirm`, {
+      expected_row_version: task.row_version, expected_draft_row_version: draft.row_version,
+      content_language: draft.content_language, input_sha256: draft.preflight?.input_sha256,
+    });
+  },
+  getPrototypeExperiments(productId: string): Promise<{ items: PrototypeExperiment[] }> {
+    return request(`/api/prototype-experiments?product_id=${encodeURIComponent(productId)}`);
+  },
+  getPrototypeTasks(productId: string): Promise<{ items: PrototypeStatus[]; next_cursor: string | null }> {
+    return request(`/api/products/${productId}/prototype-tasks`);
+  },
+  getPrototypeTask(taskId: string): Promise<PrototypeTask> { return request(`/api/prototype-tasks/${taskId}`); },
+  getPrototypeStatus(taskId: string): Promise<PrototypeStatus> { return request(`/api/prototype-tasks/${taskId}/status`); },
+  getPrototypeCreationRecovery(productId: string): ApiError | null {
+    return retainedSubmissionRecovery(`/api/products/${productId}/prototype-tasks`, `product:${productId}:create-prototype`);
+  },
+  createPrototype(productId: string, experimentId: string, draft: PrototypeDraft): Promise<PrototypeTask> {
+    return controlledWrite(`/api/products/${productId}/prototype-tasks`, `product:${productId}:create-prototype`, { ...draft, experiment_run_id: experimentId });
+  },
+  savePrototypeDraft(task: PrototypeTask, draft: PrototypeDraft): Promise<PrototypeTask> {
+    return controlledWrite(`/api/prototype-tasks/${task.id}/draft`, `prototype:${task.id}:draft`, { ...draft, expected_row_version: task.row_version }, "PATCH");
+  },
+  preparePrototypeText(task: PrototypeTask): Promise<ExecutionSummary> {
+    return controlledWrite(`/api/prototype-tasks/${task.id}/text-preparations`, `prototype:${task.id}:text-preparations`, { expected_row_version: task.row_version, content_language: task.draft_content_language });
+  },
+  confirmPrototype(task: PrototypeTask, plan: PrototypePlan): Promise<PrototypeTask> {
+    return controlledWrite(`/api/prototype-tasks/${task.id}/confirm`, `prototype:${task.id}:confirm`, { expected_row_version: task.row_version, plan_id: plan.id, plan_sha256: plan.input_sha256, preview_revision: plan.preview_revision, content_language: plan.content_language });
+  },
+  generatePrototype(task: PrototypeTask, plan: PrototypePlan): Promise<{ operation_ids: string[] }> {
+    return controlledWrite(`/api/prototype-tasks/${task.id}/generate`, `prototype:${task.id}:generate`, { expected_row_version: task.row_version, accepted_plan_id: plan.id });
+  },
+  cancelPrototype(task: PrototypeTask): Promise<PrototypeTask> {
+    return controlledWrite(`/api/prototype-tasks/${task.id}/cancel`, `prototype:${task.id}:cancel`, { expected_row_version: task.row_version });
+  },
+  executeAction(operation: ExecutionSummary, action: ExecutionAction, acknowledge: boolean): Promise<unknown> {
+    const retryLegacy = action === "retry" && operation.source_kind !== "prototype";
+    const scope = retryLegacy ? `${operation.source_kind === "image_session" ? "image_task" : "workflow_run"}:${operation.retry_url.split("/").at(-2)}:retry` : `operation:${operation.operation_id}:${action}`;
+    return controlledWrite(action === "retry" ? operation.retry_url : `${operation.action_url}/${action}`, scope, {
+      expected_row_version: retryLegacy ? operation.root_row_version : operation.row_version,
+      acknowledge_possible_duplicate_charge: acknowledge,
+    });
+  },
   getSessionState(): Promise<SessionState> {
     return request<SessionState>("/api/auth/session");
   },
@@ -274,16 +459,13 @@ export const api = {
       tool_options?: ImageToolOptions | null;
     },
   ): Promise<ImageSessionDetail> {
-    return request(`/api/image-sessions/${sessionId}/generate`, {
-      method: "POST",
-      body: JSON.stringify(input),
-    });
+    return controlledWrite(`/api/image-sessions/${sessionId}/generate`, `image_session:${sessionId}:generate`, input);
   },
-  retryImageSessionGenerationTask(sessionId: string, taskId: string): Promise<ImageSessionDetail> {
-    return request(`/api/image-sessions/${sessionId}/generation-tasks/${taskId}/retry`, { method: "POST" });
+  retryImageSessionGenerationTask(sessionId: string, taskId: string, expectedVersion?: number): Promise<ImageSessionDetail> {
+    return controlledWrite(`/api/image-sessions/${sessionId}/generation-tasks/${taskId}/retry`, `image_task:${taskId}:retry`, { expected_row_version: expectedVersion });
   },
-  cancelImageSessionGenerationTask(sessionId: string, taskId: string): Promise<ImageSessionDetail> {
-    return request(`/api/image-sessions/${sessionId}/generation-tasks/${taskId}/cancel`, { method: "POST" });
+  cancelImageSessionGenerationTask(sessionId: string, taskId: string, expectedVersion?: number): Promise<ImageSessionDetail> {
+    return controlledWrite(`/api/image-sessions/${sessionId}/generation-tasks/${taskId}/cancel`, `image_task:${taskId}:cancel`, { expected_row_version: expectedVersion });
   },
   attachImageSessionAssetToProduct(
     sessionId: string,
@@ -422,15 +604,12 @@ export const api = {
     return request(`/api/workflow-nodes/${nodeId}`, { method: "DELETE" });
   },
   runProductWorkflow(productId: string, input?: { start_node_id?: string }): Promise<ProductWorkflow> {
-    return request(`/api/products/${productId}/workflow/run`, {
-      method: "POST",
-      body: JSON.stringify(input ?? {}),
-    });
+    return controlledWrite(`/api/products/${productId}/workflow/run`, `product:${productId}:run`, input ?? {});
   },
-  cancelProductWorkflowRun(productId: string, runId: string): Promise<ProductWorkflow> {
-    return request(`/api/products/${productId}/workflow/runs/${runId}/cancel`, { method: "POST" });
+  cancelProductWorkflowRun(productId: string, runId: string, expectedVersion?: number): Promise<ProductWorkflow> {
+    return controlledWrite(`/api/products/${productId}/workflow/runs/${runId}/cancel`, `workflow_run:${runId}:cancel`, { expected_row_version: expectedVersion });
   },
-  retryProductWorkflowRun(productId: string, runId: string): Promise<ProductWorkflow> {
-    return request(`/api/products/${productId}/workflow/runs/${runId}/retry`, { method: "POST" });
+  retryProductWorkflowRun(productId: string, runId: string, expectedVersion?: number): Promise<ProductWorkflow> {
+    return controlledWrite(`/api/products/${productId}/workflow/runs/${runId}/retry`, `workflow_run:${runId}:retry`, { expected_row_version: expectedVersion });
   },
 };
