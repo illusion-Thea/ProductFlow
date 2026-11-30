@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { ExecutionOperationList } from "../../components/ExecutionOperationList";
 import { ExecutionIntentRecovery } from "../../components/ExecutionIntentRecovery";
-import { api } from "../../lib/api";
+import { api, RecoveredSubmissionError } from "../../lib/api";
 import { executionErrorMessage } from "../../lib/executionErrors";
 import { useI18n } from "../../lib/preferences";
 import type { ContentLanguage, PrototypeDraft } from "../../lib/types";
@@ -12,7 +13,12 @@ export function PrototypeExecutionPanel({ controller }: { controller: ReturnType
   const { t } = useI18n();
   const [edit, setEdit] = useState<Partial<PrototypeDraft> | null>(null);
   const [experimentId, setExperimentId] = useState("");
+  const [recoveredTaskId, setRecoveredTaskId] = useState<string | null>(null);
+  const location = useLocation();
   const { task, mutation } = controller;
+  const recoveredResult = controller.error instanceof RecoveredSubmissionError ? controller.error.result : null;
+  const recoveredId = !task && recoveredResult && typeof recoveredResult === "object"
+    && "id" in recoveredResult && typeof recoveredResult.id === "string" ? recoveredResult.id : recoveredTaskId;
   const experiment = controller.experiments.data?.items.find((item) => item.id === (task?.experiment_run_id || experimentId)) ?? controller.experiments.data?.items[0];
   const draft: PrototypeDraft = { sku: task?.draft.sku ?? "", content_language: task?.draft_content_language ?? "zh-CN",
     source_asset_ids: task?.draft.evidence.map((item) => item.source_asset_id) ?? experiment?.source_asset_ids ?? [],
@@ -23,6 +29,8 @@ export function PrototypeExecutionPanel({ controller }: { controller: ReturnType
   const started = task?.slots.some((slot) => slot.first_attempt_id);
   const fieldClass = "rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-900";
   const buttonClass = "rounded border border-slate-300 px-3 py-1.5 disabled:opacity-40 dark:border-slate-600";
+  const recoveredParams = new URLSearchParams(location.search);
+  if (recoveredId) recoveredParams.set("prototype", recoveredId);
   if (!controller.enabled) return null;
   return <details className="shrink-0 border-b border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900" data-testid="prototype-panel">
     <summary className="cursor-pointer px-4 py-2 font-medium">{t("prototype.title")}</summary>
@@ -31,9 +39,20 @@ export function PrototypeExecutionPanel({ controller }: { controller: ReturnType
       {controller.loading && <p role="status">{t("app.loading")}</p>}
       {controller.error && <p role="alert" className="text-red-700 dark:text-red-300">{executionErrorMessage(controller.error, t)}</p>}
       <ExecutionIntentRecovery error={controller.error} onRecovered={async (result) => {
-        if (!task && result && typeof result === "object" && "id" in result && typeof result.id === "string") controller.selectTask(result.id);
+        if (!task && result && typeof result === "object" && "id" in result && typeof result.id === "string") {
+          // Refreshing the list can otherwise select its first item and remount
+          // this form. Keep B here and let the user open recovered A separately.
+          controller.selectTask("");
+          setRecoveredTaskId(result.id);
+        }
         mutation.reset(); await controller.refresh();
       }} />
+      {recoveredId && <p role="status">
+        {t("prototype.recoveredDraftKept")} {" "}
+        <Link className="underline" to={`${location.pathname}?${recoveredParams}`} target="_blank" rel="noopener noreferrer">
+          {t("prototype.openRecovered")}
+        </Link>
+      </p>}
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid gap-1">{t("prototype.task")}<select className={fieldClass} value={controller.taskId} onChange={(event) => { controller.selectTask(event.target.value); setEdit(null); }}>
           <option value="">{t("prototype.empty")}</option>{controller.tasks.data?.items.map((item) => <option key={item.id} value={item.id}>{item.id.slice(0, 8)}</option>)}

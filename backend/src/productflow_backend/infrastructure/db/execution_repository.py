@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import DBAPIError
@@ -95,6 +95,41 @@ def lock_stage(session: Session, stage_id: str) -> tuple[ExecutionOperation, Exe
     return operation, attempt, locked(session, ExecutionStage, stage_id)
 
 
+def has_blocking_item_operation(session: Session, operation: ExecutionOperation) -> bool:
+    """Check siblings under the root/item lock, excluding acknowledged retry history.
+
+    Only closed unknown ancestors are exempt. A newer or separate unknown still
+    requires its own decision; retrying an old failure must not bypass it.
+    """
+    if not operation.item_id:
+        return False
+    ancestors = (
+        select(ExecutionAttempt.id, ExecutionAttempt.previous_attempt_id, ExecutionAttempt.operation_id)
+        .where(ExecutionAttempt.id == operation.retry_of_attempt_id)
+        .cte("retry_ancestors", recursive=True)
+    )
+    ancestors = ancestors.union(
+        select(ExecutionAttempt.id, ExecutionAttempt.previous_attempt_id, ExecutionAttempt.operation_id)
+        .join(ancestors, ExecutionAttempt.id == ancestors.c.previous_attempt_id)
+    )
+    return session.scalar(
+        select(ExecutionOperation.id)
+        .where(
+            ExecutionOperation.item_id == operation.item_id,
+            ExecutionOperation.id != operation.id,
+            ExecutionOperation.state.in_(
+                ["queued", "running", "unknown", "awaiting_local_decision", "dispatch_blocked"]
+            ),
+            or_(
+                ExecutionOperation.state != "unknown",
+                ExecutionOperation.wait_closed_at.is_(None),
+                ExecutionOperation.id.not_in(select(ancestors.c.operation_id)),
+            ),
+        )
+        .limit(1)
+    ) is not None
+
+
 def append_event(
     session: Session,
     event_type: str,
@@ -145,6 +180,9 @@ def idempotent(
             )
         )
         if existing is not None and existing.response_json is not None:
+            if request_is_closed(existing):
+                session.rollback()
+                return 409, {"detail": "submission_closed"}
             conflict = existing.payload_sha256 != digest
             result = existing.response_status, existing.response_json
             session.rollback()
@@ -175,6 +213,9 @@ def idempotent(
             )
             .with_for_update()
         )
+        if request_is_closed(row):
+            session.rollback()
+            return 409, {"detail": "submission_closed"}
         if row.payload_sha256 != digest:
             raise ExecutionConflict("idempotency_payload_conflict")
         if row.response_json is not None:
@@ -201,3 +242,8 @@ def idempotent(
         session.rollback()
         raise ExecutionUnavailable("commit_result_unknown_query_or_retry_the_same_idempotency_key") from None
     return status, response
+
+
+def request_is_closed(row: RequestIdempotency) -> bool:
+    """A final per-key rejection fences unused requests without accepting work."""
+    return row.response_status == 409 and row.response_json == {"detail": "submission_closed"}

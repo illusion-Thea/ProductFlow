@@ -82,6 +82,9 @@ After implementation:
 - [ ] Tested with edge cases (null, empty, invalid)
 - [ ] Verified error handling at each boundary
 - [ ] Checked data survives round-trip
+- [ ] For recovered submissions, followed accepted responses through API reconciliation, error/result typing, query refresh, URL selection and component remounts; checked both create and update drafts.
+- [ ] For format upgrades, exercised existing persisted records as well as new records. A new-format fix does not establish recovery of old-format data.
+- [ ] For data migrations, compared legacy rows, successful asset associations and actual file hashes across active and terminal states; distinguished expected quarantine changes from unintended mutations.
 
 ---
 

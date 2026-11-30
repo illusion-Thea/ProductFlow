@@ -47,7 +47,10 @@ export function usePrototypeExecution(productId: string) {
     const plan = selectedPlan(task);
     if (!plan) throw new Error("prototype_preview_required");
     return command.action === "confirm" ? api.confirmPrototype(task, plan) : api.generatePrototype(task, plan);
-  }, onSuccess: refresh, onError: () => { void refresh(); }, retry: false });
+  }, onSuccess: refresh, onError: (_error, command) => {
+    if (command.action === "create") selectTask("");
+    void refresh();
+  }, retry: false });
   return { enabled, experiments, tasks, task, taskId, selectTask, refresh, mutation,
     loading: experiments.isLoading || tasks.isLoading || detail.isLoading,
     error: mutation.error ?? experiments.error ?? tasks.error ?? detail.error ?? status.error };

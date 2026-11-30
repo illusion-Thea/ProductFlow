@@ -304,11 +304,13 @@ setError(mutationError instanceof Error ? mutationError.message : "创建商品�
 ### 3. Contracts
 Keep null cost/wait/recovery values explicit. Unknown is a technical status, separate from business state. API requests preserve cookie credentials, JSON Content-Type and caller Idempotency-Key; FormData must retain browser boundary handling. Environment identity must match before every controlled write.
 `PrototypeStatus.operations_partial` marks a lightweight operation subset, not a replacement for full detail history. Workflow status merge retains additive `row_version` and node `execution` fields used by cancellation, retry and unknown polling.
+`ExecutionRequestOutcome<T>` distinguishes `not_found`, `closed`, and `committed`; only the last carries a business response. `SubmissionResolution` excludes lookup misses. `MissingSubmissionPayloadError.resolve()` requires an explicit original-key resolution and retains the key on uncertain or malformed responses. `RecoveredSubmissionError.result` carries an earlier accepted response while rejecting a newer draft submission; create-task consumers use that response for an explicit link without treating the newer draft as saved. Narrow unknown results before reading resource IDs.
 ### 4. Error matrix
 `executionErrorMessage` localizes known conflict, quota, authorization, uncertainty, input and isolation errors. Never render raw FastAPI detail arrays or classify unknown as zero-cost failure.
 ### 5. Cases
 Good: spreading RequestInit before merged headers retains JSON and idempotency headers. Base: same-key lookup returns the committed DTO after reload. Bad: spreading init last silently overwrites Content-Type and causes valid JSON to fail with 422.
 ### 6. Required evidence
 `executionApi.test.ts` asserts exact request headers and one POST after a lost response; strict build verifies new enum consumers. API integration asserts missing key/version 422 instead of globally adding them in test clients.
+Cover payload-bearing and digest-only intents, committed lookup before the recovery action, closure receipt loss, stale callbacks and unavailable/malformed resolution. Actual browser cases must verify draft retention, URL/component identity and the recovered-task link, including opening it without losing the draft.
 ### 7. Wrong versus correct
 Wrong: `{ headers: defaults, ...init }`. Correct: `{ ...init, credentials: 'include', headers: { ...jsonHeaders, ...init?.headers } }`.

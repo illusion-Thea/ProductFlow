@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from productflow_backend.application.execution.queries import operation_detail, operation_response
 from productflow_backend.application.execution.recovery import act_on_operation
+from productflow_backend.application.execution.submission_resolution import request_outcome, resolve_submission
 from productflow_backend.infrastructure.db.execution_models import (
     ExecutionArtifact,
     ExecutionOperation,
@@ -22,6 +23,7 @@ from productflow_backend.infrastructure.db.models import (
 from productflow_backend.infrastructure.logging import log_execution_event
 from productflow_backend.infrastructure.storage import LocalStorage
 from productflow_backend.presentation.deps import get_session, require_prototype_admin
+from productflow_backend.presentation.schemas.execution_requests import ResolveSubmissionRequest
 from productflow_backend.presentation.schemas.prototype_tasks import OperationActionRequest
 
 router = APIRouter(prefix="/api", tags=["execution"])
@@ -50,11 +52,7 @@ def require_action_payload(payload: OperationActionRequest | None) -> dict:
     return payload.model_dump(mode="json")
 
 
-@router.get("/execution-requests/{key}")
-def execution_request(
-    key: UUID, root_kind: str, root_id: str, action: str, request: Request, session: Session = Depends(get_session)
-):
-    actor = require_prototype_admin(request)
+def execution_request_scope(root_kind: str, root_id: str, action: str) -> str:
     allowed = {
         "product": {"create-prototype", "run"},
         "image_session": {"generate"},
@@ -65,21 +63,32 @@ def execution_request(
     }
     if action not in allowed.get(root_kind, set()):
         raise HTTPException(422, "unsupported_execution_query_scope")
+    return f"{root_kind}:{root_id}:{action}"
+
+
+@router.get("/execution-requests/{key}")
+def execution_request(
+    key: UUID, root_kind: str, root_id: str, action: str, request: Request, session: Session = Depends(get_session)
+):
+    actor = require_prototype_admin(request)
+    scope = execution_request_scope(root_kind, root_id, action)
     row = session.scalar(
         select(RequestIdempotency).where(
             RequestIdempotency.actor_scope == actor,
-            RequestIdempotency.route_scope == f"{root_kind}:{root_id}:{action}",
+            RequestIdempotency.route_scope == scope,
             RequestIdempotency.idempotency_key == str(key),
         )
     )
-    if not row or row.response_json is None:
-        return {"status": "not_found"}
-    return {
-        "status": "committed",
-        "resource_id": row.resource_id,
-        "response_status": row.response_status,
-        "response": row.response_json,
-    }
+    return request_outcome(row)
+
+
+@router.post("/execution-requests/{key}/resolve")
+def resolve_execution_request(
+    key: UUID, payload: ResolveSubmissionRequest, request: Request, session: Session = Depends(get_session)
+):
+    actor = require_prototype_admin(request)
+    scope = execution_request_scope(payload.root_kind, str(payload.root_id), payload.action)
+    return resolve_submission(session, actor=actor, route=scope, key=str(key), client_digest=payload.payload_sha256)
 
 
 @router.get("/execution-operations/{operation_id}", dependencies=[Depends(require_prototype_admin)])

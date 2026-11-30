@@ -1,5 +1,7 @@
 import { normalizeApiErrorDetail } from "./apiErrors";
 import { clearExecutionIntent, executionIntent, executionPayloadHash, readExecutionIntent } from "./executionIntent";
+import type { ExecutionIntent } from "./executionIntent";
+import type { ExecutionRequestOutcome, SubmissionResolution } from "./types";
 import type { ExecutionAction, ExecutionSummary, PrototypeDraft, PrototypeExperiment, PrototypePlan, PrototypeStatus, PrototypeTask } from "./types";
 import type {
   ApplyWorkflowTemplateGroupInput,
@@ -61,6 +63,18 @@ export class PendingSubmissionError extends ApiError {
   }
 }
 
+export class MissingSubmissionPayloadError extends ApiError {
+  constructor(readonly resolve: () => Promise<SubmissionResolution>) {
+    super(409, "submission_unresolved：原提交内容不可用，请先核验原提交。当前修改仍保留。");
+  }
+}
+
+export class RecoveredSubmissionError extends ApiError {
+  constructor(readonly result: unknown) {
+    super(409, "previous_submission_recovered：上次提交已恢复；当前修改仍保留，请确认后再次提交。");
+  }
+}
+
 function toApiUrl(path: string): string {
   if (path.startsWith("http://") || path.startsWith("https://")) {
     return path;
@@ -95,10 +109,32 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-async function controlledWrite<T>(path: string, scope: string, payload: unknown, method = "POST", recoveryKey?: string): Promise<T> {
-  if (!verificationEnvironment) return request(path, { method, body: JSON.stringify(payload) });
+async function verifyExecutionEnvironment(): Promise<void> {
   const identity = await request<{ environment_id: string; stub_only: boolean }>("/api/verification-context");
   if (identity.environment_id !== verificationEnvironment || !identity.stub_only) throw new ApiError(409, "verification_environment_mismatch");
+}
+
+async function resolveOriginalSubmission(storageKey: string, scope: string, intent: ExecutionIntent): Promise<SubmissionResolution> {
+  await verifyExecutionEnvironment();
+  const current = readExecutionIntent(sessionStorage, storageKey);
+  if (current?.key !== intent.key || current.payloadHash !== intent.payloadHash) {
+    throw new ApiError(409, "submission_already_resolved：原提交已处理，请刷新查看结果。");
+  }
+  const [root_kind, root_id, action] = scope.split(":");
+  const outcome = await request<ExecutionRequestOutcome>(`/api/execution-requests/${intent.key}/resolve`, {
+    method: "POST", body: JSON.stringify({ root_kind, root_id, action, payload_sha256: intent.payloadHash }),
+  });
+  if (outcome.status !== "closed" && (outcome.status !== "committed" || outcome.response === undefined
+    || !Number.isInteger(outcome.response_status) || outcome.response_status < 200 || outcome.response_status >= 300)) {
+    throw new ApiError(503, "submission_unresolved_retry_same_key");
+  }
+  clearExecutionIntent(sessionStorage, storageKey, intent.key);
+  return outcome;
+}
+
+async function controlledWrite<T>(path: string, scope: string, payload: unknown, method = "POST", recoveryKey?: string): Promise<T> {
+  if (!verificationEnvironment) return request(path, { method, body: JSON.stringify(payload) });
+  await verifyExecutionEnvironment();
   const storageKey = `productflow.execution:${verificationEnvironment}:${scope}`;
   const [root_kind, root_id, action] = scope.split(":");
   const query = new URLSearchParams({ root_kind, root_id, action });
@@ -107,16 +143,20 @@ async function controlledWrite<T>(path: string, scope: string, payload: unknown,
   if (saved) {
     // After reload, the server version may already have advanced. Reconcile the
     // old intent before comparing new UI state; never create a replacement key.
-    const status = await request<{ status: string; response?: T }>(`/api/execution-requests/${saved.key}?${query}`);
+    const status = await request<ExecutionRequestOutcome<T>>(`/api/execution-requests/${saved.key}?${query}`);
+    if (status.status === "closed") {
+      clearExecutionIntent(sessionStorage, storageKey, saved.key);
+      throw new ApiError(409, "submission_closed：原提交已关闭，当前修改仍保留，请确认后再次提交。");
+    }
     if (status.status === "committed" && status.response !== undefined) {
       clearExecutionIntent(sessionStorage, storageKey, saved.key);
       if (saved.payloadHash !== await executionPayloadHash(payload)) {
-        throw new ApiError(409, "previous_submission_recovered：上次提交已恢复；当前修改仍保留，请确认后再次提交。");
+        throw new RecoveredSubmissionError(status.response);
       }
       return status.response;
     }
     if (saved.payloadHash !== await executionPayloadHash(payload)) {
-      if (saved.payload === undefined) throw new ApiError(409, "submission_unresolved：原提交内容不可用，请先恢复原内容再重试。");
+      if (saved.payload === undefined) throw new MissingSubmissionPayloadError(() => resolveOriginalSubmission(storageKey, scope, saved));
       throw new PendingSubmissionError(saved.payload, () => controlledWrite(path, scope, saved.payload, method, saved.key));
     }
   }
@@ -130,13 +170,18 @@ async function controlledWrite<T>(path: string, scope: string, payload: unknown,
   } catch (error) {
     if (error instanceof ApiError && error.status < 500) clearExecutionIntent(sessionStorage, storageKey, intent.key);
     else {
+      let status: ExecutionRequestOutcome<T>;
       try {
-        const status = await request<{ status: string; response?: T }>(`/api/execution-requests/${intent.key}?${query}`);
-        if (status.status === "committed" && status.response !== undefined) {
-          clearExecutionIntent(sessionStorage, storageKey, intent.key);
-          return status.response;
-        }
-      } catch { /* Keep the original key; user retries the same intent after reconnection. */ }
+        status = await request<ExecutionRequestOutcome<T>>(`/api/execution-requests/${intent.key}?${query}`);
+      } catch { throw error; /* Keep the original key after an unavailable lookup. */ }
+      if (status.status === "committed" && status.response !== undefined) {
+        clearExecutionIntent(sessionStorage, storageKey, intent.key);
+        return status.response;
+      }
+      if (status.status === "closed") {
+        clearExecutionIntent(sessionStorage, storageKey, intent.key);
+        throw new ApiError(409, "submission_closed：原提交已关闭，当前修改仍保留，请确认后再次提交。");
+      }
     }
     throw error;
   }

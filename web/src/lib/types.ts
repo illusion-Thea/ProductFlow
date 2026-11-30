@@ -783,3 +783,8 @@ export interface PrototypeTask extends PrototypeStatus {
   draft: { sku: string | null; output_spec: PrototypeDraft["output_spec"]; evidence: { source_asset_id: string }[] };
   plans: PrototypePlan[]; artifacts: ExecutionArtifact[];
 }
+export type ExecutionRequestOutcome<T = unknown> =
+  | { status: "not_found" }
+  | { status: "closed" }
+  | { status: "committed"; response: T; response_status: number; resource_id: string | null };
+export type SubmissionResolution = Exclude<ExecutionRequestOutcome, { status: "not_found" }>;

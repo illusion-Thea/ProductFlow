@@ -8,6 +8,10 @@ export const LOCALE_STORAGE_KEY = "productflow.locale";
 
 export const zhCN = {
   "prototype.title": "原型验证",
+  "execution.resolveMissingIntent": "旧提交的原内容已丢失。核验将保留已接受的工作；若尚未接受，将关闭原提交编号并阻止其迟到执行。当前草稿不会自动提交。",
+  "execution.resolveIntent": "核验并解除阻塞",
+  "execution.resolvingIntent": "正在核验…",
+  "execution.intentResolved": "原提交已处理，当前修改仍保留；如需保存当前内容，请再次提交。",
   "execution.errorConflict": "状态已变化。草稿已保留，请刷新后重新确认操作。",
   "execution.errorUncertain": "提交结果尚未确认。请恢复连接后重试原操作，系统会查询原请求。",
   "execution.errorInput": "输入未通过校验。请检查 SKU、文案语言与预览版本；草稿已保留。",
@@ -31,6 +35,8 @@ export const zhCN = {
   "prototype.quota": "图像请求 {used}/{limit}",
   "prototype.save": "保存草稿",
   "prototype.create": "创建十位置任务",
+  "prototype.recoveredDraftKept": "上次任务已恢复，当前新草稿仍保留。",
+  "prototype.openRecovered": "打开已恢复任务",
   "prototype.text": "准备文案预览",
   "prototype.confirm": "确认当前预览",
   "prototype.generate": "提交十位置替身生成",
@@ -768,6 +774,10 @@ export const zhCN = {
 
 export const enUS: Record<keyof typeof zhCN, string> = {
   "prototype.title": "Prototype verification",
+  "execution.resolveMissingIntent": "The earlier payload is missing. Reconcile accepted work or close the unused original key to block late execution. Your current draft is not submitted.",
+  "execution.resolveIntent": "Resolve earlier submission",
+  "execution.resolvingIntent": "Resolving…",
+  "execution.intentResolved": "The earlier submission is resolved. Your current edits remain; submit again to save them.",
   "execution.errorConflict": "The state changed. Your draft is retained; refresh and confirm the action again.",
   "execution.errorUncertain": "Submission is unconfirmed. Reconnect and retry the original action to look up its request.",
   "execution.errorInput": "Check the SKU, copy language and preview version. Your draft is retained.",
@@ -791,6 +801,8 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   "prototype.quota": "Image requests {used}/{limit}",
   "prototype.save": "Save draft",
   "prototype.create": "Create ten-slot task",
+  "prototype.recoveredDraftKept": "The earlier task was recovered. Your new draft is preserved.",
+  "prototype.openRecovered": "Open recovered task",
   "prototype.text": "Prepare copy preview",
   "prototype.confirm": "Confirm this preview",
   "prototype.generate": "Submit ten synthetic slots",
@@ -1528,6 +1540,10 @@ export const enUS: Record<keyof typeof zhCN, string> = {
 
 export const jaJP: Record<keyof typeof zhCN, string> = {
   "prototype.title": "プロトタイプ検証",
+  "execution.resolveMissingIntent": "元の送信内容がありません。受理済みの処理を確認するか、未受理の送信番号を閉じて遅延実行を防ぎます。現在の下書きは送信しません。",
+  "execution.resolveIntent": "元の送信を確認して解除",
+  "execution.resolvingIntent": "確認中…",
+  "execution.intentResolved": "元の送信を処理しました。現在の変更は保持されています。保存するには再度送信してください。",
   "execution.errorConflict": "状態が変更されました。下書きは保持されています。更新して操作を再確認してください。",
   "execution.errorUncertain": "送信結果は未確認です。接続を回復して元の操作を再試行すると、元のリクエストを照会します。",
   "execution.errorInput": "SKU、文案の言語、プレビューバージョンを確認してください。下書きは保持されています。",
@@ -1551,6 +1567,8 @@ export const jaJP: Record<keyof typeof zhCN, string> = {
   "prototype.quota": "画像リクエスト {used}/{limit}",
   "prototype.save": "下書きを保存",
   "prototype.create": "10枠のタスクを作成",
+  "prototype.recoveredDraftKept": "前のタスクを復元しました。新しい下書きは保持されています。",
+  "prototype.openRecovered": "復元したタスクを開く",
   "prototype.text": "コピーのプレビューを作成",
   "prototype.confirm": "現在のプレビューを確定",
   "prototype.generate": "10枠の代替生成を送信",
@@ -2288,6 +2306,10 @@ export const jaJP: Record<keyof typeof zhCN, string> = {
 
 export const viVN = {
   "prototype.title": "Xác minh nguyên mẫu",
+  "execution.resolveMissingIntent": "Nội dung gửi trước đã mất. Kiểm tra tác vụ đã nhận hoặc đóng mã gửi chưa dùng để chặn thực thi muộn. Bản nháp hiện tại không được gửi.",
+  "execution.resolveIntent": "Xác minh và gỡ chặn",
+  "execution.resolvingIntent": "Đang xác minh…",
+  "execution.intentResolved": "Đã xử lý lần gửi trước. Thay đổi hiện tại vẫn được giữ; hãy gửi lại để lưu.",
   "execution.errorConflict": "Trạng thái đã thay đổi. Bản nháp được giữ lại; hãy làm mới và xác nhận lại thao tác.",
   "execution.errorUncertain": "Chưa xác nhận kết quả gửi. Kết nối lại và thử lại thao tác cũ để tra cứu yêu cầu ban đầu.",
   "execution.errorInput": "Hãy kiểm tra SKU, ngôn ngữ nội dung và phiên bản xem trước. Bản nháp được giữ lại.",
@@ -2311,6 +2333,8 @@ export const viVN = {
   "prototype.quota": "Yêu cầu ảnh {used}/{limit}",
   "prototype.save": "Lưu bản nháp",
   "prototype.create": "Tạo tác vụ 10 vị trí",
+  "prototype.recoveredDraftKept": "Đã khôi phục tác vụ trước. Bản nháp mới vẫn được giữ lại.",
+  "prototype.openRecovered": "Mở tác vụ đã khôi phục",
   "prototype.text": "Chuẩn bị nội dung xem trước",
   "prototype.confirm": "Xác nhận bản xem trước",
   "prototype.generate": "Gửi tạo 10 vị trí mô phỏng",

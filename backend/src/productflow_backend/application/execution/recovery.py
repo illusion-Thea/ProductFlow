@@ -21,6 +21,7 @@ from productflow_backend.infrastructure.db.execution_models import (
 )
 from productflow_backend.infrastructure.db.execution_repository import (
     append_event,
+    has_blocking_item_operation,
     lock_operation,
     lock_stage,
     lock_task,
@@ -62,15 +63,7 @@ def act_on_operation(session, operation_id: str, action: str, payload: dict, act
             payload.get("acknowledge_possible_duplicate_charge", False),
             attempt.terminal_at,
         )
-        if operation.item_id and session.scalar(
-            select(ExecutionOperation.id).where(
-                ExecutionOperation.item_id == operation.item_id,
-                ExecutionOperation.id != operation.id,
-                ExecutionOperation.state.in_(
-                    ["queued", "running", "unknown", "awaiting_local_decision", "dispatch_blocked"]
-                ),
-            )
-        ):
+        if has_blocking_item_operation(session, operation):
             raise ExecutionConflict("slot_already_active")
         if operation.source_kind != "prototype":
             raise ExecutionConflict("use_legacy_retry_endpoint")
@@ -127,15 +120,7 @@ def act_on_operation(session, operation_id: str, action: str, payload: dict, act
         else:
             if operation.release_id != get_settings().execution_release_id:
                 raise ExecutionConflict("compatible_execution_release_unavailable")
-            if operation.item_id and session.scalar(
-                select(ExecutionOperation.id).where(
-                    ExecutionOperation.item_id == operation.item_id,
-                    ExecutionOperation.id != operation.id,
-                    ExecutionOperation.state.in_(
-                        ["queued", "running", "unknown", "awaiting_local_decision", "dispatch_blocked"]
-                    ),
-                )
-            ):
+            if has_blocking_item_operation(session, operation):
                 raise ExecutionConflict("slot_already_active")
             if local.kind == "local_store":
                 key = local.stage_key.removeprefix("store:")

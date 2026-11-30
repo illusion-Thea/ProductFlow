@@ -68,7 +68,7 @@ def load_or_plan(run_id: str) -> dict:
             "stub": 29294,
         },
         "database_role": role,
-        "databases": [role, role + "_migration", role + "_fresh", role + "_fresh_final"],
+        "databases": [role, role + "_migration", role + "_fresh", role + "_fresh_final", role + "_legacy_matrix"],
         "cookie_name": f"m101_{run_id}_session",
         "queue": f"m101_{run_id}",
         "redis_namespace": f"productflow:m101:{run_id}",
