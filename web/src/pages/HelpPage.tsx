@@ -1211,8 +1211,6 @@ const NAV_GROUPS_EN: NavGroup[] = [
 ];
 
 const HELP_DOC_JA_TRANSLATIONS: Record<string, string> = {
-  "说明": "説明",
-  "位置": "位置",
   "ProductFlow 文档概览": "ProductFlow ドキュメント概要",
   "ProductFlow 是单管理员自托管的商品素材工作台，用于把商品资料、参考图、文案和图片生成流程组织在一个可追踪的工作台中。":
     "ProductFlow は単一管理者で自ホストする商品素材ワークベンチです。商品データ、参考画像、コピー、画像生成フローを、追跡できる1つのワークスペースに整理します。",
@@ -1286,7 +1284,7 @@ const HELP_DOC_JA_TRANSLATIONS: Record<string, string> = {
   "画布工作台": "キャンバスワークベンチ",
   "界面结构": "画面構成",
   "区域": "領域",
-
+  "说明": "説明",
   "画布": "キャンバス",
   "展示商品、参考图、文案和生图节点，以及节点之间的连接线。":
     "商品、参考画像、コピー、画像生成ノードと、ノード間の接続線を表示します。",
@@ -1384,7 +1382,7 @@ const HELP_DOC_JA_TRANSLATIONS: Record<string, string> = {
   "模板按电商出图场景组织。创建商品时可用模板初始化画布，进入工作台后也可继续添加同一套场景模板。":
     "テンプレートは EC 画像シーン別に整理されています。商品作成時にキャンバスを初期化でき、ワークベンチ内でも同じシーンテンプレートを追加できます。",
   "模板用法": "テンプレートの使い方",
-
+  "位置": "場所",
   "新建商品": "新規商品",
   "选择一个场景模板初始化画布。": "シーンテンプレートを1つ選んでキャンバスを初期化します。",
   "继续添加同一套内置场景模板；商品资料节点会自动复用当前画布已有节点。":
@@ -1775,8 +1773,6 @@ const HELP_DOC_JA_TRANSLATIONS: Record<string, string> = {
 };
 
 const HELP_DOC_VI_TRANSLATIONS: Record<string, string> = {
-  "说明": "Giải thích",
-  "位置": "Vị trí",
   "ProductFlow 文档概览": "Tổng quan tài liệu ProductFlow",
   "ProductFlow 是单管理员自托管的商品素材工作台，用于把商品资料、参考图、文案和图片生成流程组织在一个可追踪的工作台中。": "ProductFlow là bàn làm việc tài liệu sản phẩm tự lưu trữ của một quản trị viên, được sử dụng để sắp xếp thông tin sản phẩm, hình ảnh tham chiếu, quá trình nội dung và tạo hình ảnh thành một bàn làm việc có thể theo dõi.",
   "入门": "Bắt đầu",
@@ -1831,7 +1827,7 @@ const HELP_DOC_VI_TRANSLATIONS: Record<string, string> = {
   "画布工作台": "Canvas workbench",
   "界面结构": "Cấu trúc giao diện",
   "区域": "khu vực",
-
+  "说明": "Mô tả",
   "画布": "Canvas",
   "展示商品、参考图、文案和生图节点，以及节点之间的连接线。": "Hiển thị các sản phẩm, hình ảnh tham chiếu, nội dung và các node hình ảnh thô, cũng như các đường kết nối giữa các node.",
   "详情": "Chi tiết",
@@ -1899,7 +1895,7 @@ const HELP_DOC_VI_TRANSLATIONS: Record<string, string> = {
   "如果当前节点有未保存草稿，切换选择前页面会先尝试保存。": "Nếu có một bản nháp chưa được lưu trên node hiện tại, trang sẽ cố gắng lưu nó trước khi chuyển lựa chọn.",
   "模板按电商出图场景组织。创建商品时可用模板初始化画布，进入工作台后也可继续添加同一套场景模板。": "Các mẫu được sắp xếp theo kịch bản xuất bản hình ảnh thương mại điện tử. Khi tạo sản phẩm, bạn có thể khởi tạo canvas bằng một mẫu và bạn có thể tiếp tục thêm cùng một bộ mẫu cảnh sau khi vào bàn làm việc.",
   "模板用法": "Sử dụng mẫu",
-
+  "位置": "vị trí",
   "新建商品": "Tạo sản phẩm mới",
   "选择一个场景模板初始化画布。": "Chọn một mẫu cảnh để khởi tạo canvas.",
   "继续添加同一套内置场景模板；商品资料节点会自动复用当前画布已有节点。": "Tiếp tục thêm cùng một bộ mẫu cảnh dựng sẵn; các node dữ liệu sản phẩm sẽ tự động sử dụng lại các node hiện có trên canvas hiện tại.",
