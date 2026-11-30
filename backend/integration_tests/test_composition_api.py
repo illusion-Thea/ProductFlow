@@ -8,6 +8,7 @@ from composition_support import call_evidence, confirm_local, local_draft, post,
 from sqlalchemy import select
 from test_execution_vertical import drain_inline
 
+from productflow_backend.domain.model_execution import canonical_hash
 from productflow_backend.infrastructure.db.execution_models import ExecutionArtifact, ExecutionAttempt, ExecutionStage
 from productflow_backend.infrastructure.db.session import get_session_factory
 from productflow_backend.infrastructure.storage import LocalStorage
@@ -21,6 +22,67 @@ def file_hashes(task):
         return {
             row.id: hashlib.sha256(LocalStorage().resolve(row.storage_path).read_bytes()).hexdigest() for row in rows
         }
+
+
+def test_composition_digest_resolution_preserves_each_original_action_without_model_requests(synthetic_case):
+    client, url, operations, template = start_composition(synthetic_case)
+    drain_inline(operations)
+    _, source = local_draft(client, url, template)
+    before_calls = call_evidence(synthetic_case["experiment_run_id"])
+
+    def resolve_action(action, root_id, method, path, payload, expected_status):
+        scope = {"root_kind": "composition", "root_id": root_id, "action": action}
+        resolution = {**scope, "payload_sha256": canonical_hash(payload)}
+        task_before = client.get(url).json()
+        closed_key = str(uuid4())
+        closed = client.post(f"/api/execution-requests/{closed_key}/resolve", json=resolution)
+        assert closed.status_code == 200 and closed.json() == {"status": "closed"}, closed.text
+        late = client.request(method, path, json=payload, headers={"Idempotency-Key": closed_key})
+        assert late.status_code == 409 and late.json()["detail"] == "submission_closed", late.text
+        assert client.get(url).json() == task_before
+
+        accepted_key = str(uuid4())
+        accepted = client.request(method, path, json=payload, headers={"Idempotency-Key": accepted_key})
+        assert accepted.status_code == expected_status, accepted.text
+        accepted_task = client.get(url).json()
+        recovered = client.post(f"/api/execution-requests/{accepted_key}/resolve", json=resolution)
+        assert recovered.status_code == 200, recovered.text
+        resource_id = accepted.json()["operation_id"] if action == "confirm" else task_before["id"]
+        assert recovered.json() == {
+            "status": "committed", "response": accepted.json(),
+            "response_status": expected_status, "resource_id": resource_id,
+        }
+        assert client.get(f"/api/execution-requests/{accepted_key}", params=scope).json() == recovered.json()
+        assert client.get(url).json() == accepted_task
+        assert call_evidence(synthetic_case["experiment_run_id"]) == before_calls
+        return accepted.json()
+
+    collection = f"{url}/items/{source['item_id']}/composition-drafts"
+    payload = {
+        name: source[name]
+        for name in (
+            "base_artifact_id", "parent_composite_id", "copy_payload",
+            "content_language", "template_version_id", "parameters",
+        )
+    }
+    payload["expected_row_version"] = client.get(url).json()["row_version"]
+    draft = resolve_action("create", source["item_id"], "POST", collection, payload, 201)
+    draft_url = collection + "/" + draft["id"]
+    draft = resolve_action("update", draft["id"], "PATCH", draft_url, {
+        "expected_row_version": draft["row_version"], "copy_payload": draft["copy_payload"],
+        "parameters": {**draft["parameters"], "font_size": 30},
+    }, 200)
+    prepared = resolve_action("preflight", draft["id"], "POST", draft_url + "/preflight", {
+        "expected_row_version": draft["row_version"],
+    }, 200)
+    assert prepared["preflight"]["ready"]
+    operation = resolve_action("confirm", draft["id"], "POST", draft_url + "/confirm", {
+        "expected_row_version": client.get(url).json()["row_version"],
+        "expected_draft_row_version": prepared["row_version"],
+        "content_language": prepared["content_language"], "input_sha256": prepared["preflight"]["input_sha256"],
+    }, 202)
+    drain_inline([operation["operation_id"]])
+    assert call_evidence(synthetic_case["experiment_run_id"]) == before_calls
 
 
 def test_four_independent_edits_preserve_all_bases_other_slots_and_request_counts(synthetic_case):

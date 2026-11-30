@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 import sqlalchemy as sa
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from legacy_migration_fixture import QUARANTINED_TABLES, STATES, digest, file_hashes, seed_legacy_history, snapshot
 
 from alembic import command
@@ -21,6 +22,7 @@ def test_all_legacy_states_inputs_and_successful_outputs_survive_migration(monke
     evidence = Path(data["run_root"]) / "evidence/migration-legacy-matrix.json"
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+    assert ScriptDirectory.from_config(config).get_heads() == ["20261124_0035"]
     monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
     get_settings.cache_clear()
 

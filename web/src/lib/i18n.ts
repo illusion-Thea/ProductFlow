@@ -7,6 +7,10 @@ export const DEFAULT_LOCALE: Locale = "zh-CN";
 export const LOCALE_STORAGE_KEY = "productflow.locale";
 
 export const zhCN = {
+  "composition.templatesLoading": "正在加载合成模板，暂不能创建新任务。",
+  "composition.templatesFailed": "合成模板加载失败，请重试；当前草稿已保留。",
+  "composition.templatesEmpty": "暂无可用合成模板，请配置模板后重试。",
+  "composition.templatesRetry": "重新加载模板",
   "composition.drafts": "合成草稿",
   "composition.chooseDraft": "选择已保存草稿",
   "composition.draftVersion": "草稿 {number}",
@@ -829,6 +833,10 @@ export const zhCN = {
 } as const;
 
 export const enUS: Record<keyof typeof zhCN, string> = {
+  "composition.templatesLoading": "Loading composition templates. New tasks are temporarily unavailable.",
+  "composition.templatesFailed": "Composition templates failed to load. Retry; your draft is retained.",
+  "composition.templatesEmpty": "No composition templates are available. Configure a template and retry.",
+  "composition.templatesRetry": "Reload templates",
   "composition.drafts": "Composition drafts",
   "composition.chooseDraft": "Select a saved draft",
   "composition.draftVersion": "Draft {number}",
@@ -1651,6 +1659,10 @@ export const enUS: Record<keyof typeof zhCN, string> = {
 };
 
 export const jaJP: Record<keyof typeof zhCN, string> = {
+  "composition.templatesLoading": "合成テンプレートを読み込み中です。新規タスクはまだ作成できません。",
+  "composition.templatesFailed": "合成テンプレートを読み込めませんでした。下書きは保持されています。再試行してください。",
+  "composition.templatesEmpty": "使用できる合成テンプレートがありません。設定後に再試行してください。",
+  "composition.templatesRetry": "テンプレートを再読み込み",
   "composition.drafts": "合成下書き",
   "composition.chooseDraft": "保存済み下書きを選択",
   "composition.draftVersion": "下書き {number}",
@@ -2473,6 +2485,10 @@ export const jaJP: Record<keyof typeof zhCN, string> = {
 };
 
 export const viVN = {
+  "composition.templatesLoading": "Đang tải mẫu ghép ảnh. Chưa thể tạo tác vụ mới.",
+  "composition.templatesFailed": "Không tải được mẫu ghép ảnh. Bản nháp được giữ lại; hãy thử lại.",
+  "composition.templatesEmpty": "Chưa có mẫu ghép ảnh. Hãy cấu hình mẫu rồi thử lại.",
+  "composition.templatesRetry": "Tải lại mẫu",
   "composition.drafts": "Bản nháp ghép ảnh",
   "composition.chooseDraft": "Chọn bản nháp đã lưu",
   "composition.draftVersion": "Bản nháp {number}",

@@ -8,8 +8,8 @@ import { CompositionEditor } from "./CompositionEditor";
 import { compositionBlocked } from "./compositionAdmission";
 import { usePrototypeComposition } from "./usePrototypeComposition";
 
-export function PrototypeCompositionPanel({ task, templates, refresh }: {
-  task: PrototypeTask; templates: CompositionTemplate[]; refresh: () => Promise<void>;
+export function PrototypeCompositionPanel({ task, templates, templatesReady, refresh }: {
+  task: PrototypeTask; templates: CompositionTemplate[]; templatesReady: boolean; refresh: () => Promise<void>;
 }) {
   const { t } = useI18n();
   const [itemId, setItemId] = useState(task.slots[0]?.id ?? "");
@@ -26,6 +26,7 @@ export function PrototypeCompositionPanel({ task, templates, refresh }: {
   const slot = task.plans.find((plan) => plan.id === task.current_plan_id)?.slots.find((row) => row.item_id === itemId);
   const busy = control.mutation.isPending;
   const closed = ["cancelling", "cancelled"].includes(task.business_state);
+  const creationRecovery = !closed && itemId ? api.getCompositionCreationRecovery(task.id, itemId) : null;
   const active = compositionBlocked(task.operations, base?.attempt_id);
   const draftActive = compositionBlocked(task.operations, task.artifacts.find((row) => row.id === draft?.base_artifact_id)?.attempt_id);
   const field = "min-w-0 rounded border border-slate-300 bg-white p-2 dark:border-slate-600 dark:bg-slate-900";
@@ -57,13 +58,13 @@ export function PrototypeCompositionPanel({ task, templates, refresh }: {
         </> : <p className="rounded bg-slate-50 p-6 dark:bg-slate-800">{t("composition.empty")}</p>}
       </div>
       <div className="space-y-3">
-        {control.mutation.error && <p role="alert" className="text-red-700 dark:text-red-300">{executionErrorMessage(control.mutation.error, t)}</p>}
-        <ExecutionIntentRecovery key={control.mutation.submittedAt} error={control.mutation.error} onRecovered={async () => {
+        {(control.mutation.error ?? creationRecovery) && <p role="alert" className="text-red-700 dark:text-red-300">{executionErrorMessage(control.mutation.error ?? creationRecovery, t)}</p>}
+        <ExecutionIntentRecovery key={control.mutation.submittedAt} error={creationRecovery ?? control.mutation.error} onRecovered={async () => {
           if (draft) control.setDraftId(draft.id);
           control.mutation.reset(); await refresh();
         }} />
-        <button type="button" className="rounded border border-slate-300 px-3 py-2 disabled:opacity-40 dark:border-slate-600" disabled={busy || closed || active || !base || !template || !slot} onClick={() => {
-          if (!base || !template || !slot) return;
+        <button type="button" className="rounded border border-slate-300 px-3 py-2 disabled:opacity-40 dark:border-slate-600" disabled={busy || closed || active || !templatesReady || !base || !template || !slot} onClick={() => {
+          if (!templatesReady || !base || !template || !slot) return;
           if (draft) control.setDraftId(draft.id);
           const parent = version?.base_artifact_id === base.id ? version : undefined;
           control.mutation.mutate({ action: "create", itemId, input: {

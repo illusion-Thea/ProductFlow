@@ -854,7 +854,7 @@ run's immutable storage, retaining SHA-256 and face index. Run the composition u
 ### 1. Scope
 All M1-01 validation uses `scripts/verify_m101.py`; native PostgreSQL and Redis are dedicated per-run instances. No real model or current business stack is permitted. The equivalent Ruff/pytest commands run through this runner instead of loading `.env.dev`.
 ### 2. Commands
-`print-plan`, `prepare`, `preflight`, `migrate --stage expand|data|head`, `seed`, `run --mode unit|integration -- ...`, `start-app`, `start-web`, `pause-delivery`, `resume-delivery`, `m102-ui`, `stop` require `--run-id`. `add-fixture --fixture-suffix <name>` adds an empty registered database and never adopts or resets an existing one.
+`print-plan`, `prepare`, `prepare-web`, `preflight`, `migrate --stage expand|data|head`, `seed`, `run --mode unit|integration -- ...`, `start-app`, `start-web`, `pause-delivery`, `resume-delivery`, `m102-ui`, `stop` require `--run-id`. `add-fixture --fixture-suffix <name>` adds an empty registered database and never adopts or resets an existing one.
 New runs include a `legacy_matrix` database. Older manifests need `add-fixture --fixture-suffix legacy_matrix` before the complete migration suite. Never substitute an already-upgraded database for a fresh old-schema preservation fixture.
 ### 3. Contracts
 Verify PG system identity/role/database comments, Redis marker/directory/namespace, storage paths, loopback proxy and unique cookie. Python guards install before business imports; libpq needs a separate native-driver guard. Unit mode prohibits real sockets; integration requires registered PG/Redis. Evidence, caches and build output stay under the run root.

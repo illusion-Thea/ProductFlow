@@ -1,7 +1,7 @@
-import type { ExecutionIntent } from "./executionIntent";
-import type { ExecutionRequestOutcome, SubmissionResolution } from "./types";
 import { normalizeApiErrorDetail } from "./apiErrors";
 import { clearExecutionIntent, executionIntent, executionPayloadHash, readExecutionIntent } from "./executionIntent";
+import type { ExecutionIntent } from "./executionIntent";
+import type { ExecutionRequestOutcome, SubmissionResolution } from "./types";
 import type { ExecutionAction, ExecutionSummary, PrototypeDraft, PrototypeExperiment, PrototypePlan, PrototypeStatus, PrototypeTask } from "./types";
 import type {
   CompositionDraft,
@@ -192,9 +192,27 @@ async function controlledWrite<T>(path: string, scope: string, payload: unknown,
   }
 }
 
+function retainedSubmissionRecovery(path: string, scope: string): ApiError | null {
+  if (!verificationEnvironment) return null;
+  const storageKey = `productflow.execution:${verificationEnvironment}:${scope}`;
+  let saved: ExecutionIntent | null;
+  try { saved = readExecutionIntent(sessionStorage, storageKey); }
+  catch { return new ApiError(409, "submission_unresolved：无法读取原提交记录，当前修改仍保留。"); }
+  if (!saved) return null;
+  // Discovery is read-only and independent of the template catalog. Only an
+  // explicit recovery action may reconcile/replay this captured original key.
+  const original = saved;
+  return original.payload === undefined
+    ? new MissingSubmissionPayloadError(() => resolveOriginalSubmission(storageKey, scope, original))
+    : new PendingSubmissionError(original.payload, () => controlledWrite(path, scope, original.payload, "POST", original.key));
+}
+
 export const api = {
   toApiUrl,
   getCompositionTemplates(): Promise<{ items: CompositionTemplate[] }> { return request("/api/composition-templates"); },
+  getCompositionCreationRecovery(taskId: string, itemId: string): ApiError | null {
+    return retainedSubmissionRecovery(`/api/prototype-tasks/${taskId}/items/${itemId}/composition-drafts`, `composition:${itemId}:create`);
+  },
   createCompositionDraft(task: PrototypeTask, itemId: string, input: CompositionDraftInput): Promise<CompositionDraft> {
     return controlledWrite(`/api/prototype-tasks/${task.id}/items/${itemId}/composition-drafts`, `composition:${itemId}:create`, { ...input, expected_row_version: task.row_version });
   },
@@ -218,6 +236,9 @@ export const api = {
   },
   getPrototypeTask(taskId: string): Promise<PrototypeTask> { return request(`/api/prototype-tasks/${taskId}`); },
   getPrototypeStatus(taskId: string): Promise<PrototypeStatus> { return request(`/api/prototype-tasks/${taskId}/status`); },
+  getPrototypeCreationRecovery(productId: string): ApiError | null {
+    return retainedSubmissionRecovery(`/api/products/${productId}/prototype-tasks`, `product:${productId}:create-prototype`);
+  },
   createPrototype(productId: string, experimentId: string, draft: PrototypeDraft): Promise<PrototypeTask> {
     return controlledWrite(`/api/products/${productId}/prototype-tasks`, `product:${productId}:create-prototype`, { ...draft, experiment_run_id: experimentId });
   },

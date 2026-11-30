@@ -15,6 +15,12 @@ Central API methods: `getCompositionTemplates`, `createCompositionDraft`, `saveC
 
 The prototype controller owns template queries and refreshes `prototype-task`, `prototype-status`, `prototype-tasks` and
 `prototype-experiments`. Lightweight status never replaces full composite/draft history; terminal changes invalidate detail.
+Template catalog loading, failure and an empty catalog are explicit states with a retry action. New prototype tasks and new
+local composition drafts require an available template; catalog failure never clears editor input, hides history or blocks
+original-intent recovery/cancellation. Refresh retries the catalog without awaiting it in business mutation callbacks, so a
+stalled catalog cannot leave a successful save pending. Saved drafts retain their frozen template inputs. Discover retained
+create intents directly through the centralized API helper after reload; this read-only discovery never creates a key or
+sends a request. Recovery explicitly reconciles/replays the captured original key even when templates are unavailable.
 The composition controller owns mutations. The editor keeps unsaved text/parameters locally and never clears them on a failed write.
 Server draft IDs bind editor instances; creating a draft must wait for that draft to load before editing its fields.
 
@@ -54,7 +60,7 @@ Bad: flatten structured copy into a summary, translate on locale change, or opti
 
 `compositionText.test.ts` checks full field mapping and metadata-preserving edits. Controlled-write tests retain cookie, key and
 same-intent recovery behavior. `scripts/m102_ui_regression.mjs` verifies actual saved drafts, overflow/missing glyphs, zero-call edits,
-same-byte browser downloads, desktop light and mobile dark layouts. New tasks remain visibly expanded after the URL changes.
+same-byte browser downloads, desktop light and resized desktop dark layouts. New tasks remain visibly expanded after the URL changes.
 Invoke it through `verify_m101.py m102-ui`: outer-runner delivery control holds a real local operation pending for at least
 three status polls. Assert that full history is not repeatedly fetched, old versions/preview remain visible throughout, and
 completion refreshes the version list without manual refresh or replacing the selected preview. Do not substitute a single
