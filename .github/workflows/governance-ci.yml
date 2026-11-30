@@ -55,10 +55,7 @@ jobs:
       ADMIN_ACCESS_KEY: ci-unit-tests-only
       SETTINGS_ACCESS_TOKEN: ci-unit-tests-settings-only
       SESSION_SECRET: ci-unit-tests-session-secret-not-deployed
-      DATABASE_URL: sqlite:///${{ runner.temp }}/productflow-ci.db
       REDIS_URL: redis://127.0.0.1:1/0
-      STORAGE_ROOT: ${{ runner.temp }}/productflow-storage
-      LOG_DIR: ${{ runner.temp }}/productflow-logs
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -71,6 +68,10 @@ jobs:
       - run: uv run --directory backend --no-sync ruff check .
       - run: uv run --directory backend --no-sync ruff check --config pyproject.toml ../scripts/governance.py ../scripts/git_governance ../tests/governance
       - run: uv run --directory backend --no-sync pytest
+        env:
+          DATABASE_URL: sqlite:///${{ runner.temp }}/productflow-ci.db
+          STORAGE_ROOT: ${{ runner.temp }}/productflow-storage
+          LOG_DIR: ${{ runner.temp }}/productflow-logs
 
   frontend:
     name: Frontend
