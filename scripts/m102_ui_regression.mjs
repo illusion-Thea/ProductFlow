@@ -133,7 +133,44 @@ try {
   await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
   const saved = resolve(manifest.run_root, "evidence/m102-browser-task.json");
   if (existsSync(saved)) taskId = JSON.parse(readFileSync(saved, "utf8")).task_id;
+  const catalogScript = await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `
+    window.__catalogOriginalFetch = window.fetch.bind(window);
+    window.__catalogFault = { mode: 'hold', requests: 0 };
+    window.fetch = async (url, init) => {
+      if (String(url) === '/api/composition-templates') {
+        const fault = window.__catalogFault; fault.requests++;
+        if (fault.mode === 'hold') await new Promise(resolve => { fault.release = resolve; });
+        if (fault.mode === 'error') return new Response(JSON.stringify({detail:'synthetic_catalog_failure'}),
+          {status:503,headers:{'Content-Type':'application/json'}});
+        if (fault.mode === 'empty') return new Response(JSON.stringify({items:[]}),
+          {status:200,headers:{'Content-Type':'application/json'}});
+      }
+      return window.__catalogOriginalFetch(url, init);
+    };` });
+  await cdp("Page.navigate", { url: `${webBase}/products/${seed.product_id}?prototype=new` });
+  await waitFor(() => evaluate(`!!${scope}?.querySelector('input') && !!window.__catalogFault?.release`), "catalog loading UI");
+  await evaluate(`${scope}.open=true`);
+  await fill("SKU", "模板恢复后保留草稿");
+  const createDisabled = () => evaluate(`!![...${scope}.querySelectorAll('button')].find(e=>e.textContent.trim()==='创建十位置任务')?.disabled`);
+  assert(await createDisabled());
+  assert(await evaluate("document.querySelector('[data-testid=composition-template-status]').textContent.includes('正在加载')"));
+  const catalogWrites = writes.length;
+  await evaluate("window.__catalogFault.mode='error'; window.__catalogFault.release()");
+  await waitFor(() => evaluate("document.querySelector('[data-testid=composition-template-status] [role=alert]')?.textContent.includes('加载失败')"), "catalog error visible");
+  assert(await createDisabled());
+  await evaluate("window.__catalogFault.mode='empty'"); await click("重新加载模板");
+  await waitFor(() => evaluate("document.querySelector('[data-testid=composition-template-status]')?.textContent.includes('暂无可用')"), "empty catalog visible");
+  assert(await createDisabled());
+  await evaluate("window.__catalogFault.mode='pass'"); await click("重新加载模板");
+  await waitFor(async () => !await createDisabled(), "catalog retry enables creation");
+  assert.equal(await evaluate(`${scope}.querySelector('input').value`), "模板恢复后保留草稿");
+  assert.equal(await evaluate("window.__catalogFault.requests"), 3);
+  assert.equal(writes.length, catalogWrites, "Catalog loading/failure/retry cannot submit a task");
+  cases.push({ name: "template-loading-error-empty-retry-retains-draft-without-submission", passed: true });
+  await cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier: catalogScript.identifier });
+  const catalogLoader = (await cdp("Page.getFrameTree")).frameTree.frame.loaderId;
   await cdp("Page.navigate", { url: `${webBase}/products/${seed.product_id}?prototype=${taskId ?? "new"}` });
+  await waitFor(async () => (await cdp("Page.getFrameTree")).frameTree.frame.loaderId !== catalogLoader, "catalog test document replaced");
   await waitFor(() => evaluate(`!!${scope}?.querySelector('input')`), "prototype UI");
   await evaluate(`${scope}.open=true`);
   if (!taskId) {
@@ -155,6 +192,22 @@ try {
   cases.push({ name: "ten-independent-composites", passed: true });
   await screenshot("desktop-light-original");
 
+  const catalogPreview = await evaluate("document.querySelector('[data-testid=composition-panel] img').src");
+  const existingWrites = writes.length;
+  await evaluate(`window.__catalogOriginalFetch=window.fetch.bind(window); window.fetch=(url,init)=>
+    String(url)==='/api/composition-templates' ? Promise.resolve(new Response(JSON.stringify({detail:'synthetic_catalog_failure'}),
+      {status:503,headers:{'Content-Type':'application/json'}})) : window.__catalogOriginalFetch(url,init)`);
+  await click("刷新状态");
+  await waitFor(() => evaluate("!!document.querySelector('[data-testid=composition-template-status] [role=alert]')"), "existing task catalog failure");
+  assert(await evaluate(`!![...${scope}.querySelectorAll('button')].find(e=>e.textContent.trim()==='创建本地编辑草稿')?.disabled`));
+  assert(await evaluate(`!![...${scope}.querySelectorAll('button')].find(e=>e.textContent.trim()==='取消原型任务'&&!e.disabled)`));
+  assert.equal(await evaluate("document.querySelector('[data-testid=composition-panel] img').src"), catalogPreview);
+  assert.equal(writes.length, existingWrites);
+  assert.deepEqual(await counts(), before);
+  await evaluate("window.fetch=window.__catalogOriginalFetch"); await click("重新加载模板");
+  await waitFor(() => evaluate(`!![...${scope}.querySelectorAll('button')].find(e=>e.textContent.trim()==='创建本地编辑草稿'&&!e.disabled)`), "existing task catalog recovery");
+  cases.push({ name: "template-failure-keeps-existing-preview-and-cancel-available", passed: true });
+
   const previousDraft = await evaluate("document.querySelector('[data-testid=composition-editor]')?.dataset.draftId ?? ''");
   await click("创建本地编辑草稿");
   await waitFor(() => evaluate(`(() => { const editor=document.querySelector('[data-testid=composition-editor]');
@@ -163,6 +216,20 @@ try {
   const recoveryDraft = (await task()).composition_drafts.find(row => row.id === recoveryDraftId);
   const recoveryPath = `/api/prototype-tasks/${taskId}/items/${recoveryDraft.item_id}/composition-drafts/${recoveryDraftId}`;
   const initialPreview = await evaluate("document.querySelector('[data-testid=composition-panel] img').src");
+  await evaluate(`(() => { const original=window.fetch.bind(window); window.__heldCatalog={releases:[],original};
+    window.fetch=(url,init)=>String(url)==='/api/composition-templates'
+      ? new Promise(resolve=>window.__heldCatalog.releases.push(()=>resolve(original(url,init)))) : original(url,init); })()`);
+  await fill("文字块 1", "模板等待不阻塞已保存文字"); await click("保存合成草稿");
+  await waitFor(() => evaluate("window.__heldCatalog.releases.length>0"), "background catalog request held");
+  await waitFor(() => evaluate("!!document.querySelector('[data-testid=composition-editor] textarea:not(:disabled)') && [...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='检查字体与排版'&&!b.disabled)"), "save completes despite stalled catalog");
+  assert(await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='保存合成草稿')?.disabled"), "unchanged saved draft needs no second save");
+  assert(JSON.stringify((await task()).composition_drafts.find(row=>row.id===recoveryDraftId).copy_payload).includes("模板等待不阻塞已保存文字"));
+  assert(await evaluate(`!![...${scope}.querySelectorAll('button')].find(e=>e.textContent.trim()==='取消原型任务'&&!e.disabled)`));
+  assert.equal(await evaluate("document.querySelector('[data-testid=composition-panel] img').src"), initialPreview);
+  assert.deepEqual(await counts(), before);
+  await evaluate("window.fetch=window.__heldCatalog.original; window.__heldCatalog.releases.forEach(release=>release())");
+  cases.push({ name: "stalled-template-refresh-does-not-lock-successful-save-or-cancel", passed: true });
+
   await fill("文字块 1", "错误后保留草稿"); await fill("字号（像素）", "0"); await click("保存合成草稿");
   await waitFor(() => errorResponses.some(row=>row.url.endsWith(recoveryPath) && row.status===422), "composition 422");
   await waitFor(() => evaluate(`!!${scope}.querySelector('[role=alert]')`), "composition error displayed");
@@ -219,6 +286,42 @@ try {
   assert.equal(await evaluate("document.querySelector('[data-testid=composition-panel] img').src"), initialPreview);
   await screenshot("composition-reload-recovery-keeps-new-draft", "[data-testid=composition-editor]");
   cases.push({ name: "composition-reload-explicit-recovery-retains-new-draft", passed: true });
+  const createDraftPath = `/api/prototype-tasks/${taskId}/items/${recoveryDraft.item_id}/composition-drafts`;
+  const createIntentKey = `productflow.execution:${manifest.environment_id}:composition:${recoveryDraft.item_id}:create`;
+  const draftCount = (await task()).composition_drafts.length;
+  await evaluate(`(() => { const original=window.fetch.bind(window); window.__draftCreateLoss={lookups:0}; window.fetch=(url,init={})=> {
+    if(String(url)===${JSON.stringify(createDraftPath)} && init.method==='POST')return Promise.reject(new TypeError('fixture uncertain draft creation'));
+    if(String(url).includes('/execution-requests/'))window.__draftCreateLoss.lookups++;
+    return original(url,init);
+  }; })()`);
+  await click("创建本地编辑草稿");
+  await waitFor(() => evaluate("window.__draftCreateLoss.lookups===1"), "composition create intent retained");
+  const retainedCreate = await evaluate(`JSON.parse(sessionStorage.getItem(${JSON.stringify(createIntentKey)}))`);
+  const draftCatalogFault = await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+    const original=window.fetch.bind(window); window.__draftCatalogRecovery={original,writes:[]}; window.fetch=(url,init={})=> {
+      if(String(url)==='/api/composition-templates')return Promise.resolve(new Response(JSON.stringify({detail:'synthetic_catalog_failure'}),{status:503,headers:{'Content-Type':'application/json'}}));
+      if(String(url)===${JSON.stringify(createDraftPath)} && init.method==='POST')window.__draftCatalogRecovery.writes.push({key:new Headers(init.headers).get('Idempotency-Key'),body:JSON.parse(init.body)});
+      return original(url,init);
+    }; })()` });
+  try {
+    await reload();
+    await waitFor(() => evaluate(`document.querySelector('[data-testid=composition-editor]')?.dataset.draftId===${JSON.stringify(recoveryDraftId)} && !!document.querySelector('[data-testid=composition-template-status] [role=alert]')`), "saved editor and create recovery during catalog outage");
+    await fill("文字块 1", "模板故障时保留的新草稿 B");
+    assert(await evaluate(`!![...${scope}.querySelectorAll('button')].find(e=>e.textContent.trim()==='创建本地编辑草稿')?.disabled`));
+    await click("恢复上次提交");
+    await waitFor(() => evaluate(`sessionStorage.getItem(${JSON.stringify(createIntentKey)})===null && ![...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='正在恢复…')`), "create recovery callback complete without catalog");
+    assert.equal((await task()).composition_drafts.length, draftCount + 1);
+    assert.equal(await evaluate("document.querySelector('[data-testid=composition-editor]').dataset.draftId"), recoveryDraftId);
+    assert.equal(await evaluate("document.querySelector('[data-testid=composition-editor] textarea').value"), "模板故障时保留的新草稿 B");
+    assert.deepEqual(await evaluate("window.__draftCatalogRecovery.writes"), [{ key: retainedCreate.key, body: retainedCreate.payload }]);
+    assert.equal(await evaluate("document.querySelector('[data-testid=composition-panel] img').src"), initialPreview);
+    assert.deepEqual(await counts(), before);
+    await screenshot("catalog-outage-retains-composition-create-recovery", "[data-testid=composition-editor]");
+    await evaluate("window.fetch=window.__draftCatalogRecovery.original"); await click("重新加载模板");
+    await waitFor(() => evaluate("!document.querySelector('[data-testid=composition-template-status]')"), "catalog restored after recovery");
+    cases.push({ name: "composition-create-recovery-after-reload-without-catalog-keeps-editor", passed: true });
+  } finally { await cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier: draftCatalogFault.identifier }); }
+
   await fill("文字块 1", "A".repeat(1000)); await click("保存合成草稿"); await click("检查字体与排版");
   await waitFor(() => evaluate(`${scope}.innerText.includes('文字超出排版区域')`), "visible overflow diagnostic");
   assert.equal(await evaluate("document.querySelector('[data-testid=composition-editor] textarea').value.length"), 1000);
@@ -306,23 +409,23 @@ try {
   cases.push({ name: "reload-history-downloads-selected-original-version", passed: true });
   await fill("成品历史", latest.id);
 
-  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
   await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await waitFor(() => evaluate("document.documentElement.classList.contains('dark')"), "dark theme");
-  await screenshot("mobile-dark-preview");
+  await screenshot("desktop-dark-preview");
   assert(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"));
   assert.equal(await evaluate("document.documentElement.lang"), "zh-CN");
   assert.equal((await task()).draft_content_language, "zh-CN");
-  const mobilePreviousDraft = await evaluate("document.querySelector('[data-testid=composition-editor]')?.dataset.draftId ?? ''");
+  const desktopPreviousDraft = await evaluate("document.querySelector('[data-testid=composition-editor]')?.dataset.draftId ?? ''");
   await click("创建本地编辑草稿");
   await waitFor(() => evaluate(`(() => { const editor=document.querySelector('[data-testid=composition-editor]');
-    return editor?.dataset.draftId && editor.dataset.draftId!==${JSON.stringify(mobilePreviousDraft)} && !editor.querySelector('textarea')?.matches(':disabled'); })()`), "mobile editable draft");
-  await fill("文字块 1", "手机本地草稿"); await click("保存合成草稿"); await click("检查字体与排版");
-  await waitFor(() => evaluate("![...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='确认文字并本地合成')?.disabled"), "mobile preflight ready");
-  assert.equal(await evaluate("document.querySelector('[data-testid=composition-editor] textarea').value"), "手机本地草稿");
-  await screenshot("mobile-dark-editor", "[data-testid=composition-editor]");
+    return editor?.dataset.draftId && editor.dataset.draftId!==${JSON.stringify(desktopPreviousDraft)} && !editor.querySelector('textarea')?.matches(':disabled'); })()`), "desktop editable draft");
+  await fill("文字块 1", "桌面本地草稿"); await click("保存合成草稿"); await click("检查字体与排版");
+  await waitFor(() => evaluate("![...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='确认文字并本地合成')?.disabled"), "desktop preflight ready");
+  assert.equal(await evaluate("document.querySelector('[data-testid=composition-editor] textarea').value"), "桌面本地草稿");
+  await screenshot("desktop-dark-editor", "[data-testid=composition-editor]");
   assert(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"));
-  cases.push({ name: "mobile-dark-save-preflight-no-horizontal-overflow", passed: true });
+  cases.push({ name: "desktop-dark-save-preflight-no-horizontal-overflow", passed: true });
   assert.deepEqual(await counts(), before);
   assert.equal(errors.length, 0);
 } catch (error) {

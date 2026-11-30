@@ -83,7 +83,7 @@ and empty/loading/error states, not tint or obscure product thumbnails.
 User-visible UI chrome should use the local i18n helpers instead of hard-coded one-off strings:
 
 - Per the user's 2026-11-24 confirmation, the current workbench UI supports Chinese only. `PreferencesProvider`
-  fixes the UI locale to `zh-CN`, ignoring legacy saved UI locales; `TopNav` has no language picker on desktop or mobile.
+  fixes the UI locale to `zh-CN`, ignoring legacy saved UI locales; `TopNav` has no UI language picker.
 - Translation keys remain in `web/src/lib/i18n.ts`. Retained `en-US`, `ja-JP`, and `vi-VN` dictionaries support legacy
   system-label recognition and do not expose selectable UI languages. Continue using the shared translation helpers.
 - Image-copy language remains an independent business choice: Chinese (default), Malay, Indonesian, or Filipino.

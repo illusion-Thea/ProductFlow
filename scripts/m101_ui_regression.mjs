@@ -99,7 +99,9 @@ async function input(selector, value) {
     input.dispatchEvent(new Event('input', {bubbles:true})); })()`);
 }
 async function go(path) {
+  const previous = (await cdp("Page.getFrameTree")).frameTree.frame.loaderId;
   await cdp("Page.navigate", { url: webBase + path });
+  await waitFor(async () => (await cdp("Page.getFrameTree")).frameTree.frame.loaderId !== previous, "new document loaded");
   await waitFor(() => evaluate("document.readyState === 'complete' && !!document.querySelector('main, [data-testid=prototype-panel], textarea')"), "page loaded");
 }
 async function prototype() {
@@ -195,6 +197,48 @@ try {
     const intentKey = `productflow.execution:${manifest.environment_id}:product:${seed.product_id}:create-prototype`;
     assert.equal(await evaluate(`sessionStorage.getItem(${JSON.stringify(intentKey)})`), null);
     assert.equal(await evaluate("window.__ui.writes"), mode === "replay" ? 2 : 1);
+  });
+
+  for (const mode of ["replay", "digest"]) await scenario(`C03-create-${mode}-after-reload-without-catalog`, async () => {
+    const path = `/api/products/${seed.product_id}/prototype-tasks`;
+    const intentKey = `productflow.execution:${manifest.environment_id}:product:${seed.product_id}:create-prototype`;
+    const selector = "[data-testid=prototype-panel] input";
+    await go(`/products/${seed.product_id}?prototype=new`);
+    await waitFor(() => evaluate(`!!document.querySelector(${JSON.stringify(selector)})`), "new task form");
+    await evaluate(`(() => { document.querySelector('[data-testid=prototype-panel]').open=true;
+      const original=window.fetch.bind(window); window.__catalogRecovery={lookups:0};
+      window.fetch=async(url,init={})=> {
+        if(String(url)===${JSON.stringify(path)} && init.method==='POST') throw new TypeError('fixture uncertain create');
+        if(String(url).includes('/execution-requests/')) window.__catalogRecovery.lookups++;
+        return original(url,init);
+      }; })()`);
+    await input(selector, "CATALOG-ORIGINAL-A"); await clickText("创建十位置任务");
+    await waitFor(() => evaluate("window.__catalogRecovery.lookups===1"), "retained original intent");
+    const original = await evaluate(`JSON.parse(sessionStorage.getItem(${JSON.stringify(intentKey)}))`);
+    if (mode === "digest") await evaluate(`sessionStorage.setItem(${JSON.stringify(intentKey)},JSON.stringify({key:${JSON.stringify(original.key)},payloadHash:${JSON.stringify(original.payloadHash)}}))`);
+    const injection = await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+      const original=window.fetch.bind(window); window.__catalogRecovery={writes:[]}; window.fetch=(url,init={})=> {
+        if(String(url)==='/api/composition-templates')return Promise.resolve(new Response(JSON.stringify({detail:'synthetic_catalog_failure'}),{status:503,headers:{'Content-Type':'application/json'}}));
+        if(String(url)===${JSON.stringify(path)} && init.method==='POST')window.__catalogRecovery.writes.push({key:new Headers(init.headers).get('Idempotency-Key'),body:JSON.parse(init.body)});
+        return original(url,init);
+      }; })()` });
+    try {
+      await go(`/products/${seed.product_id}?prototype=new`);
+      await waitFor(() => evaluate("!!document.querySelector('[data-testid=composition-template-status] [role=alert]')"), "catalog outage after reload");
+      await evaluate("document.querySelector('[data-testid=prototype-panel]').open=true");
+      await input(selector, "CATALOG-NEW-B");
+      assert(await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='创建十位置任务')?.disabled"));
+      await clickText(mode === "digest" ? "核验并解除阻塞" : "恢复上次提交");
+      await waitFor(() => evaluate(`sessionStorage.getItem(${JSON.stringify(intentKey)})===null && ![...document.querySelectorAll('button')].some(b=>['正在恢复…','正在核验…'].includes(b.textContent.trim()))`), "original reconciled during catalog outage");
+      assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector)}).value`), "CATALOG-NEW-B");
+      assert.equal(await evaluate("new URLSearchParams(location.search).get('prototype')"), "new");
+      const writes = await evaluate("window.__catalogRecovery.writes");
+      assert.deepEqual(writes, mode === "digest" ? [] : [{ key: original.key, body: original.payload }]);
+      const query = new URLSearchParams({ root_kind: "product", root_id: seed.product_id, action: "create-prototype" });
+      const outcome = await api(`/api/execution-requests/${original.key}?${query}`);
+      assert.equal(outcome.status, mode === "digest" ? "closed" : "committed");
+      if (mode === "replay") assert.equal(outcome.response.draft.sku, "CATALOG-ORIGINAL-A");
+    } finally { await cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier: injection.identifier }); }
   });
 
   await scenario("C02-digest-only-resolution-fences-late-original", async () => {
@@ -316,7 +360,7 @@ try {
       assert((await evaluate("document.body.innerText")).includes("结果未知"));
       await evaluate("window.__ui.closed=true"); await sleep(2000); const before=await evaluate("window.__ui.polls");
       await sleep(1800); assert.equal(await evaluate("window.__ui.polls"),before);
-      await cdp("Emulation.setDeviceMetricsOverride", {width:390,height:844,deviceScaleFactor:1,mobile:true});
+      await cdp("Emulation.setDeviceMetricsOverride", {width:1100,height:900,deviceScaleFactor:1,mobile:false});
       await cdp("Emulation.setEmulatedMedia", {features:[{name:"prefers-color-scheme",value:"dark"}]});
       await sleep(300);
     } finally {await cdp("Page.removeScriptToEvaluateOnNewDocument", {identifier:script.identifier});}

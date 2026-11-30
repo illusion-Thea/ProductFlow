@@ -22,7 +22,9 @@ def test_all_legacy_states_inputs_and_successful_outputs_survive_migration(monke
     evidence = Path(data["run_root"]) / "evidence/migration-legacy-matrix.json"
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
-    head = ScriptDirectory.from_config(config).get_current_head()
+    scripts = ScriptDirectory.from_config(config)
+    assert scripts.get_heads() == ["20261130_0036"]
+    head = scripts.get_current_head()
     monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
     get_settings.cache_clear()
 

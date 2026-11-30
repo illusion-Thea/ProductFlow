@@ -41,8 +41,20 @@ export function PrototypeExecutionPanel({ controller }: { controller: ReturnType
       <p className="text-slate-600 dark:text-slate-300">{t("prototype.scope")}</p>
       {controller.loading && <p role="status">{t("app.loading")}</p>}
       {controller.error && <p role="alert" className="text-red-700 dark:text-red-300">{executionErrorMessage(controller.error, t)}</p>}
-      <ExecutionIntentRecovery error={controller.error} onRecovered={async (result) => {
+      {!controller.templatesReady && <div data-testid="composition-template-status" className="space-y-2">
+        <p role={controller.templates.isError ? "alert" : "status"}>
+          {t(controller.templates.isPending ? "composition.templatesLoading"
+            : controller.templates.isError ? "composition.templatesFailed" : "composition.templatesEmpty")}
+        </p>
+        {!controller.templates.isPending && <button type="button" className={buttonClass}
+          disabled={controller.templates.isFetching} onClick={() => void controller.templates.refetch()}>
+          {t("composition.templatesRetry")}
+        </button>}
+      </div>}
+      <ExecutionIntentRecovery error={controller.creationRecovery ?? controller.error} onRecovered={async (result) => {
         if (!task && result && typeof result === "object" && "id" in result && typeof result.id === "string") {
+          // Refreshing the list can otherwise select its first item and remount
+          // this form. Keep B here and let the user open recovered A separately.
           controller.selectTask("");
           setRecoveredTaskId(result.id);
         }
@@ -73,7 +85,7 @@ export function PrototypeExecutionPanel({ controller }: { controller: ReturnType
       </div>
       {!experiment && <p>{t("prototype.syntheticRequired")}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={buttonClass} disabled={busy || !experiment || closed || Boolean(started)} onClick={() => {
+        <button type="button" className={buttonClass} disabled={busy || !experiment || closed || Boolean(started) || (!task && !controller.templatesReady)} onClick={() => {
           const submittedEdit = edit;
           if (experiment) void mutation.mutateAsync({ action: task ? "save" : "create", draft, experimentId: experiment.id }).then(() => setEdit((current) => current === submittedEdit ? null : current)).catch(() => undefined);
         }}>{t(task ? "prototype.save" : "prototype.create")}</button>
@@ -91,7 +103,8 @@ export function PrototypeExecutionPanel({ controller }: { controller: ReturnType
         <p className="text-xs text-slate-500 dark:text-slate-400">{slot.base_prompt}</p>
       </article>)}</div>}
       {task?.issue_code && <p>{t(task.issue_code === "composition_not_implemented" ? "prototype.baseOnly" : "prototype.executionAttention")}</p>}
-      {task && <PrototypeCompositionPanel key={task.id} task={task} templates={controller.templates.data?.items ?? []} refresh={controller.refresh} />}
+      {task && <PrototypeCompositionPanel key={task.id} task={task} templates={controller.templates.data?.items ?? []}
+        templatesReady={controller.templatesReady} refresh={controller.refresh} />}
       {task && <ExecutionOperationList operations={task.operations} pending={busy || closed} onAction={(operation, operationAction, acknowledge) => mutation.mutate({ action: "operation", operation, operationAction, acknowledge })} />}
       {task && task.artifacts.filter((artifact) => artifact.asset_kind === "base_image").length > 0 && <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         {task.artifacts.filter((artifact) => artifact.asset_kind === "base_image").map((artifact) => <a key={artifact.id} href={api.toApiUrl(artifact.content_url)} target="_blank" rel="noreferrer">

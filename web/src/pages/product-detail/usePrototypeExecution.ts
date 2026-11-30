@@ -14,9 +14,11 @@ export function usePrototypeExecution(productId: string) {
   const [params, setParams] = useSearchParams();
   const enabled = Boolean(verificationEnvironment && productId);
   const templates = useQuery({ queryKey: ["composition-templates"], queryFn: api.getCompositionTemplates, enabled, retry: false });
+  const templatesReady = templates.isSuccess && Boolean(templates.data?.items.length);
   const experiments = useQuery({ queryKey: ["prototype-experiments", productId], queryFn: () => api.getPrototypeExperiments(productId), enabled, retry: false });
   const tasks = useQuery({ queryKey: ["prototype-tasks", productId], queryFn: () => api.getPrototypeTasks(productId), enabled, retry: false });
   const taskId = params.get("prototype") === "new" ? "" : params.get("prototype") ?? tasks.data?.items[0]?.id ?? "";
+  const creationRecovery = enabled && !taskId ? api.getPrototypeCreationRecovery(productId) : null;
   const detail = useQuery({ queryKey: ["prototype-task", taskId], queryFn: () => api.getPrototypeTask(taskId), enabled: enabled && Boolean(taskId), retry: false });
   const status = useQuery({ queryKey: ["prototype-status", taskId], queryFn: () => api.getPrototypeStatus(taskId), enabled: enabled && Boolean(taskId), retry: false,
     refetchInterval: (query) => prototypeNeedsPolling(query.state.data ?? detail.data) ? 1000 : false });
@@ -29,12 +31,17 @@ export function usePrototypeExecution(productId: string) {
   }, [status.data, detail.data, queryClient, taskId]);
   const selectTask = (identifier: string) => setParams((old) => { const next = new URLSearchParams(old); next.set("prototype", identifier || "new"); return next; });
   const refresh = async () => {
+    // A slow catalog must not keep a completed business mutation pending.
+    void queryClient.invalidateQueries({ queryKey: ["composition-templates"] });
     await Promise.all([queryClient.invalidateQueries({ queryKey: ["prototype-tasks", productId] }),
       queryClient.invalidateQueries({ queryKey: ["prototype-task", taskId] }), queryClient.invalidateQueries({ queryKey: ["prototype-status", taskId] }),
       queryClient.invalidateQueries({ queryKey: ["prototype-experiments", productId] })]);
   };
   const mutation = useMutation({ mutationFn: async (command: Command) => {
     if (command.action === "create") {
+      if (!templatesReady || !templates.data?.items.some((template) => template.id === command.draft.composition_template_id)) {
+        throw new Error("composition_templates_unavailable");
+      }
       const result = await api.createPrototype(productId, command.experimentId, command.draft);
       queryClient.setQueryData(["prototype-task", result.id], result);
       selectTask(result.id);
@@ -52,7 +59,7 @@ export function usePrototypeExecution(productId: string) {
     if (command.action === "create") selectTask("");
     void refresh();
   }, retry: false });
-  return { enabled, experiments, templates, tasks, task, taskId, selectTask, refresh, mutation,
+  return { enabled, experiments, templates, templatesReady, creationRecovery, tasks, task, taskId, selectTask, refresh, mutation,
     loading: experiments.isLoading || tasks.isLoading || detail.isLoading,
-    error: mutation.error ?? experiments.error ?? tasks.error ?? detail.error ?? status.error };
+    error: mutation.error ?? creationRecovery ?? experiments.error ?? tasks.error ?? detail.error ?? status.error };
 }
