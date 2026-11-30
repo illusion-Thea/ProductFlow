@@ -19,16 +19,16 @@ class SourceTests(unittest.TestCase):
     def test_all_allowed_sources(self):
         tasks = [(prefix + "example", "develop") for prefix in ("feat/", "fix/", "chore/", "docs/", "wip/")]
         for source, target in tasks + [
-            ("develop", "test"), ("test", "main"), ("main", "production")
+            ("develop", "release"), ("release", "main")
         ]:
             with self.subTest(source=source, target=target):
                 check_source(pull_request(source, target))
 
     def test_all_protected_targets_reject_wrong_sources(self):
-        for target in ("develop", "test", "main", "production"):
-            for source in ("main", "test", "develop", "production", "feat/new", "unknown", "feat/"):
+        for target in ("develop", "release", "main", "test", "production"):
+            for source in ("main", "release", "test", "develop", "production", "feat/new", "unknown", "feat/"):
                 if (source == "feat/new" and target == "develop") or (source, target) in {
-                    ("develop", "test"), ("test", "main"), ("main", "production")
+                    ("develop", "release"), ("release", "main")
                 }:
                     continue
                 with self.subTest(source=source, target=target), self.assertRaises(Refused):

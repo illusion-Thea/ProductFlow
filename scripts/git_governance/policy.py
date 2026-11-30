@@ -3,7 +3,10 @@
 from urllib.parse import urlsplit
 
 REPOSITORY = "illusion-Thea/ProductFlow"
-PROTECTED = frozenset({"main", "develop", "test", "production"})
+LONG_LIVED = frozenset({"main", "develop", "release"})
+# Retired names stay reserved while existing clones and migration backups remain.
+RETIRED = frozenset({"test", "production"})
+PROTECTED = LONG_LIVED | RETIRED
 PREFIXES = ("feat/", "fix/", "chore/", "docs/", "wip/")
 EVENTS = ("pre-commit", "pre-merge-commit", "pre-applypatch", "pre-rebase", "pre-push", "reference-transaction")
 CHECKS = ("Source policy", "Governance (ubuntu-latest)", "Governance (windows-latest)", "Backend", "Frontend")
@@ -57,7 +60,7 @@ def check_source(pr: dict) -> None:
     except (KeyError, TypeError, AttributeError) as exc:
         raise Refused("Incomplete PR source identity") from exc
     allowed = (target == "develop" and task_branch(source)) or (source, target) in {
-        ("develop", "test"), ("test", "main"), ("main", "production")
+        ("develop", "release"), ("release", "main")
     }
     if not allowed:
         raise Refused(f"Invalid promotion source: {source} -> {target}")

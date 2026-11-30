@@ -15,7 +15,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 from git_governance.hooks import run_hook  # noqa: E402
 from git_governance.install import doctor, install  # noqa: E402
-from git_governance.operations import operate, start_task, state  # noqa: E402
+from git_governance.operations import operate, resume_rebase, start_task, state  # noqa: E402
 from git_governance.policy import Refused  # noqa: E402
 from git_governance.repository import Repository  # noqa: E402
 
@@ -42,7 +42,7 @@ class LocalGovernanceTests(unittest.TestCase):
         (self.root / ".gitignore").write_text("ignored*\n", encoding="utf-8")
         self.git("add", ".")
         self.git("commit", "-m", "baseline")
-        for branch in ("develop", "test", "production"):
+        for branch in ("develop", "release", "test", "production"):
             self.git("branch", branch)
         self.baseline = self.git("rev-parse", "HEAD").stdout.strip()
         self.git("switch", "-c", "feat/topic")
@@ -51,6 +51,8 @@ class LocalGovernanceTests(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-m", "feature")
         self.feature = self.git("rev-parse", "HEAD").stdout.strip()
+        self.git("switch", "develop")
+        self.git("commit", "--allow-empty", "-m", "develop differs from main")
         self.git("switch", "main")
         self.git("remote", "add", "origin", "https://github.com/illusion-Thea/ProductFlow.git")
         self.repo = Repository(self.root)
@@ -80,7 +82,7 @@ class LocalGovernanceTests(unittest.TestCase):
         self.assertEqual(state(self.repo), before)
 
     def test_protected_reset_merge_rebase_preserve_real_drafts(self) -> None:
-        for branch in ("main", "develop", "test", "production"):
+        for branch in ("main", "develop", "release", "test", "production"):
             self.git("switch", branch)
             self.drafts()
             for action in ("reset", "merge", "rebase"):
@@ -93,7 +95,7 @@ class LocalGovernanceTests(unittest.TestCase):
     def test_protected_rename_source_target_and_delete_preserve_reflogs(self) -> None:
         self.git("switch", "feat/topic")
         self.drafts()
-        for target in ("main", "test", "production", "develop"):
+        for target in ("main", "release", "test", "production", "develop"):
             self.assert_refused_unchanged("rename", target)
             self.assert_refused_unchanged("delete", target)
             self.assert_refused_unchanged("rename", "fix/new", source=target)
@@ -159,10 +161,13 @@ class LocalGovernanceTests(unittest.TestCase):
         before = state(self.repo)
         with self.assertRaisesRegex(Refused, "Evidence:"):
             operate(self.repo, "merge", "feat/topic")
-        self.assertEqual(state(self.repo), before)
         evidence = list((self.repo.local / "recovery").iterdir())[0]
         self.assertEqual(json.loads((evidence / "before.json").read_text()), before)
-        self.assertEqual(json.loads((evidence / "after.json").read_text()), before)
+        after = state(self.repo)
+        self.assertEqual(json.loads((evidence / "after.json").read_text()), after)
+        # Failed raw Git may update ORIG_HEAD; evidence must include that change.
+        for key in ("files", "index", "head", "refs", "reflogs"):
+            self.assertEqual(after[key], before[key], key)
 
     def test_raw_reset_demonstrates_documented_hook_limit(self) -> None:
         self.drafts()
@@ -173,7 +178,7 @@ class LocalGovernanceTests(unittest.TestCase):
         self.assertNotEqual((self.root / "tracked.txt").read_bytes(), b"unstaged draft\x00\xfe")
 
     def test_detached_and_protected_commits_blocked(self) -> None:
-        for branch in ("main", "test", "production", "develop"):
+        for branch in ("main", "release", "test", "production", "develop"):
             self.git("switch", branch)
             self.assertNotEqual(self.git("commit", "--allow-empty", "-m", "denied", ok=False).returncode, 0)
         self.git("switch", "--detach", "feat/topic")
@@ -189,12 +194,14 @@ class LocalGovernanceTests(unittest.TestCase):
         editor.write_text('#!/bin/sh\nsed -i "1s/^pick /edit /" "$1"\n', encoding="utf-8", newline="\n")
         editor.chmod(0o755)
         os.environ["GIT_SEQUENCE_EDITOR"] = '"' + editor.as_posix() + '"'
-        operate(self.repo, "rebase", "main", interactive=True)
+        report = operate(self.repo, "rebase", "main", interactive=True)
+        self.assertEqual(report["status"], "paused")
         self.assertEqual(self.repo.branch(), "")
         (self.root / "tracked.txt").write_bytes(b"amended in edit\n")
         self.git("add", "tracked.txt")
         self.git("commit", "--amend", "--no-edit")
-        self.git("rebase", "--continue")
+        report = resume_rebase(self.repo, "continue")
+        self.assertEqual(report["status"], "completed")
         self.assertEqual(self.repo.branch(), "feat/topic")
         self.assertEqual((self.root / "tracked.txt").read_bytes(), b"amended in edit\n")
         self.assertEqual(self.repo.commit("main"), self.baseline)
@@ -208,6 +215,61 @@ class LocalGovernanceTests(unittest.TestCase):
         self.git("switch", "feat/topic")
         self.git("update-ref", "refs/remotes/origin/feat/topic", self.feature)
         self.assert_refused_unchanged("rebase", "main")
+
+    def test_published_ancestor_with_unpublished_head_and_no_upstream_is_rejected(self) -> None:
+        self.git("switch", "feat/topic")
+        self.git("update-ref", "refs/remotes/origin/feat/topic", self.feature)
+        (self.root / "local-only.txt").write_bytes(b"unpublished B\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "local B ahead of published A")
+        self.assertEqual(self.repo.text("for-each-ref", "--format=%(upstream)", "refs/heads/feat/topic"), "")
+        self.assert_refused_unchanged("rebase", "main")
+
+    def test_published_ancestor_reachable_from_different_remote_branch_is_rejected(self) -> None:
+        self.git("switch", "feat/topic")
+        self.git("switch", "-c", "wip/published-descendant")
+        (self.root / "remote-only.txt").write_bytes(b"known remote history\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "remote descendant")
+        self.git("update-ref", "refs/remotes/another/feat/published", self.repo.commit("HEAD"))
+        self.git("switch", "feat/topic")
+        (self.root / "local-only.txt").write_bytes(b"local branch diverges\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "local divergence")
+        self.assert_refused_unchanged("rebase", "main")
+
+    def test_tracking_shared_develop_does_not_make_local_range_published(self) -> None:
+        self.git("update-ref", "refs/remotes/origin/develop", self.baseline)
+        self.git("switch", "feat/topic")
+        self.git("branch", "--set-upstream-to=origin/develop")
+        self.git("tag", "local-snapshot", "HEAD")
+        report = operate(self.repo, "rebase", "main")
+        self.assertEqual(report["returncode"], 0)
+        self.assertEqual(self.repo.commit("local-snapshot"), self.feature)
+        self.assertEqual(self.repo.commit("refs/remotes/origin/develop"), self.baseline)
+
+    def test_same_name_remote_shared_target_ancestor_is_not_rewritten(self) -> None:
+        self.git("switch", "feat/topic")
+        self.git("update-ref", "refs/remotes/origin/feat/topic", self.feature)
+        (self.root / "local-only.txt").write_bytes(b"only B is replayed\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "local B")
+        report = operate(self.repo, "rebase", self.feature)
+        self.assertEqual(report["returncode"], 0)
+        self.assertEqual(self.repo.commit("refs/remotes/origin/feat/topic"), self.feature)
+
+    def test_rebase_does_not_follow_update_refs_configuration(self) -> None:
+        self.git("switch", "-c", "fix/advanced-target", "main")
+        (self.root / "upstream.txt").write_bytes(b"new target\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "advance target")
+        self.git("switch", "feat/topic")
+        self.git("branch", "wip/local-snapshot", "HEAD")
+        self.git("config", "rebase.updateRefs", "true")
+        report = operate(self.repo, "rebase", "fix/advanced-target")
+        self.assertEqual(report["returncode"], 0)
+        self.assertNotEqual(self.repo.commit("feat/topic"), self.feature)
+        self.assertEqual(self.repo.commit("wip/local-snapshot"), self.feature)
 
     def test_installation_missing_hook_runtime_and_relocation(self) -> None:
         self.assertTrue(doctor(self.repo)["healthy"])
@@ -293,7 +355,7 @@ class LocalGovernanceTests(unittest.TestCase):
 
     def test_push_checks_destination_ref_and_url(self) -> None:
         sha = "1" * 40
-        for target in ("main", "develop", "test", "production"):
+        for target in ("main", "develop", "release", "test", "production"):
             with self.assertRaises(Refused):
                 run_hook("pre-push", ["origin", "https://github.com/illusion-Thea/ProductFlow.git"],
                          f"refs/heads/feat/topic {sha} refs/heads/{target} {sha}\n")
@@ -302,15 +364,17 @@ class LocalGovernanceTests(unittest.TestCase):
         with self.assertRaises(Refused):
             run_hook("pre-push", ["origin", "https://github.com/yuqie6/ProductFlow.git"], "")
 
-    def test_start_task_verifies_develop_and_creates_independent_worktree(self) -> None:
+    def test_start_task_verifies_main_and_creates_independent_worktree(self) -> None:
         real_run = self.repo.run
 
         def local_transport(*args, **kwargs):
             if args[0] == "fetch":
+                self.assertEqual(args, ("fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main"))
                 return real_run("fetch", "--no-tags", str(self.root),
-                                "refs/heads/develop:refs/remotes/origin/develop")
+                                "refs/heads/main:refs/remotes/origin/main")
             if args[0] == "ls-remote":
-                return real_run("ls-remote", "--exit-code", str(self.root), "refs/heads/develop")
+                self.assertEqual(args, ("ls-remote", "--exit-code", "origin", "refs/heads/main"))
+                return real_run("ls-remote", "--exit-code", str(self.root), "refs/heads/main")
             return real_run(*args, **kwargs)
 
         destination = self.directory / "new-task"
@@ -318,20 +382,21 @@ class LocalGovernanceTests(unittest.TestCase):
         with patch.object(self.repo, "run", side_effect=local_transport):
             report = start_task(self.repo, "chore/new-task", destination)
         self.assertEqual(report["base"], self.baseline)
+        self.assertNotEqual(report["base"], self.repo.commit("develop"))
         self.assertEqual(Repository(destination).branch(), "chore/new-task")
         self.assertEqual(self.repo.commit("main"), self.baseline)
         self.assertEqual(state(self.repo)["files"], before["files"])
         self.assertEqual(state(self.repo)["index"], before["index"])
 
-    def test_start_task_refuses_remote_develop_race(self) -> None:
+    def test_start_task_refuses_remote_main_race(self) -> None:
         real_run = self.repo.run
 
         def moved_transport(*args, **kwargs):
             if args[0] == "fetch":
                 return real_run("fetch", "--no-tags", str(self.root),
-                                "refs/heads/develop:refs/remotes/origin/develop")
+                                "refs/heads/main:refs/remotes/origin/main")
             if args[0] == "ls-remote":
-                return subprocess.CompletedProcess(args, 0, (self.feature + "\trefs/heads/develop\n").encode())
+                return subprocess.CompletedProcess(args, 0, (self.feature + "\trefs/heads/main\n").encode())
             return real_run(*args, **kwargs)
 
         destination = self.directory / "stale-task"

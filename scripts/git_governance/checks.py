@@ -99,12 +99,29 @@ def validate_run(pr: dict, run: dict, jobs: list[dict], checks: list[dict]) -> i
 
 
 def governance_tree(api: GitHub, sha: str) -> dict:
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise Refused("Governance verification requires an immutable full commit SHA")
     tree = api.get(f"/git/trees/{sha}?recursive=1")
-    if tree.get("truncated"):
-        raise Refused("Cannot verify truncated governance tree")
-    paths = {entry["path"]: entry["sha"] for entry in tree["tree"] if entry["type"] == "blob" and
-             (entry["path"] == WORKFLOW or entry["path"] == "scripts/governance.py" or
-              entry["path"].startswith(("scripts/git_governance/", "tests/governance/")))}
+    if not isinstance(tree, dict) or tree.get("truncated") is not False or not isinstance(tree.get("tree"), list):
+        raise Refused("Cannot verify incomplete or truncated governance tree")
+    paths = {}
+    seen = set()
+    for entry in tree["tree"]:
+        if not isinstance(entry, dict) or any(
+            not isinstance(entry.get(key), str) for key in ("path", "mode", "type", "sha")
+        ):
+            raise Refused("Incomplete tree entry; no promotion evidence")
+        path = entry["path"]
+        valid_kinds = {("100644", "blob"), ("100755", "blob"), ("120000", "blob"),
+                       ("040000", "tree"), ("160000", "commit")}
+        if (not path or path in seen or (entry["mode"], entry["type"]) not in valid_kinds or
+                not re.fullmatch(r"[0-9a-f]{40}", entry["sha"])):
+            raise Refused("Ambiguous tree entry; no promotion evidence")
+        seen.add(path)
+        if path in {WORKFLOW, "scripts/governance.py"} or path.startswith(
+            ("scripts/git_governance/", "tests/governance/")
+        ):
+            paths[path] = (entry["mode"], entry["type"], entry["sha"])
     if WORKFLOW not in paths or "scripts/git_governance/policy.py" not in paths:
         raise Refused("Reviewed commit is missing the governance workflow/policy")
     return paths
@@ -115,6 +132,9 @@ def promotion_report(api: GitHub, number: int, trusted_commit: str) -> dict:
         raise Refused("Supply the full SHA of the separately reviewed governance source")
     pr = api.get(f"/pulls/{number}")
     check_source(pr)
+    merge_sha = pr.get("merge_commit_sha")
+    if not isinstance(merge_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", merge_sha):
+        raise Refused("PR has no immutable merge commit to verify")
     trusted = governance_tree(api, trusted_commit)
     if trusted != governance_tree(api, pr["head"]["sha"]):
         raise Refused("PR changes the reviewed governance/CI source; review a new trust anchor explicitly")
@@ -146,6 +166,11 @@ def promotion_report(api: GitHub, number: int, trusted_commit: str) -> dict:
         job["check_run_id"] = int(url[len(prefix):])
         checks.append(api.get("/check-runs/" + url[len(prefix):]))
     app_id = validate_run(pr, run, jobs, checks)
+    # The PR workflow runs from its synthetic merge tree, which can acquire
+    # governance changes from the base even when the source matches the anchor.
+    # validate_run first binds this SHA to the successful workflow event marker.
+    if trusted != governance_tree(api, merge_sha):
+        raise Refused("CI merge version changes the reviewed governance/CI source; review and rerun")
     refreshed = api.get(f"/pulls/{number}")
     if identity(pr) != identity(refreshed):
         raise Refused("PR source/target changed during verification; repeat and obtain new approval")

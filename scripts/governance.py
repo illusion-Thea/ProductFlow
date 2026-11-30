@@ -1,14 +1,19 @@
 """Usage: python scripts/governance.py --help (Python >=3.12, no third-party modules)."""
 
+# ruff: noqa: E402 -- disable bytecode before importing repository-local modules.
+
 import argparse
 import json
 import sys
 from pathlib import Path
 
+# Read-only preflight must not create ignored __pycache__ in the worktree.
+sys.dont_write_bytecode = True
+
 from git_governance.checks import GitHub, promotion_report
 from git_governance.hooks import main as hook_main
 from git_governance.install import default_python, doctor, install
-from git_governance.operations import operate, start_task
+from git_governance.operations import operate, resume_rebase, start_task
 from git_governance.policy import Refused, check_source
 from git_governance.repository import Repository
 
@@ -20,6 +25,8 @@ def main() -> int:
     setup = sub.add_parser("install", help="Install reviewed hooks; preserve prior configuration")
     setup.add_argument("--python", type=Path, default=default_python())
     sub.add_parser("doctor", help="Fail closed if installation, paths, Python or policy differ")
+    for step in ("continue", "skip", "abort"):
+        sub.add_parser("rebase-" + step, help="Recheck drafts and record evidence before the next rebase step")
     for action in ("reset", "merge", "rebase", "rename", "delete"):
         command = sub.add_parser(action)
         command.add_argument("target")
@@ -62,6 +69,8 @@ def main() -> int:
             result = doctor(repo)
         elif args.action == "start-task":
             result = start_task(repo, args.branch, args.worktree)
+        elif args.action.startswith("rebase-"):
+            result = resume_rebase(repo, args.action.removeprefix("rebase-"))
         else:
             result = operate(repo, args.action, args.target, source=getattr(args, "source", None),
                              interactive=getattr(args, "interactive", False))
