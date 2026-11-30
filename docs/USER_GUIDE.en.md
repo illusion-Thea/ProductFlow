@@ -11,6 +11,8 @@ This document has two parts:
 
 The product now provides a **Help** page in the top navigation for quick access to workflows, templates, supported operations, and common troubleshooting. This Markdown document remains as repository text reference and should stay aligned with the in-product help page.
 
+Dedicated synthetic instances also expose prototype/local-composition controls: select a slot/base, save text/layout, preflight, confirm composition, then select a version to preview/download. Edits and local recovery add no model requests and retain previous composites. See the [M1-02 guide](garment/M1-02-VERIFICATION.en.md); ordinary business instances do not expose this verification entry.
+
 The current workbench is the **ProductFlow workbench**: the middle area is a zoomable and draggable node canvas. The right side is a compact sidebar that switches between **Details / Runs / Library / Templates** with a small rail. Normal use does not require understanding the internal DAG. Just remember: product, reference image, copy, and image generation are cards; edges mean "downstream generation refers to upstream data".
 
 ---

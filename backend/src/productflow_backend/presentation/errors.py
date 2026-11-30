@@ -8,6 +8,11 @@ from productflow_backend.domain.errors import BusinessError
 
 
 def business_error_to_response(exc: BusinessError) -> JSONResponse:
+    from productflow_backend.domain.composition import CompositionError
+
+    if isinstance(exc, CompositionError):
+        return JSONResponse(status_code=exc.status_code,
+                            content={"detail": str(exc), "diagnostics": [exc.diagnostic.as_dict()]})
     return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
 
 
