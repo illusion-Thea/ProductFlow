@@ -22,7 +22,9 @@ def test_all_legacy_states_inputs_and_successful_outputs_survive_migration(monke
     evidence = Path(data["run_root"]) / "evidence/migration-legacy-matrix.json"
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
-    assert ScriptDirectory.from_config(config).get_heads() == ["20261124_0035"]
+    scripts = ScriptDirectory.from_config(config)
+    assert scripts.get_heads() == ["20261130_0036"]
+    head = scripts.get_current_head()
     monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
     get_settings.cache_clear()
 
@@ -95,7 +97,7 @@ def test_all_legacy_states_inputs_and_successful_outputs_survive_migration(monke
         assert len(quarantined) == 8
         assert file_hashes(report["files"]) == report["files"]
         with engine.connect() as connection:
-            assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == "20261124_0035"
+            assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == head
             for table in ("model_calls", "execution_attempts", "execution_operations"):
                 assert connection.scalar(sa.text(f"SELECT count(*) FROM {table}")) == 0
             events = connection.execute(sa.text("SELECT * FROM execution_events")).mappings().all()
@@ -122,7 +124,7 @@ def test_all_legacy_states_inputs_and_successful_outputs_survive_migration(monke
                 assert receipt["payload_json"]["source_event_id"] == original_event["id"]
                 assert receipt["payload_json"]["columns"] == sorted(reconstructed)
         report.update(
-            head="20261124_0035",
+            head=head,
             counts={name: len(rows) for name, rows in after.items()},
             preserved_row_hashes=report["before_hashes"],
             retained_file_hashes=file_hashes(report["files"]),

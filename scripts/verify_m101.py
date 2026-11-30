@@ -75,6 +75,7 @@ def load_or_plan(run_id: str) -> dict:
         "databases": [
             role, role + "_migration", role + "_fresh", role + "_fresh_final", role + "_legacy_matrix",
             role + "_composition",
+            role + "_mask_migration",
         ],
         "cookie_name": f"m101_{run_id}_session",
         "queue": f"m101_{run_id}",
@@ -882,6 +883,7 @@ def main() -> int:
             "pause-delivery",
             "resume-delivery",
             "m102-ui",
+            "m103-ui",
             "stop",
         ],
     )
@@ -949,10 +951,10 @@ def main() -> int:
         if not command:
             parser.error("run requires -- <command>")
         return run_command(data, command, mode=args.mode)
-    elif args.action == "m102-ui":
+    elif args.action in {"m102-ui", "m103-ui"}:
         return run_command(data, [
             str(binary_root() / "node-v22.23.5-win-x64/node.exe"),
-            str(WORKSPACE / "scripts/m102_ui_regression.mjs"),
+            str(WORKSPACE / f"scripts/{args.action.replace('-ui', '_ui_regression.mjs')}"),
         ], browser_delivery=True)
     elif args.action == "start-web":
         preflight(data)

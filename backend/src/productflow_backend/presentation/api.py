@@ -32,6 +32,7 @@ from productflow_backend.presentation.routes.image_sessions import router as ima
 from productflow_backend.presentation.routes.product_workflows import router as product_workflows_router
 from productflow_backend.presentation.routes.products import router as products_router
 from productflow_backend.presentation.routes.prototype_compositions import router as composition_router
+from productflow_backend.presentation.routes.prototype_masks import router as mask_router
 from productflow_backend.presentation.routes.prototype_tasks import router as prototype_router
 from productflow_backend.presentation.routes.settings import router as settings_router
 from productflow_backend.presentation.routes.verification import router as verification_router
@@ -86,6 +87,7 @@ def create_app() -> FastAPI:
     app.include_router(settings_router)
     app.include_router(prototype_router)
     app.include_router(composition_router)
+    app.include_router(mask_router)
     app.include_router(verification_router)
     app.include_router(execution_router)
     return app

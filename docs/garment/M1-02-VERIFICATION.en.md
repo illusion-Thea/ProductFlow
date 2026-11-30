@@ -1,5 +1,8 @@
 # M1-02 local composition verification
 
+The completed M1-03 mask slice and combined synthetic regression are recorded in the [M1-03 guide](M1-03-VERIFICATION.en.md).
+Real-model validation and M2 remain deferred.
+
 [中文](M1-02-VERIFICATION.md). The isolated prototype composes each text-free base and confirmed copy into an independent Pillow PNG. Editing text, font size, color or fixed-template parameters adds only local versions, with no text/image model requests or quota reservations. The [PRD](PRD.md) remains authoritative.
 
 Select a slot/base/version, create a local draft, save, preflight fonts/layout, then explicitly confirm composition. Saved drafts have an explicit selector. Existing previews remain selected until the user chooses another version. Preview/download use the same immutable composite bytes, including after reload and selecting an older version. Missing fonts/glyphs, changed font bytes, unsupported shaping and overflow fail explicitly without truncation, rewriting, shrinking or fallback. The BASIC renderer supports covered CJK/precomposed Latin text and explicitly rejects unsupported combining/control sequences.
@@ -24,7 +27,7 @@ Final combined acceptance on 2026-11-24 passed: 358 backend tests, 115 isolated 
 
 Evidence includes four independent edits with actual base/history SHA-256 and unchanged text/image ledgers, transport journal and quota; process death after a durable render; failures before/after composite storage and database INSERT; explicit finite recovery; concurrent admission, cancellation and unknown ancestry guards; new-key language/hash/version/preflight rejection; 0034→0035 preservation; actual browser downloads, editor recovery, lightweight polling and desktop-light/mobile-dark screenshots. Browser 503 faults simulate lost client responses around real server writes; PostgreSQL tests separately inject lost commit acknowledgements.
 
-Legacy base-only plans require explicit local composition and do not gain historical first-round success. Composites remain undecided. Masks, full M1 combined acceptance, real sample/model/parameter freezing and M2 remain subsequent work. This slice does not establish real fidelity, 7/10 quality, real mask stability, production authorization/retention or deployment readiness, and authorizes no real requests or publication.
+Legacy base-only plans require explicit local composition and do not gain historical first-round success. Composites remain undecided. The M1-03 guide records mask editing and combined synthetic acceptance; real sample/model/parameter freezing and M2 remain subsequent work. This slice does not establish real fidelity, 7/10 quality, real mask stability, production authorization/retention or deployment readiness, and authorizes no real requests or publication.
 
 On 2026-11-30, the historical failure audit used a new `m102-failure-audit-01` environment: 368 backend tests, 3 PostgreSQL checks, Ruff, TS/Vite build and all 10 M1-02 browser cases passed. The font fixture, SQLite DDL, provider bootstrap, Outbox table name and browser timing fixes were confirmed. The migration ran on a fresh registered database and preserved 12 table hashes plus base bytes. Sustained browser polling, previously unproven by a single completed status response, now records three pending responses over 2093 ms, one detail refresh and 24 unchanged history/preview observations; completion refreshes automatically with zero model/quota delta. The original 115 PG/Redis and 171 frontend results remain historical, not rerun claims.
 

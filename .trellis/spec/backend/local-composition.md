@@ -4,7 +4,8 @@
 
 Read before changing `application/composition`, `infrastructure/poster/{fonts,layout,compositor}.py`,
 composition versions, prototype composition endpoints, or local-stage recovery. This slice is enabled by
-the existing isolated prototype gate. Named accounts, production adoption/R0, retention and masks remain separate work.
+the existing isolated prototype gate. Named accounts, production adoption/R0 and retention remain separate work.
+M1-03 mask input and exact-layer recomposition contracts are in [mask-editing.md](mask-editing.md).
 
 ## 2. Signatures
 
@@ -29,7 +30,7 @@ A base-only historical Attempt is never rewritten into an original composite suc
 All printable `freeform.text`, block labels/text, section titles/bodies and item labels/text appear in the preview and renderer.
 Summary, role, note and visual guidance remain metadata. Source field pointers survive wrapping. No truncation, font fallback,
 text rewriting or automatic shrinking is allowed. The fixed template contains the base above the text area without cropping;
-its report records original/oriented dimensions and the contain transform for the later mask integration.
+its report records original/oriented dimensions and the contain transform used by mask integration.
 
 The font snapshot includes immutable bytes/hash and face index. Pillow, FreeType, engine and platform are recorded in the
 renderer fingerprint. BASIC is explicit: combining/control characters are rejected; precomposed Latin accents and CJK are

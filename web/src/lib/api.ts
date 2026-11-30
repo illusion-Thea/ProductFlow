@@ -4,6 +4,8 @@ import type { ExecutionIntent } from "./executionIntent";
 import type { ExecutionRequestOutcome, SubmissionResolution } from "./types";
 import type { ExecutionAction, ExecutionSummary, PrototypeDraft, PrototypeExperiment, PrototypePlan, PrototypeStatus, PrototypeTask } from "./types";
 import type {
+  MaskAsset,
+  MaskInput,
   CompositionDraft,
   CompositionDraftInput,
   CompositionParameters,
@@ -210,6 +212,12 @@ function retainedSubmissionRecovery(path: string, scope: string): ApiError | nul
 export const api = {
   toApiUrl,
   getCompositionTemplates(): Promise<{ items: CompositionTemplate[] }> { return request("/api/composition-templates"); },
+  prepareMask(task: PrototypeTask, itemId: string, input: MaskInput): Promise<MaskAsset> {
+    return controlledWrite(`/api/prototype-tasks/${task.id}/items/${itemId}/masks`, `mask:${itemId}:prepare`, { ...input, expected_row_version: task.row_version });
+  },
+  confirmMask(task: PrototypeTask, mask: MaskAsset): Promise<ExecutionSummary> {
+    return controlledWrite(`/api/prototype-tasks/${task.id}/items/${mask.item_id}/masks/${mask.id}/confirm`, `mask:${mask.id}:confirm`, { expected_row_version: task.row_version, input_sha256: mask.input_sha256 });
+  },
   getCompositionCreationRecovery(taskId: string, itemId: string): ApiError | null {
     return retainedSubmissionRecovery(`/api/prototype-tasks/${taskId}/items/${itemId}/composition-drafts`, `composition:${itemId}:create`);
   },

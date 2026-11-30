@@ -45,16 +45,21 @@ def attach_to_base(session, operation, attempt, base: ExecutionArtifact) -> bool
             "attempt_id": base.attempt_id,
         },
         "source_plan_id": operation.plan_id,
-        "parent_composite_id": None,
+        "parent_composite_id": config.get("parent_composite_id"),
     }
-    text_id, layout_id = create_layers(
-        session,
-        operation.prototype_task_id,
-        operation.item_id,
-        operation.plan_id,
-        snapshot,
-        operation.authorization_snapshot_json["actor_label"],
-    )
+    if operation.input_snapshot_json.get("mask_edit"):
+        text_id, layout_id = config["text_layer_version_id"], config["layout_version_id"]
+        snapshot["mask_edit"] = operation.input_snapshot_json["mask_edit"]
+        snapshot["mask_asset_id"] = operation.input_snapshot_json["mask_asset_id"]
+    else:
+        text_id, layout_id = create_layers(
+            session,
+            operation.prototype_task_id,
+            operation.item_id,
+            operation.plan_id,
+            snapshot,
+            operation.authorization_snapshot_json["actor_label"],
+        )
     snapshot.update(text_layer_version_id=text_id, layout_version_id=layout_id)
     append_event(
         session,
@@ -188,7 +193,18 @@ def execute_compose(stage_id: str, generation: int) -> None:
                 raise CompositionError("composition_receipt_mismatch")
             report = bundle["layout_report"]
         else:
-            output, report = compose(snapshot, read_base(snapshot), read_font(snapshot))
+            base_bytes = read_base(snapshot)
+            comparison = None
+            if snapshot.get("mask_edit"):
+                from productflow_backend.infrastructure.image.masks import compare_result, read_saved_input
+
+                comparison = compare_result(
+                    read_saved_input(snapshot, "base"), read_saved_input(snapshot, "alpha"), base_bytes
+                )
+            output, report = compose(snapshot, base_bytes, read_font(snapshot))
+            if comparison is not None:
+                report["mask_comparison"] = comparison
+                report["mask_asset_id"] = snapshot["mask_asset_id"]
             bundle = {
                 "input_sha256": canonical_hash(snapshot),
                 "png": base64.b64encode(output).decode("ascii"),

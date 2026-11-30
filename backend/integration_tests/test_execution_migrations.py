@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 import sqlalchemy as sa
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy.orm import Session
 
 from alembic import command
@@ -23,6 +24,7 @@ def test_isolated_postgres_expand_data_and_fresh_head(monkeypatch, suffix):
     evidence = Path(data["run_root"]) / "evidence" / f"migration{suffix}.json"
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+    head = ScriptDirectory.from_config(config).get_current_head()
     monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
     get_settings.cache_clear()
     try:
@@ -41,11 +43,11 @@ def test_isolated_postgres_expand_data_and_fresh_head(monkeypatch, suffix):
             assert initialized and report["database"] == database
             report.setdefault("initial_head", report["head"])
             command.upgrade(config, "head")
-            report["head"] = "20261124_0035"
+            report["head"] = head
             evidence.write_text(json.dumps(report, indent=2), encoding="utf-8")
         else:
             assert not initialized, "Unrecorded fixture database is never reset or downgraded"
-            report = {"database": database, "environment_id": data["environment_id"], "head": "20261124_0035"}
+            report = {"database": database, "environment_id": data["environment_id"], "head": head}
             if suffix == "_migration":
                 command.upgrade(config, "20260627_0029")
                 metadata = sa.MetaData()
@@ -96,7 +98,7 @@ def test_isolated_postgres_expand_data_and_fresh_head(monkeypatch, suffix):
             command.upgrade(config, "head")
             evidence.write_text(json.dumps(report, indent=2), encoding="utf-8")
         with Session(engine) as session:
-            assert session.scalar(sa.text("SELECT version_num FROM alembic_version")) == "20261124_0035"
+            assert session.scalar(sa.text("SELECT version_num FROM alembic_version")) == head
             assert session.scalar(sa.text("SELECT count(*) FROM model_calls")) == 0
             if suffix == "_migration":
                 active = session.get(ImageSessionGenerationTask, report["active_id"])

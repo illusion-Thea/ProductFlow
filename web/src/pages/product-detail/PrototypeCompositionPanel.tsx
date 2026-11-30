@@ -5,6 +5,7 @@ import { executionErrorMessage } from "../../lib/executionErrors";
 import { useI18n } from "../../lib/preferences";
 import type { CompositionTemplate, PrototypeTask } from "../../lib/types";
 import { CompositionEditor } from "./CompositionEditor";
+import { MaskEditor } from "./MaskEditor";
 import { compositionBlocked } from "./compositionAdmission";
 import { usePrototypeComposition } from "./usePrototypeComposition";
 
@@ -79,5 +80,6 @@ export function PrototypeCompositionPanel({ task, templates, templatesReady, ref
           onConfirm={() => control.mutation.mutate({ action: "confirm", draft })} />}
       </div>
     </div>
+    {version && <MaskEditor key={version.id} task={task} version={version} refresh={refresh} />}
   </section>;
 }

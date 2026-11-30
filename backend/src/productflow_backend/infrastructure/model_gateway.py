@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
 import time
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from productflow_backend.application.execution.ports import DispatchPermit, TransportResult
 from productflow_backend.config import get_settings
@@ -40,6 +41,13 @@ class SyntheticTransport:
 
         if not transport_permit_is_current(permit):
             raise UnknownProviderOutcome("dispatch_permit_expired_or_revoked")
+        mask_inputs = None
+        if permit.snapshot.get("mask_edit"):
+            from productflow_backend.infrastructure.image.masks import read_saved_input
+
+            if "composition" in permit.snapshot or "copy_payload" in permit.snapshot:
+                raise DefinitiveProviderFailure("mask_text_input_forbidden")
+            mask_inputs = (read_saved_input(permit.snapshot, "base"), read_saved_input(permit.snapshot, "alpha"))
         # This independent transport journal is written at the actual invocation,
         # not inferred from ModelCall rows or reserved quota.
         journal = inside_run(Path(data["run_root"]) / "evidence/stub-requests.jsonl")
@@ -55,6 +63,10 @@ class SyntheticTransport:
                             "modality": permit.modality,
                             "n": 1,
                             "pid": os.getpid(),
+                            **({"mask_base_sha256": hashlib.sha256(mask_inputs[0]).hexdigest(),
+                                "mask_alpha_sha256": hashlib.sha256(mask_inputs[1]).hexdigest(),
+                                "input_order": permit.snapshot["mask_edit"]["input_order"],
+                                "text_layer_sent": False} if mask_inputs else {}),
                         }
                     )
                     + "\n"
@@ -124,6 +136,14 @@ class SyntheticTransport:
             }
             raw = b'{"invalid":true}' if scenario == "invalid_structure" else json.dumps(payload).encode()
             return TransportResult(f"stub-{permit.call_id}", raw, "application/json", {"synthetic": True})
+        if mask_inputs:
+            base = Image.open(io.BytesIO(mask_inputs[0])).convert("RGBA")
+            alpha = Image.open(io.BytesIO(mask_inputs[1])).getchannel("A")
+            replacement = Image.new("RGBA", base.size, (185, 92, 120, 255))
+            base.paste(replacement, mask=ImageOps.invert(alpha))
+            buffer = io.BytesIO()
+            base.save(buffer, format="PNG")
+            return TransportResult(f"stub-{permit.call_id}", buffer.getvalue(), "image/png", {"synthetic": True})
         spec = permit.snapshot.get("output_spec", {"width": 64, "height": 64})
         buffer = io.BytesIO()
         Image.new("RGB", (spec["width"], spec["height"]), (92, 134, 174)).save(buffer, format="PNG")

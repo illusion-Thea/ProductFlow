@@ -561,5 +561,6 @@ class ImageGalleryEntry(Base):
 from productflow_backend.infrastructure.db import (  # noqa: E402, F401
     composition_models,
     execution_models,
+    mask_models,
     prototype_models,
 )

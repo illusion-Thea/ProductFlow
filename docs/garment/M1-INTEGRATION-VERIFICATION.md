@@ -66,5 +66,76 @@ main/test/production commits remain unchanged by candidate verification.
 
 ## Stage C
 
-M1-03 inheritance and its independent run are pending. Stage B evidence alone
-does not establish mask-edit acceptance for the combined candidate.
+Candidate branch: `fix/m1-03-integrate-composition`, based on fixed M1-03
+`7584b4b31527ee2b4adfc13cd00413e73d59c7f5`, merging verified B candidate
+`eb3ed34613954d315c72e7ab47b2ba5d105be744`. Four conflict files were approved and
+resolved additively. Retained mask APIs, scope validation, fixtures and UI while
+preserving B's template/recovery behavior. The full migration graph is dynamically
+resolved and independently required to have exactly the terminal head 0036.
+
+New isolated run `m103-integrate-01` passed:
+
+| Check | Observed result |
+| --- | --- |
+| Backend Ruff and verification scripts | Passed |
+| Backend unit suite | 400 passed |
+| PostgreSQL/Redis integration suite | 127 passed |
+| Frontend lint, strict TypeScript and Vite build | Passed |
+| Frontend Vitest | 174 passed |
+| M1-01 / M1-02 / M1-03 desktop browser | 11 / 14 / 7 passed |
+| 0035 → 0036 preservation | All 40 pre-existing table hashes and two file hashes unchanged |
+| Local composition | Zero additional model requests |
+| One confirmed mask edit | Model calls 11 → 12; image reservations 10 → 11 |
+| Mask source/history | Original text/layout IDs and other historical composites preserved |
+| New and historical downloads | Actual browser downloads matched their immutable SHA-256 |
+
+Runtime checks used the candidate's source and 261 recorded runtime source hashes
+remained unchanged across the browser chain. Evidence under this candidate's
+`.local/verification/m1-01/m103-integrate-01/evidence/` includes
+`ui-fixed-1796025373568`, `m102-ui-1796025443322`, and `m103-ui-1796025477387`.
+The last directory contains `mask-evidence.json`, including request counts,
+retained layer IDs, full history comparison and three actual pending status polls.
+The first browser invocation encountered an API startup connection refusal before
+business cases; that log is retained. The rerun followed an exact environment-ID
+and stub-only readiness check. No data reset or product change was used.
+
+All checks above are local runner evidence. This repository has no configured
+GitHub Actions check for these candidates; a PR's empty Checks tab is not an
+independent CI pass. Source review and branch promotion are separate from testing.
+
+## Original working changes
+
+The original main workspace had 20 modified tracked files and three untracked
+garment documents. Their complete bytes, hashes and binary patch were backed up
+before integration. Each change was reviewed against the candidates:
+
+- Provider `images_provider.py` and tests in `test_image_sessions.py` and
+  `test_provider_payloads.py`: effective GPT Image model handling already includes
+  the original response-format change. Retained newer single-request/no-implicit-
+  retry safeguards rather than replacing them with older full working files.
+- Backend database/error/DAG/quality specs and frontend DAG/state/type specs:
+  original extension requirements already included; retained later execution,
+  composition, recovery and desktop/Chinese-only contracts.
+- Both README files and Chinese/English architecture, PRD and roadmap documents,
+  plus `docs/agents/issue-tracker.md`: original intended changes already included.
+- The three formerly untracked `docs/garment/DEVELOPMENT.md`, `PRD.md` and
+  `TECH_DESIGN.md` are tracked in this candidate. Retained the accurate description
+  of workstation-local startup scripts rather than an invalid repository link.
+- `AGENTS.md`: separately integrated the latest 2026-11-30 application-wide
+  Chinese-only UI wording, desktop resizing/mouse/keyboard acceptance, and four
+  independent image-copy languages. Shared dictionaries remain for legacy labels.
+
+This last integration changes documentation only; runtime source remains exactly
+the version verified above. Main's original working files are retained until
+remote develop is verified to contain the final candidate. Cleaning that workspace
+does not advance the main, test or production commits.
+
+## Synthetic desktop screenshots
+
+These show only generated verification fixtures, with no private product images.
+
+![Template outage preserves new draft and recovered-task link](verification/template-recovery-desktop.png)
+
+![Local composition editor in resized desktop dark theme](verification/composition-desktop-dark.png)
+
+![Mask editor in desktop dark theme](verification/mask-desktop-dark.png)

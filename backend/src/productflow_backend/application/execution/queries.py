@@ -215,7 +215,15 @@ def task_detail(session, identifier: str, *, lightweight: bool = False) -> dict:
     from productflow_backend.infrastructure.db.composition_models import CompositeVersion, CompositionDraft
 
     result["composites"] = [composite_response(session, row) for row in session.scalars(
-        select(CompositeVersion).where(CompositeVersion.task_id == task.id).order_by(CompositeVersion.version_no)
+        select(CompositeVersion).where(CompositeVersion.task_id == task.id).order_by(
+            CompositeVersion.version_no, CompositeVersion.created_at, CompositeVersion.id
+        )
+    )]
+    from productflow_backend.application.mask_edit import response as mask_response
+    from productflow_backend.infrastructure.db.mask_models import MaskAsset
+
+    result["masks"] = [mask_response(row) for row in session.scalars(
+        select(MaskAsset).where(MaskAsset.task_id == task.id).order_by(MaskAsset.created_at, MaskAsset.id)
     )]
     result["composition_drafts"] = [draft_response(row) for row in session.scalars(
         select(CompositionDraft).where(CompositionDraft.task_id == task.id).order_by(CompositionDraft.created_at)
