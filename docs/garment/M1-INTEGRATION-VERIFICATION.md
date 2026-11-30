@@ -103,6 +103,33 @@ All checks above are local runner evidence. This repository has no configured
 GitHub Actions check for these candidates; a PR's empty Checks tab is not an
 independent CI pass. Source review and branch promotion are separate from testing.
 
+## Original working changes
+
+The original main workspace had 20 modified tracked files and three untracked
+garment documents. Their complete bytes, hashes and binary patch were backed up
+before integration. Each change was reviewed against the candidates:
+
+- Provider `images_provider.py` and tests in `test_image_sessions.py` and
+  `test_provider_payloads.py`: effective GPT Image model handling already includes
+  the original response-format change. Retained newer single-request/no-implicit-
+  retry safeguards rather than replacing them with older full working files.
+- Backend database/error/DAG/quality specs and frontend DAG/state/type specs:
+  original extension requirements already included; retained later execution,
+  composition, recovery and desktop/Chinese-only contracts.
+- Both README files and Chinese/English architecture, PRD and roadmap documents,
+  plus `docs/agents/issue-tracker.md`: original intended changes already included.
+- The three formerly untracked `docs/garment/DEVELOPMENT.md`, `PRD.md` and
+  `TECH_DESIGN.md` are tracked in this candidate. Retained the accurate description
+  of workstation-local startup scripts rather than an invalid repository link.
+- `AGENTS.md`: separately integrated the latest 2026-11-30 application-wide
+  Chinese-only UI wording, desktop resizing/mouse/keyboard acceptance, and four
+  independent image-copy languages. Shared dictionaries remain for legacy labels.
+
+This last integration changes documentation only; runtime source remains exactly
+the version verified above. Main's original working files are retained until
+remote develop is verified to contain the final candidate. Cleaning that workspace
+does not advance the main, test or production commits.
+
 ## Synthetic desktop screenshots
 
 These show only generated verification fixtures, with no private product images.
