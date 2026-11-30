@@ -18,6 +18,8 @@ python scripts/governance.py start-task feat/example ../ProductFlow-example
 
 更换目录、重建解释器、缺失 hook 或修改治理源码后重新运行 install/doctor。解释器缺失时已有 hook 通常失败；hook 目录缺失时直接 Git 会静默跳过。doctor 将两种情况都报告为故障。不要使用全局 safe.directory=*、全局 hooksPath 或业务服务环境来修复安装。
 
+安装器同时设置本仓库 `maintenance.pack-refs.enabled=false` 和 `gc.packRefs=false`，并记录旧值。pack-refs 清除松散引用时可能被保护 hook 识别为删除；不能据此放行一般删除。对象 GC 仍可使用；显式 pack-refs/prune 不属于受支持维护入口。此限制避免提交/推送后的自动引用整理产生误报，不能用全局关闭 hooks 处理。[Git 配置说明](https://git-scm.com/docs/git-config)记录了这些维护开关。
+
 ## 受支持的本地操作
 
 ```sh
@@ -44,7 +46,7 @@ Git hook 是第二层误操作保护。reference-transaction 拒绝 ref 并不�
 
 `.github/workflows/governance-ci.yml` 对 PR 的 opened/synchronize/reopened/edited/ready_for_review 运行，没有业务路径过滤。稳定检查名：`Source policy`、`Governance (ubuntu-latest)`、`Governance (windows-latest)`、`Backend`、`Frontend`。Actions 依赖固定完整 SHA，仅 contents:read，checkout 不保留凭据，不访问项目 secrets。来源错误时业务检查跳过，晋级核验把跳过视为失败。
 
-Backend 包含 Ruff、治理 Python Ruff、pytest；Frontend 包含冻结 lockfile 安装、lint、test:run、TypeScript/Vite build。Backend 单元测试使用 mock/SQLite，Linux 会跳过专属 Windows 进程测试；这些 CI 不证明 PostgreSQL/Redis 隔离集成、真实模型质量或浏览器业务验收。相关业务修改仍需对应独立验收。
+Backend 包含 Ruff、治理 Python Ruff、pytest；Frontend 包含冻结 lockfile 安装、lint、test:run、TypeScript/Vite build。Backend 使用仅 CI 的测试配置、runner 临时目录和 mock/SQLite，Redis 指向不提供服务的本机端口；Linux 会跳过专属 Windows 进程测试。这些 CI 不证明 PostgreSQL/Redis 隔离集成、真实模型质量或浏览器业务验收。相关业务修改仍需对应独立验收。
 
 GitHub 的 [pull_request 事件](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)测试 PR 合并视图。PR 可以修改自己的工作流，因此不能仅凭绿色同名检查认定策略未变。晋级报告要求手工审查的完整治理 SHA，核对工作流/策略/测试源树；变更这些文件时先审查新锚点。报告同时绑定当前 PR/head/base、实际 PR workflow run、suite、check、GitHub Actions app 和全部 job 成功；缺失、失败、跳过、来源不符或旧目标结果都拒绝。
 

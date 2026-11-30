@@ -340,6 +340,15 @@ class LocalGovernanceTests(unittest.TestCase):
         self.assertFalse(destination.exists())
         self.assertFalse(self.repo.branch_exists("chore/stale-task"))
 
+    def test_object_maintenance_preserves_frozen_refs(self) -> None:
+        before = state(self.repo)
+        self.assertEqual(self.repo.text("config", "--bool", "gc.packRefs"), "false")
+        self.assertEqual(self.repo.text("config", "--bool", "maintenance.pack-refs.enabled"), "false")
+        self.git("maintenance", "run", "--task=gc")
+        after = state(self.repo)
+        for key in ("files", "index", "head_file", "head", "refs", "reflogs"):
+            self.assertEqual(after[key], before[key], key)
+
 
 if __name__ == "__main__":
     unittest.main()

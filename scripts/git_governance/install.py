@@ -61,11 +61,18 @@ def install(repo: Repository, python: Path) -> dict:
         "install": str(destination), "python": str(python), "hooks": str(hooks), "hashes": hashes,
         "previous_hooks": repo.text("config", "--get", "core.hooksPath", check=False),
         "previous_push_default": repo.text("config", "--get", "push.default", check=False),
+        "previous_maintenance_pack_refs": repo.text("config", "--get", "maintenance.pack-refs.enabled", check=False),
+        "previous_gc_pack_refs": repo.text("config", "--get", "gc.packRefs", check=False),
         "source_hashes": {p.name: digest(p) for p in SOURCE.glob("*.py")},
     }
     (destination / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     repo.run("config", "--local", "core.hooksPath", hooks.as_posix())
     repo.run("config", "--local", "push.default", "nothing")
+    # Loose-ref pruning can look like a protected deletion to reference-transaction.
+    # Keep object maintenance available; don't infer permission to delete refs from
+    # the existence of an identical packed ref (real deletes have that state too).
+    repo.run("config", "--local", "maintenance.pack-refs.enabled", "false")
+    repo.run("config", "--local", "gc.packRefs", "false")
     temporary = repo.local / "installed.new.json"
     temporary.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     os.replace(temporary, repo.local / "installed.json")
@@ -94,6 +101,9 @@ def doctor(repo: Repository) -> dict:
             raise Refused("Checked-out governance source differs from installation; review and reinstall")
         if repo.text("config", "--get", "push.default") != "nothing":
             raise Refused("push.default must be nothing")
+        for key in ("maintenance.pack-refs.enabled", "gc.packRefs"):
+            if repo.text("config", "--bool", "--get", key) != "false":
+                raise Refused(f"{key} must be false while protected-reference hooks are installed")
         if not allowed_remote(repo.text("remote", "get-url", "origin")):
             raise Refused("origin is not the owned repository")
         if not allowed_remote(repo.text("remote", "get-url", "--push", "origin")):
