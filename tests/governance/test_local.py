@@ -8,13 +8,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 from git_governance.hooks import run_hook  # noqa: E402
 from git_governance.install import doctor, install  # noqa: E402
-from git_governance.operations import operate, state  # noqa: E402
+from git_governance.operations import operate, start_task, state  # noqa: E402
 from git_governance.policy import Refused  # noqa: E402
 from git_governance.repository import Repository  # noqa: E402
 
@@ -253,6 +254,14 @@ class LocalGovernanceTests(unittest.TestCase):
         self.assertTrue(doctor(Repository(linked))["healthy"])
         self.assertNotEqual(self.git("commit", "--allow-empty", "-m", "denied", cwd=linked, ok=False).returncode, 0)
 
+    def test_rename_cannot_mutate_another_worktree_head(self) -> None:
+        linked = self.directory / "linked-rename"
+        self.git("worktree", "add", str(linked), "feat/topic")
+        other = Repository(linked)
+        before = state(other)
+        self.assert_refused_unchanged("rename", "fix/renamed", source="feat/topic")
+        self.assertEqual(state(other), before)
+
     def test_missing_hook_directory_is_detected_even_when_raw_git_skips_it(self) -> None:
         self.git("config", "core.hooksPath", str(self.directory / "absent-hooks"))
         with self.assertRaises(Refused):
@@ -292,6 +301,44 @@ class LocalGovernanceTests(unittest.TestCase):
                  f"refs/heads/feat/topic {sha} refs/heads/feat/topic {'0' * 40}\n")
         with self.assertRaises(Refused):
             run_hook("pre-push", ["origin", "https://github.com/yuqie6/ProductFlow.git"], "")
+
+    def test_start_task_verifies_develop_and_creates_independent_worktree(self) -> None:
+        real_run = self.repo.run
+
+        def local_transport(*args, **kwargs):
+            if args[0] == "fetch":
+                return real_run("fetch", "--no-tags", str(self.root),
+                                "refs/heads/develop:refs/remotes/origin/develop")
+            if args[0] == "ls-remote":
+                return real_run("ls-remote", "--exit-code", str(self.root), "refs/heads/develop")
+            return real_run(*args, **kwargs)
+
+        destination = self.directory / "new-task"
+        before = state(self.repo)
+        with patch.object(self.repo, "run", side_effect=local_transport):
+            report = start_task(self.repo, "chore/new-task", destination)
+        self.assertEqual(report["base"], self.baseline)
+        self.assertEqual(Repository(destination).branch(), "chore/new-task")
+        self.assertEqual(self.repo.commit("main"), self.baseline)
+        self.assertEqual(state(self.repo)["files"], before["files"])
+        self.assertEqual(state(self.repo)["index"], before["index"])
+
+    def test_start_task_refuses_remote_develop_race(self) -> None:
+        real_run = self.repo.run
+
+        def moved_transport(*args, **kwargs):
+            if args[0] == "fetch":
+                return real_run("fetch", "--no-tags", str(self.root),
+                                "refs/heads/develop:refs/remotes/origin/develop")
+            if args[0] == "ls-remote":
+                return subprocess.CompletedProcess(args, 0, (self.feature + "\trefs/heads/develop\n").encode())
+            return real_run(*args, **kwargs)
+
+        destination = self.directory / "stale-task"
+        with patch.object(self.repo, "run", side_effect=moved_transport), self.assertRaisesRegex(Refused, "moved"):
+            start_task(self.repo, "chore/stale-task", destination)
+        self.assertFalse(destination.exists())
+        self.assertFalse(self.repo.branch_exists("chore/stale-task"))
 
 
 if __name__ == "__main__":

@@ -5,12 +5,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from git_governance.checks import validate_run  # noqa: E402
+from git_governance.checks import event_marker, validate_run  # noqa: E402
 from git_governance.policy import CHECKS, REPOSITORY, WORKFLOW, Refused, allowed_remote, check_source  # noqa: E402
 
 
 def pull_request(source="chore/governance", target="develop"):
-    return {"number": 7, "state": "open", "draft": False, "mergeable": True,
+    return {"number": 7, "state": "open", "draft": False, "mergeable": True, "merge_commit_sha": "c" * 40,
             "head": {"ref": source, "sha": "a" * 40, "repo": {"full_name": REPOSITORY}},
             "base": {"ref": target, "sha": "b" * 40, "repo": {"full_name": REPOSITORY}}}
 
@@ -62,6 +62,7 @@ class EvidenceTests(unittest.TestCase):
                     "pull_requests": [{"number": 7, "head": {"sha": "a" * 40}, "base": {"sha": "b" * 40}}]}
         self.jobs = [{"name": name, "check_run_id": i, "status": "completed", "conclusion": "success"}
                      for i, name in enumerate(CHECKS)]
+        self.jobs[0]["steps"] = [{"name": event_marker(self.pr), "conclusion": "success"}]
         self.checks = [{"id": i, "name": name, "app": {"slug": "github-actions", "id": 123},
                        "head_sha": "a" * 40, "check_suite": {"id": 81}, "conclusion": "success"}
                       for i, name in enumerate(CHECKS)]
@@ -105,6 +106,15 @@ class EvidenceTests(unittest.TestCase):
                 validate_run(self.pr, self.run, self.jobs, checks)
         with self.assertRaises(Refused):
             validate_run(self.pr, self.run, self.jobs, self.checks[1:])
+
+    def test_same_head_different_pr_or_merge_event_cannot_be_reused(self):
+        for key, value in (("number", 8), ("merge_commit_sha", "d" * 40)):
+            pr = copy.deepcopy(self.pr)
+            pr[key] = value
+            run = copy.deepcopy(self.run)
+            run["pull_requests"].append({"number": 8, "head": {"sha": "a" * 40}, "base": {"sha": "b" * 40}})
+            with self.assertRaisesRegex(Refused, "event did not bind"):
+                validate_run(pr, run, self.jobs, self.checks)
 
 
 if __name__ == "__main__":

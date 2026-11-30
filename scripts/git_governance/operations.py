@@ -87,6 +87,16 @@ def clean(repo: Repository, target: str) -> None:
             raise Refused("Finish the current Git operation first")
 
 
+def require_not_elsewhere(repo: Repository, branch: str) -> None:
+    worktree = None
+    for raw in repo.run("worktree", "list", "--porcelain", "-z").stdout.split(b"\0"):
+        line = raw.decode("utf-8", errors="surrogateescape")
+        if line.startswith("worktree "):
+            worktree = Path(line[9:]).resolve()
+        if line == "branch refs/heads/" + branch and worktree != repo.root:
+            raise Refused("Task branch is checked out elsewhere; run the operation in that worktree")
+
+
 def recorded_run(repo: Repository, arguments: list[str]) -> dict:
     before = state(repo)
     evidence = repo.local / "recovery" / uuid.uuid4().hex
@@ -129,12 +139,14 @@ def operate(repo: Repository, action: str, target: str, *, source: str | None = 
         repo.validate_name(target)
         if not repo.branch_exists(source) or repo.branch_exists(target):
             raise Refused("Rename requires an existing task source and an unused task target")
+        require_not_elsewhere(repo, source)
         arguments = ["branch", "-m", source, target]
     elif action == "delete":
         require_task(target)
         repo.validate_name(target)
         if current == target or not repo.branch_exists(target):
             raise Refused("Cannot delete the checked-out or missing task branch")
+        require_not_elsewhere(repo, target)
         arguments = ["branch", "-d", target]
     else:
         raise Refused("Unsupported operation")
