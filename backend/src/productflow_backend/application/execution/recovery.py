@@ -21,6 +21,7 @@ from productflow_backend.infrastructure.db.execution_models import (
 )
 from productflow_backend.infrastructure.db.execution_repository import (
     append_event,
+    has_blocking_item_operation,
     lock_operation,
     lock_stage,
     lock_task,
@@ -62,23 +63,23 @@ def act_on_operation(session, operation_id: str, action: str, payload: dict, act
             payload.get("acknowledge_possible_duplicate_charge", False),
             attempt.terminal_at,
         )
-        if operation.item_id and session.scalar(
-            select(ExecutionOperation.id).where(
-                ExecutionOperation.item_id == operation.item_id,
-                ExecutionOperation.id != operation.id,
-                ExecutionOperation.state.in_(
-                    ["queued", "running", "unknown", "awaiting_local_decision", "dispatch_blocked"]
-                ),
-            )
-        ):
+        if has_blocking_item_operation(session, operation):
             raise ExecutionConflict("slot_already_active")
         if operation.source_kind != "prototype":
             raise ExecutionConflict("use_legacy_retry_endpoint")
+        retry_kind, retry_snapshot = operation.kind, operation.input_snapshot_json
+        if attempt.outcome_reason == "local_recovery_ended_by_user" and operation.kind == "image":
+            frozen = session.scalar(select(ExecutionEvent).where(
+                ExecutionEvent.dedupe_key == f"composition-input:{attempt.id}",
+            ))
+            if frozen is None:
+                raise ExecutionConflict("original_local_response_requires_local_recovery")
+            retry_kind, retry_snapshot = "local_composition", {"composition": frozen.payload_json}
         new_operation, _ = accept_operation(
             session,
-            kind=operation.kind,
+            kind=retry_kind,
             purpose="revision",
-            snapshot=operation.input_snapshot_json,
+            snapshot=retry_snapshot,
             authorization={**operation.authorization_snapshot_json, "actor_label": actor},
             prototype_task_id=operation.prototype_task_id,
             item_id=operation.item_id,
@@ -86,6 +87,7 @@ def act_on_operation(session, operation_id: str, action: str, payload: dict, act
             experiment_run_id=operation.experiment_run_id,
             retry_of=attempt,
             parent_operation_id=operation.id,
+            stage_kinds=[("compose", "local_compose")] if retry_kind == "local_composition" else None,
         )
         return new_operation
     elif action in {"resume-local", "end-local"}:
@@ -97,7 +99,7 @@ def act_on_operation(session, operation_id: str, action: str, payload: dict, act
             select(ExecutionStage)
             .where(
                 ExecutionStage.attempt_id == attempt.id,
-                ExecutionStage.kind.in_(["local_store", "local_parse", "local_render_legacy"]),
+                ExecutionStage.kind.in_(["local_store", "local_parse", "local_render_legacy", "local_compose"]),
                 ExecutionStage.state.in_(["dispatch_blocked", "failed"]),
             )
             .order_by(ExecutionStage.created_at)
@@ -127,15 +129,7 @@ def act_on_operation(session, operation_id: str, action: str, payload: dict, act
         else:
             if operation.release_id != get_settings().execution_release_id:
                 raise ExecutionConflict("compatible_execution_release_unavailable")
-            if operation.item_id and session.scalar(
-                select(ExecutionOperation.id).where(
-                    ExecutionOperation.item_id == operation.item_id,
-                    ExecutionOperation.id != operation.id,
-                    ExecutionOperation.state.in_(
-                        ["queued", "running", "unknown", "awaiting_local_decision", "dispatch_blocked"]
-                    ),
-                )
-            ):
+            if has_blocking_item_operation(session, operation):
                 raise ExecutionConflict("slot_already_active")
             if local.kind == "local_store":
                 key = local.stage_key.removeprefix("store:")
@@ -186,6 +180,16 @@ def cancel_task(session, task_id: str, payload: dict, actor: str) -> ProductionT
         stages = list(session.scalars(select(ExecutionStage).where(ExecutionStage.attempt_id == attempt.id)))
         for stage in stages:
             call = session.scalar(select(ModelCall).where(ModelCall.stage_id == stage.id))
+            if stage.kind.startswith("local_") and stage.state in {"queued", "claimed", "dispatch_blocked", "failed"}:
+                stage.state, stage.claim_token = "cancelled", None
+                stage.claim_epoch += 1
+                for recovery in session.scalars(select(LocalRecoveryExecution).where(
+                    LocalRecoveryExecution.stage_id == stage.id,
+                    LocalRecoveryExecution.state.in_(["queued", "running"]),
+                )):
+                    recovery.state, recovery.ended_at = "cancelled", utcnow()
+                if operation.state in {"queued", "running", "awaiting_local_decision", "dispatch_blocked"}:
+                    operation.state, attempt.resolved_outcome, attempt.terminal_at = "cancelled", "cancelled", utcnow()
             if (
                 stage.kind.startswith("model_")
                 and not call
@@ -250,6 +254,8 @@ def scan_deadlines(now=None) -> int:
         with factory() as session, session.begin():
             operation, attempt, stage = lock_stage(session, identifier)
             if stage.kind.startswith("local_"):
+                if cancelled(session, operation) and stage.kind != "local_store":
+                    continue
                 recovery = session.scalar(
                     select(LocalRecoveryExecution)
                     .where(

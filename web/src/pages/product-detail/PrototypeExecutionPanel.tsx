@@ -1,20 +1,29 @@
 import { useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { ExecutionOperationList } from "../../components/ExecutionOperationList";
 import { ExecutionIntentRecovery } from "../../components/ExecutionIntentRecovery";
-import { api } from "../../lib/api";
+import { api, RecoveredSubmissionError } from "../../lib/api";
 import { executionErrorMessage } from "../../lib/executionErrors";
 import { useI18n } from "../../lib/preferences";
 import type { ContentLanguage, PrototypeDraft } from "../../lib/types";
 import { CONTENT_LANGUAGES, previewCopyText, selectedPlan } from "./prototypeExecution";
 import type { usePrototypeExecution } from "./usePrototypeExecution";
+import { PrototypeCompositionPanel } from "./PrototypeCompositionPanel";
 
 export function PrototypeExecutionPanel({ controller }: { controller: ReturnType<typeof usePrototypeExecution> }) {
   const { t } = useI18n();
   const [edit, setEdit] = useState<Partial<PrototypeDraft> | null>(null);
   const [experimentId, setExperimentId] = useState("");
+  const [open, setOpen] = useState(Boolean(controller.taskId));
+  const [recoveredTaskId, setRecoveredTaskId] = useState<string | null>(null);
+  const location = useLocation();
   const { task, mutation } = controller;
+  const recoveredResult = controller.error instanceof RecoveredSubmissionError ? controller.error.result : null;
+  const recoveredId = !task && recoveredResult && typeof recoveredResult === "object"
+    && "id" in recoveredResult && typeof recoveredResult.id === "string" ? recoveredResult.id : recoveredTaskId;
   const experiment = controller.experiments.data?.items.find((item) => item.id === (task?.experiment_run_id || experimentId)) ?? controller.experiments.data?.items[0];
   const draft: PrototypeDraft = { sku: task?.draft.sku ?? "", content_language: task?.draft_content_language ?? "zh-CN",
+    composition_template_id: task ? task.draft.composition_config?.template.id : controller.templates.data?.items[0]?.id,
     source_asset_ids: task?.draft.evidence.map((item) => item.source_asset_id) ?? experiment?.source_asset_ids ?? [],
     output_spec: task?.draft.output_spec ?? { width: 900, height: 1600, test_only: true }, ...edit };
   const plan = selectedPlan(task);
@@ -23,17 +32,28 @@ export function PrototypeExecutionPanel({ controller }: { controller: ReturnType
   const started = task?.slots.some((slot) => slot.first_attempt_id);
   const fieldClass = "rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-900";
   const buttonClass = "rounded border border-slate-300 px-3 py-1.5 disabled:opacity-40 dark:border-slate-600";
+  const recoveredParams = new URLSearchParams(location.search);
+  if (recoveredId) recoveredParams.set("prototype", recoveredId);
   if (!controller.enabled) return null;
-  return <details className="shrink-0 border-b border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900" data-testid="prototype-panel">
+  return <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="shrink-0 border-b border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900" data-testid="prototype-panel">
     <summary className="cursor-pointer px-4 py-2 font-medium">{t("prototype.title")}</summary>
     <div className="max-h-[55vh] space-y-3 overflow-y-auto p-4 text-sm">
       <p className="text-slate-600 dark:text-slate-300">{t("prototype.scope")}</p>
       {controller.loading && <p role="status">{t("app.loading")}</p>}
       {controller.error && <p role="alert" className="text-red-700 dark:text-red-300">{executionErrorMessage(controller.error, t)}</p>}
       <ExecutionIntentRecovery error={controller.error} onRecovered={async (result) => {
-        if (!task && result && typeof result === "object" && "id" in result && typeof result.id === "string") controller.selectTask(result.id);
+        if (!task && result && typeof result === "object" && "id" in result && typeof result.id === "string") {
+          controller.selectTask("");
+          setRecoveredTaskId(result.id);
+        }
         mutation.reset(); await controller.refresh();
       }} />
+      {recoveredId && <p role="status">
+        {t("prototype.recoveredDraftKept")} {" "}
+        <Link className="underline" to={`${location.pathname}?${recoveredParams}`} target="_blank" rel="noopener noreferrer">
+          {t("prototype.openRecovered")}
+        </Link>
+      </p>}
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid gap-1">{t("prototype.task")}<select className={fieldClass} value={controller.taskId} onChange={(event) => { controller.selectTask(event.target.value); setEdit(null); }}>
           <option value="">{t("prototype.empty")}</option>{controller.tasks.data?.items.map((item) => <option key={item.id} value={item.id}>{item.id.slice(0, 8)}</option>)}
@@ -71,6 +91,7 @@ export function PrototypeExecutionPanel({ controller }: { controller: ReturnType
         <p className="text-xs text-slate-500 dark:text-slate-400">{slot.base_prompt}</p>
       </article>)}</div>}
       {task?.issue_code && <p>{t(task.issue_code === "composition_not_implemented" ? "prototype.baseOnly" : "prototype.executionAttention")}</p>}
+      {task && <PrototypeCompositionPanel key={task.id} task={task} templates={controller.templates.data?.items ?? []} refresh={controller.refresh} />}
       {task && <ExecutionOperationList operations={task.operations} pending={busy || closed} onAction={(operation, operationAction, acknowledge) => mutation.mutate({ action: "operation", operation, operationAction, acknowledge })} />}
       {task && task.artifacts.filter((artifact) => artifact.asset_kind === "base_image").length > 0 && <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         {task.artifacts.filter((artifact) => artifact.asset_kind === "base_image").map((artifact) => <a key={artifact.id} href={api.toApiUrl(artifact.content_url)} target="_blank" rel="noreferrer">

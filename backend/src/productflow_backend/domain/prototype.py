@@ -19,6 +19,8 @@ class PrototypeState(StrEnum):
     DRAFT = "draft"
     AWAITING_GENERATION_CONFIRMATION = "awaiting_generation_confirmation"
     GENERATING = "generating"
+    AWAITING_OUTPUT_CONFIRMATION = "awaiting_output_confirmation"
+    REVISING = "revising"
     NEEDS_ATTENTION = "needs_attention"
     CANCELLING = "cancelling"
     CANCELLED = "cancelled"

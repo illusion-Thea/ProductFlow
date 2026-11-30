@@ -535,17 +535,24 @@ plain and user-readable; do not return stack traces or provider secrets.
 
 ## M1-01 uncertain execution results
 
+Composition failures use `CompositionError` and safe `{code, field, context}` diagnostics; invalid preflight persists
+`ready=false` without accepting work. See [Local Composition](local-composition.md) for the complete error matrix.
+
 ### 1. Scope
 The isolated execution API uses `ExecutionConflict`, existing business-error mapping, and explicit operation states. Unmanaged compatibility paths are not production acceptance evidence.
 ### 2. Signatures
 `execution_write(request, session, route, payload, action, prepare=None)` persists a replayable response; `act_on_operation(session, operation_id, action, payload, actor)` supports `close-wait`, `retry`, `resume-local`, and `end-local`.
+`POST /api/execution-requests/{key}/resolve` takes `root_kind`, UUID `root_id`, allowed `action`, and a 64-character lowercase hexadecimal `payload_sha256`. It requires the current verified administrator in a stub-only verification instance. GET/resolve outcomes distinguish `not_found`, `committed` (original response/status/resource) and `closed` (no business DTO).
 ### 3. Contracts
 Possible external dispatch is unknown. Closing its wait releases local capacity but preserves the original attempt, quota and null costs. An explicit retry adds an attempt and requires duplicate-charge acknowledgement. Storage recovery retains the original attempt and creates a finite LocalRecoveryExecution with a new epoch.
+Resolving a lost browser payload is separate from closing a model wait. Serialize resolution against original acceptance on the same actor/route/key unique record. If acceptance wins, return its response without cancellation. If resolution wins, persist a final cached 409 `submission_closed` and one audit event; later requests using that key reject before business action or input preparation. Do not create an Operation/Attempt/ModelCall or release quota. An existing unfinished receipt stays unresolved; a GET miss never permits clearing the browser key.
 ### 4. Error matrix
 Missing UUID key/version: 422. Stale version, changed payload, cross-root operation or prohibited action: 409. T1 commit acknowledgement lost: 503 with same-key lookup. Storage deadline: awaiting_local_decision. Provider refusal: failed. Timeout/disconnect after intent: unknown; never imply no charge.
+Resolution: invalid UUID/digest/scope ->422; missing verified login ->401; non-verification/disabled gate ->403; unfinished receipt, transaction timeout or lost commit acknowledgement ->503 retaining the key. A late closed-key request ->409 `submission_closed`, even with changed payload. Resolve HTTP200 does not imply business work was submitted.
 ### 5. Cases
 Good: local resume consumes original spool bytes with zero model calls. Base: end-local terminates a local failure. Bad: turning an external unknown into failed through end-local, or displaying a failed request as saved base images.
 ### 6. Required evidence
 `test_prototype_api.py`, `test_execution_artifacts.py`, and `test_execution_constraints.py` cover lost commit receipts, stale input, closed waits, ended epochs and conflicting late hashes.
+`test_completion_intents.py` checks real PostgreSQL lock waits in both acceptance/closure orders, late rejection, one closure audit, no added ModelCalls, committed-result preservation, actor/route separation, commit-receipt loss and unresolved pre-existing receipts. `executionApi.test.ts` retains records on uncertain/malformed resolution, fences stale callbacks and prevents automatic new submission.
 ### 7. Wrong versus correct
 Wrong: retry a transport after a response parse error. Correct: retain request ID/usage, fail local validation, and wait for explicit user action; output parse errors do not authorize another request.

@@ -94,6 +94,12 @@ def create_task(session: Session, product_id: str, payload: dict, actor: str) ->
         draft_revision=1,
         business_state="draft",
     )
+    if payload.get("composition_template_id"):
+        from productflow_backend.application.composition.resources import template_config
+
+        task.draft_json = {**task.draft_json, "composition_config": template_config(
+            session, str(payload["composition_template_id"]), spec,
+        )}
     session.add(task)
     session.flush()
     batch = ProductionBatch(id=new_id(), task_id=task.id, sku=payload.get("sku"), output_spec_json=spec)
@@ -125,6 +131,12 @@ def update_draft(session: Session, task_id: str, payload: dict) -> ProductionTas
     spec = PrototypeOutputSpec.model_validate(payload["output_spec"]).model_dump(mode="json")
     task.draft_content_language = ContentLanguage(payload["content_language"]).value
     task.draft_json = {"evidence": evidence, "sku": payload.get("sku"), "output_spec": spec}
+    if payload.get("composition_template_id"):
+        from productflow_backend.application.composition.resources import template_config
+
+        task.draft_json = {**task.draft_json, "composition_config": template_config(
+            session, str(payload["composition_template_id"]), spec,
+        )}
     task.draft_revision += 1
     task.row_version += 1
     task.current_plan_id = None
@@ -211,7 +223,7 @@ def store_plan(
         evidence_snapshot_json=snapshot["evidence"],
         spec_snapshot_json=snapshot["output_spec"],
         model_snapshot_json={"text": snapshot.get("provider"), "image": snapshot["image_provider"]},
-        template_ref_json={"id": "synthetic", "version": 1},
+        template_ref_json=snapshot.get("composition_config") or {"id": "synthetic", "version": 1},
         input_sha256=canonical_hash(content),
     )
     session.add(plan)
@@ -277,7 +289,9 @@ def revise_plan(session: Session, task_id: str, plan_id: str, payload: dict) -> 
     return task
 
 
-def confirm_plan(session: Session, task_id: str, payload: dict, actor: str) -> ProductionTask:
+def confirm_plan(
+    session: Session, task_id: str, payload: dict, actor: str, *, composition_preflight: str | None = None
+) -> ProductionTask:
     task = editable_task(session, task_id, payload["expected_row_version"])
     plan = session.get(PlanSnapshot, payload["plan_id"])
     if not plan or plan.task_id != task.id or task.current_plan_id != plan.id or plan.status != "validated":
@@ -294,6 +308,8 @@ def confirm_plan(session: Session, task_id: str, payload: dict, actor: str) -> P
     )
     if plan.content_language != task.draft_content_language or plan.source_draft_revision != task.draft_revision:
         raise ExecutionConflict("stale_text_preview")
+    if "font" in plan.template_ref_json and composition_preflight != plan.input_sha256:
+        raise ExecutionConflict("composition_plan_preflight_required")
     slots = list(session.scalars(select(SlotPlan).where(SlotPlan.plan_id == plan.id)))
     validate_slots((slot.slot_index for slot in slots), complete=True)
     plan.status, plan.confirmed_at, plan.confirmed_by_label = "accepted", utcnow(), actor
@@ -329,6 +345,12 @@ def generate(
             "provider": plan.model_snapshot_json["image"],
             "release_id": get_settings().execution_release_id,
         }
+        if "font" in plan.template_ref_json:
+            from productflow_backend.application.composition.resources import text_snapshot
+
+            snapshot["composition"] = text_snapshot(
+                plan.template_ref_json, slot.copy_payload_json, slot.content_language
+            )
         operation, attempt = accept_operation(
             session,
             kind="image",
@@ -336,7 +358,7 @@ def generate(
             snapshot=snapshot,
             authorization=authorization(actor, task.id),
             prototype_task_id=task.id,
-            item_id=None if probe else item.id,
+            item_id=None if probe and "composition" not in snapshot else item.id,
             plan_id=plan.id,
             experiment_run_id=task.experiment_run_id,
         )

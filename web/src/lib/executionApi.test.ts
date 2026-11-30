@@ -45,9 +45,12 @@ describe("controlled API submission", () => {
     vi.stubGlobal("fetch", fetcher);
     const { api } = await import("./api");
     let currentDraft: string | null = "changed locally";
-    await expect(api.createPrototype("product", "experiment", { ...draft, sku: currentDraft }).then(() => {
+    const error = await api.createPrototype("product", "experiment", { ...draft, sku: currentDraft }).then(() => {
       currentDraft = null;
-    })).rejects.toThrow("previous_submission_recovered");
+    }).catch((value: unknown) => value);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("previous_submission_recovered");
+    expect(error).toHaveProperty("result", { id: "original" });
     expect(currentDraft).toBe("changed locally");
     expect(fetcher.mock.calls.every(([, init]) => init.method !== "POST")).toBe(true);
     expect(sessionStorage.getItem(key)).toBeNull();
@@ -101,6 +104,76 @@ describe("controlled API submission", () => {
     await error.resume();
     await expect(error.resume()).rejects.toThrow("submission_already_resolved");
     expect(fetcher.mock.calls.filter(([, init]) => init.method === "POST")).toHaveLength(1);
+    expect(sessionStorage.getItem(key)).toBeNull();
+  });
+  it("explicitly resolves a digest-only intent without submitting the newer draft", async () => {
+    const key = `productflow.execution:${environment}:product:product:create-prototype`;
+    const intent = await executionIntent(sessionStorage, key, { ...draft, experiment_run_id: "experiment" });
+    sessionStorage.setItem(key, JSON.stringify({ key: intent.key, payloadHash: intent.payloadHash }));
+    const fetcher = vi.fn(async (path: string) => {
+      if (path.endsWith("verification-context")) return response({ environment_id: environment, stub_only: true });
+      if (path.endsWith("/resolve")) return response({ status: "closed" });
+      if (path.includes("execution-requests")) return response({ status: "not_found" });
+      throw new Error("must not create a business submission");
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const { api } = await import("./api");
+    const error = await api.createPrototype("product", "experiment", { ...draft, sku: "newer" }).catch((value: unknown) => value);
+    expect(error).toHaveProperty("resolve", expect.any(Function));
+    if (!(error instanceof Error) || !("resolve" in error) || typeof error.resolve !== "function") throw error;
+    expect(sessionStorage.getItem(key)).not.toBeNull();
+    expect(await error.resolve()).toEqual({ status: "closed" });
+    expect(sessionStorage.getItem(key)).toBeNull();
+    await expect(error.resolve()).rejects.toThrow("submission_already_resolved");
+    const writes = fetcher.mock.calls.filter((call) => String(call[0]).endsWith("/resolve"));
+    expect(writes).toHaveLength(1);
+    expect(String(writes[0][0])).toContain(intent.key);
+  });
+  it.each(["network", "server", "not_found", "malformed"])("retains the old digest/key when resolution is uncertain: %s", async (failure) => {
+    const key = `productflow.execution:${environment}:product:product:create-prototype`;
+    const intent = await executionIntent(sessionStorage, key, { ...draft, experiment_run_id: "experiment" });
+    const old = JSON.stringify({ key: intent.key, payloadHash: intent.payloadHash });
+    sessionStorage.setItem(key, old);
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+      if (path.endsWith("verification-context")) return response({ environment_id: environment, stub_only: true });
+      if (path.endsWith("/resolve")) {
+        if (failure === "network") throw new TypeError("synthetic response loss");
+        if (failure === "malformed") return response({ status: "committed" });
+        return failure === "server" ? response({ detail: "commit_result_unknown" }, 503) : response({ status: "not_found" });
+      }
+      return response({ status: "not_found" });
+    }));
+    const { api, MissingSubmissionPayloadError } = await import("./api");
+    const error = await api.createPrototype("product", "experiment", { ...draft, sku: "newer" }).catch((value: unknown) => value);
+    if (!(error instanceof MissingSubmissionPayloadError)) throw error;
+    await expect(error.resolve()).rejects.toThrow();
+    expect(sessionStorage.getItem(key)).toBe(old);
+  });
+  it("an old resolution callback cannot clear a replacement intent", async () => {
+    const key = `productflow.execution:${environment}:product:product:create-prototype`;
+    const intent = await executionIntent(sessionStorage, key, { ...draft, experiment_run_id: "experiment" });
+    sessionStorage.setItem(key, JSON.stringify({ key: intent.key, payloadHash: intent.payloadHash }));
+    const fetcher = vi.fn(async (path: string) => path.endsWith("verification-context")
+      ? response({ environment_id: environment, stub_only: true }) : response({ status: "not_found" }));
+    vi.stubGlobal("fetch", fetcher);
+    const { api, MissingSubmissionPayloadError } = await import("./api");
+    const error = await api.createPrototype("product", "experiment", { ...draft, sku: "newer" }).catch((value: unknown) => value);
+    if (!(error instanceof MissingSubmissionPayloadError)) throw error;
+    const replacement = JSON.stringify({ ...intent, key: crypto.randomUUID() });
+    sessionStorage.setItem(key, replacement);
+    await expect(error.resolve()).rejects.toThrow("submission_already_resolved");
+    expect(sessionStorage.getItem(key)).toBe(replacement);
+    expect(fetcher.mock.calls.some(([path]) => path.endsWith("/resolve"))).toBe(false);
+  });
+  it("reconciles a lost closure receipt without automatically submitting the new draft", async () => {
+    const key = `productflow.execution:${environment}:product:product:create-prototype`;
+    await executionIntent(sessionStorage, key, { ...draft, experiment_run_id: "experiment" });
+    const fetcher = vi.fn(async (path: string) => path.endsWith("verification-context")
+      ? response({ environment_id: environment, stub_only: true }) : response({ status: "closed" }));
+    vi.stubGlobal("fetch", fetcher);
+    const { api } = await import("./api");
+    await expect(api.createPrototype("product", "experiment", { ...draft, sku: "newer" })).rejects.toThrow("submission_closed");
+    expect(fetcher.mock.calls).toHaveLength(2);
     expect(sessionStorage.getItem(key)).toBeNull();
   });
 });

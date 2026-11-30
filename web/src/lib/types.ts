@@ -750,6 +750,8 @@ export type ContentLanguage = "zh-CN" | "ms-MY" | "id-ID" | "fil-PH";
 export type ExecutionState = "queued" | "running" | "dispatch_blocked" | "awaiting_local_decision" | "succeeded" | "failed" | "unknown" | "cancelled";
 export type ExecutionAction = "retry" | "close-wait" | "resume-local" | "end-local";
 export interface ExecutionSummary {
+  previous_attempt_id?: string | null;
+  kind?: string; purpose?: string; item_id?: string | null;
   operation_id: string; attempt_id: string; row_version: number; root_row_version: number;
   source_kind: "prototype" | "image_session" | "workflow"; source_id: string;
   state: ExecutionState; wait_closed_at: string | null; status_url: string; action_url: string; retry_url: string;
@@ -760,6 +762,7 @@ export interface PrototypeExperiment {
   image_limit: number; image_reserved_count: number; quota_remaining: number;
 }
 export interface PrototypeDraft {
+  composition_template_id?: string | null;
   sku: string | null; content_language: ContentLanguage; source_asset_ids: string[];
   output_spec: { width: number; height: number; test_only: true };
 }
@@ -771,15 +774,49 @@ export interface PrototypePlan {
 export interface PrototypeStatus {
   operations_partial?: boolean;
   id: string; task_id: string; product_id: string; batch_id: string; experiment_run_id: string;
-  business_state: "draft" | "awaiting_generation_confirmation" | "generating" | "needs_attention" | "cancelling" | "cancelled";
+  business_state: "draft" | "awaiting_generation_confirmation" | "generating" | "awaiting_output_confirmation" | "revising" | "needs_attention" | "cancelling" | "cancelled";
   issue_code: string | null; row_version: number; status_version: number; current_plan_id: string | null;
   draft_content_language: ContentLanguage; draft_revision: number; image_limit: number; image_reserved_count: number; quota_remaining: number;
   slots: { id: string; slot_index: number; first_attempt_id: string | null }[]; operations: ExecutionSummary[];
 }
 export interface ExecutionArtifact {
+  item_id?: string | null; sha256?: string; width?: number; height?: number;
   id: string; attempt_id: string; is_late: boolean; asset_kind: string; availability: string; content_url: string;
 }
 export interface PrototypeTask extends PrototypeStatus {
-  draft: { sku: string | null; output_spec: PrototypeDraft["output_spec"]; evidence: { source_asset_id: string }[] };
+  draft: { sku: string | null; output_spec: PrototypeDraft["output_spec"]; evidence: { source_asset_id: string }[]; composition_config?: { template: { id: string } } };
   plans: PrototypePlan[]; artifacts: ExecutionArtifact[];
+  composites?: CompositeVersion[]; composition_drafts?: CompositionDraft[];
 }
+
+export interface CompositionParameters {
+  font_size: number; padding: number; text_height: number; line_spacing: number; block_spacing: number;
+  text_color: string; background_color: string; align: "left" | "center" | "right";
+}
+export interface CompositionTemplate {
+  id: string; key: string; version: number; font_version_id: string; defaults: CompositionParameters;
+  parameter_schema: Record<string, unknown>;
+}
+export interface CompositionDiagnostic { code: string; field: string; context: Record<string, unknown> | null }
+export interface CompositionDraftInput {
+  base_artifact_id: string; parent_composite_id: string | null; copy_payload: CopyPayloadV2;
+  content_language: ContentLanguage; template_version_id: string; parameters: CompositionParameters;
+}
+export interface CompositionDraft extends CompositionDraftInput {
+  id: string; task_id: string; item_id: string; row_version: number; accepted_operation_id: string | null;
+  preflight: { ready: boolean; input_sha256: string; diagnostics: CompositionDiagnostic[] } | null;
+}
+export interface CompositeVersion extends CompositionDraftInput {
+  id: string; task_id: string; item_id: string; version_no: number; artifact_id: string;
+  text_layer_version_id: string; layout_version_id: string; attempt_id: string; origin_base_attempt_id: string;
+  source_plan_id: string; is_original_composite: boolean; input_sha256: string; sha256: string;
+  width: number; height: number; byte_size: number; is_late: boolean; availability: string;
+  printable_blocks: { id: string; text: string }[]; layout_report: Record<string, unknown>;
+  content_url: string; download_url: string;
+}
+
+export type ExecutionRequestOutcome<T = unknown> =
+  | { status: "not_found" }
+  | { status: "closed" }
+  | { status: "committed"; response: T; response_status: number; resource_id: string | null };
+export type SubmissionResolution = Exclude<ExecutionRequestOutcome, { status: "not_found" }>;

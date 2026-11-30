@@ -1,13 +1,23 @@
 from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import object_session
 
 from productflow_backend.application.execution.queries import operation_response
 from productflow_backend.infrastructure.db.execution_models import ExecutionOperation
 from productflow_backend.infrastructure.db.models import ImageSessionGenerationTask
+
+
+class ResolveSubmissionRequest(BaseModel):
+    root_kind: Literal[
+        "product", "image_session", "prototype", "operation", "image_task", "workflow_run", "composition"
+    ]
+    root_id: UUID
+    action: str = Field(min_length=1, max_length=32)
+    payload_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class LocalRecoverySummary(BaseModel):

@@ -2,6 +2,8 @@
 
 [English](M1-01-VERIFICATION.en.md)。本切片只用于独立验证实例。已实现原型任务/十位置、预览确认、请求账本、Outbox、共享额度、未知结果、显式重试/取消、本地恢复及 Q01 删除保护。真实模型、成品合成、采用/R0、正式账号/归档/留存和生产部署仍在后续范围。产品规则以 [PRD](PRD.md) 为准。
 
+本页保留 M1-01 的底图范围；当前分支的成品合成和迁移0035见 [M1-02 指南](M1-02-VERIFICATION.md)，旧计划保持原底图行为。
+
 ## 环境及启动
 
 使用 `scripts/verify_m101.py`，不要使用现有 Windows 启动脚本或 `.env.dev`。`--run-id` 对应 `.local/verification/m1-01/<run-id>/manifest.json`；真实路径、端口和 marker 以该文件为准。runner 在业务模块导入前设置隔离配置、网络和原生数据库驱动栅栏。私有随机密码写入 run 内 private.json，不复制到报告或 Git。
@@ -18,7 +20,9 @@ python -B scripts/verify_m101.py seed --run-id <run-id>
 python -B scripts/verify_m101.py prepare-web --run-id <run-id>
 ```
 
-preflight 核对独立 PG 集群身份/库/角色、Redis 目录/marker/队列命名空间、存储/临时/日志目录和端口。seed 幂等，已有实验绝不清零。迁移 A=0030 单独提交枚举，B=0031 建表和旧活动隔离，0032 加不可变及归属约束，0033 追加旧隔离记录摘要，0034 将关闭等待归属到具体模型请求并保留旧关闭记录；当前迁移 head 为 `20261124_0034`。最终空库升级及 A 成功/B 失败均有独立 fixture 验证；不存在已验证的生产回退构建。
+preflight 核对独立 PG 集群身份/库/角色、Redis 目录/marker/队列命名空间、存储/临时/日志目录和端口。seed 幂等，已有实验绝不清零。迁移 A=0030 单独提交枚举，B=0031 建表和旧活动隔离，0032 加不可变及归属约束，0033 追加旧隔离记录摘要，0034 将关闭等待归属到具体模型请求并保留旧关闭记录；M1-01 的验收基线为 `20261124_0034`，本分支当前 head 为 M1-02 的 `20261124_0035`。最终空库升级及 A 成功/B 失败均有独立 fixture 验证；不存在已验证的生产回退构建。
+
+新 run 还注册 `legacy_matrix` 专用迁移库。`test_completion_migration_history.py` 从 0029 写入排队、执行、成功、失败、取消五类旧任务/工作流/节点场景，逐列核对 15 张表、成功图片关联和 20 个真实合成测试 PNG 的 SHA-256。旧版排队节点属于 running 工作流；取消节点按旧结构记录为 failed＋“已取消”。测试验证 0031 部分更新失败时完整回滚，再核对 head 下八条预期活动状态隔离及审计摘要，绝不创建伪造的模型调用。重复运行仅验证已保留的 fixture。
 
 ## 验证命令
 
@@ -30,10 +34,13 @@ python -B scripts/verify_m101.py run --run-id <run-id> --mode unit -- pnpm --dir
 python -B scripts/verify_m101.py run --run-id <run-id> --mode unit -- pnpm --dir web test:run
 python -B scripts/verify_m101.py run --run-id <run-id> --mode unit -- pnpm --dir web build
 python -B scripts/verify_m101.py start-app --run-id <run-id>
-python -B scripts/verify_m101.py start-web --run-id <run-id>
+python -B scripts/verify_m101.py pause-delivery --run-id <run-id>
+python -B scripts/verify_m101.py run --run-id <run-id> --mode integration -- node scripts/m101_ui_regression.mjs --run-id <run-id>
 ```
 
-集成测试自己管理双 worker/publisher/scanner。浏览器服务已启动时先 `pause-delivery --run-id <run-id>`，再跑 integration；完成后用 `resume-delivery` 恢复。runner 拒绝后台投递进程与故障用例并行。旧 run 缺最终空库 fixture 时，先 `add-fixture --run-id <run-id> --fixture-suffix fresh_final`；只追加新库，已有库拒绝重建。
+集成测试自己管理双 worker/publisher/scanner。浏览器服务已启动时先 `pause-delivery --run-id <run-id>`，再跑 integration；需要手工验证执行进度时用 `resume-delivery` 恢复。runner 拒绝后台投递进程与故障用例并行。旧 run 缺最终空库或旧数据矩阵 fixture 时，分别运行 `add-fixture --run-id <run-id> --fixture-suffix fresh_final`、`add-fixture --run-id <run-id> --fixture-suffix legacy_matrix`；只追加新库，已有库拒绝重建。
+
+自动浏览器脚本自行启动并关闭本 run 的 Vite/Chromium，不与 `start-web` 并行使用；上述命令运行全部九个场景。加 `--completion-only` 只运行新建恢复的三种时序和旧摘要解除阻塞。手工操作时改用 `start-web`，并按需恢复投递进程。
 
 ## 界面操作
 
@@ -44,6 +51,7 @@ python -B scripts/verify_m101.py start-web --run-id <run-id>
 3. 图像显示为待定底图，任务不因十张底图就完成。900×1600 等 test_only 尺寸不代表冻结的正式规格。
 4. 未知结果先关闭等待；原记录与额度保留。只有再次确认潜在重复收费才能创建新尝试。本地恢复的“继续/结束”不发模型请求；结束后不能复开同一尝试。
 5. 冲突或输入错误保留本地草稿。取消后不再派发新工作，迟到输出归原尝试；刷新不会复活任务。关联账本资源在验证期删除返回 409，正式归档后置。
+6. 新建任务 A 的提交不明时，填写新草稿 B 后恢复 A，仍留在 B；“打开已恢复任务”在新标签页打开 A。原请求重放、恢复时查到 A、提交 B 时已查到 A 都遵守这一规则。旧页面只留下摘要而缺少原内容时，点击“核验并解除阻塞”：已接受的提交保持原结果；未被接受的原编号被永久关闭，迟到的同编号提交返回 409。网络或提交结果仍不明时保留原记录。解除后必须再次显式提交 B。
 
 ## 证据与停止
 

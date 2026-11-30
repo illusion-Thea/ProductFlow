@@ -14,6 +14,7 @@ assert.equal(manifest.stub_only, true);
 assert.equal(manifest.isolation_preflight_passed, true);
 assert.equal(resolve(manifest.workspace), workspace);
 const baseline = process.argv.includes("--baseline");
+const completionOnly = process.argv.includes("--completion-only");
 const evidence = resolve(manifest.run_root, "evidence", `ui-${baseline ? "baseline" : "fixed"}-${Date.now()}`);
 assert(!relative(resolve(manifest.run_root), evidence).startsWith(".."));
 mkdirSync(evidence, { recursive: true });
@@ -85,7 +86,7 @@ function cdp(method, params = {}) {
   });
 }
 async function evaluate(expression) {
-  const result = await cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  const result = await cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true });
   if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
   return result.result.value;
 }
@@ -122,6 +123,7 @@ async function installDraftLoss(commit) {
 }
 const cases = [];
 async function scenario(name, run) {
+  if (completionOnly && !name.startsWith("C0")) return;
   try { await run(); cases.push({ name, passed: true }); }
   catch (error) { cases.push({ name, passed: false, error: error.message }); }
   const screenshot = await cdp("Page.captureScreenshot", { format: "png" });
@@ -145,6 +147,75 @@ try {
   await cdp("Page.enable"); await cdp("Runtime.enable"); await cdp("Network.enable");
   await cdp("Network.setCookie", { name: manifest.cookie_name, value: cookie.slice(cookie.indexOf("=") + 1),
     url: webBase, path: "/", httpOnly: true });
+
+  for (const mode of ["replay", "committed", "lookup"]) await scenario(`C01-create-recovery-${mode}-keeps-new-draft`, async () => {
+    const path = `/api/products/${seed.product_id}/prototype-tasks`;
+    await go(`/products/${seed.product_id}?prototype=new`);
+    await waitFor(() => evaluate("!!document.querySelector('[data-testid=prototype-panel] input')"), "new task form");
+    await evaluate(`(() => { document.querySelector('[data-testid=prototype-panel]').open=true;
+      const original=window.fetch.bind(window); window.__ui={writes:0,lookups:0};
+      window.fetch=async(url,init={})=> {
+        if(String(url)===${JSON.stringify(path)} && init.method==='POST' && ++window.__ui.writes===1) {
+          window.__ui.original={body:JSON.parse(init.body),key:new Headers(init.headers).get('Idempotency-Key')};
+          throw new TypeError('fixture uncertain create');
+        }
+        if(String(url).includes('/execution-requests/')) window.__ui.lookups++;
+        return original(url,init);
+      }; })()`);
+    const selector = "[data-testid=prototype-panel] input";
+    await input(selector, "CREATE-A"); await clickText("创建十位置任务");
+    await waitFor(() => evaluate("window.__ui.lookups === 1"), "uncertain create A");
+    const original = await evaluate("window.__ui.original");
+    const acceptOriginal = async () => {
+      const accepted = await fetch(apiBase + path, { method: "POST", headers: { Cookie: cookie, "Content-Type": "application/json", "Idempotency-Key": original.key }, body: JSON.stringify(original.body) });
+      assert.equal(accepted.status, 201);
+    };
+    if (mode === "lookup") await acceptOriginal();
+    await input(selector, "CREATE-B"); await clickText("创建十位置任务");
+    if (mode !== "lookup") {
+      await waitFor(() => evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='恢复上次提交')"), "explicit recovery offered");
+      if (mode === "committed") await acceptOriginal();
+      await clickText("恢复上次提交");
+    } else {
+      await waitFor(() => evaluate("document.body.textContent.includes('上次提交已恢复')"), "committed lookup reported");
+    }
+    const query = new URLSearchParams({ root_kind: "product", root_id: seed.product_id, action: "create-prototype" });
+    const result = await waitFor(async () => { const value=await api(`/api/execution-requests/${original.key}?${query}`); return value.status==='committed' && value.response; }, "create A recovered");
+    await waitFor(() => evaluate("![...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='正在恢复…')"), "recovery settled");
+    assert.equal(await evaluate("new URLSearchParams(location.search).get('prototype')"), "new", "recovery must not unmount the new form");
+    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector)}).value`), "CREATE-B");
+    const link = await waitFor(() => evaluate("(() => { const a=[...document.querySelectorAll('a')].find(a=>a.textContent.trim()==='打开已恢复任务'); return a && {href:a.href,target:a.target}; })()"), "explicit recovered task entry");
+    assert.equal(new URL(link.href).searchParams.get("prototype"), result.id);
+    assert.equal(link.target, "_blank", "opening recovered A must leave draft B available");
+    await evaluate("[...document.querySelectorAll('a')].find(a=>a.textContent.trim()==='打开已恢复任务').click()");
+    const opened = await waitFor(async () => (await cdp("Target.getTargets")).targetInfos.find(item => item.url===link.href), "recovered task opened");
+    await cdp("Target.closeTarget", { targetId: opened.targetId });
+    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector)}).value`), "CREATE-B");
+    assert.equal((await api(`/api/prototype-tasks/${result.id}`)).draft.sku, "CREATE-A");
+    const intentKey = `productflow.execution:${manifest.environment_id}:product:${seed.product_id}:create-prototype`;
+    assert.equal(await evaluate(`sessionStorage.getItem(${JSON.stringify(intentKey)})`), null);
+    assert.equal(await evaluate("window.__ui.writes"), mode === "replay" ? 2 : 1);
+  });
+
+  await scenario("C02-digest-only-resolution-fences-late-original", async () => {
+    const task = await prototype(); await installDraftLoss(false);
+    const path = `/api/prototype-tasks/${task.id}/draft`;
+    const intentKey = `productflow.execution:${manifest.environment_id}:prototype:${task.id}:draft`;
+    await input("[data-testid=prototype-panel] input", "LOST-A"); await clickText("保存草稿");
+    await waitFor(() => evaluate("window.__ui.lookups===1"), "uncertain old-format draft");
+    const original = await evaluate(`(() => { const value=JSON.parse(sessionStorage.getItem(${JSON.stringify(intentKey)}));
+      const {payload,...oldFormat}=value; sessionStorage.setItem(${JSON.stringify(intentKey)},JSON.stringify(oldFormat)); return value; })()`);
+    await input("[data-testid=prototype-panel] input", "KEEP-B"); await clickText("保存草稿");
+    await clickText("核验并解除阻塞");
+    await waitFor(() => evaluate(`sessionStorage.getItem(${JSON.stringify(intentKey)})===null`), "original intent definitively resolved");
+    assert.equal(await evaluate("document.querySelector('[data-testid=prototype-panel] input').value"), "KEEP-B");
+    const late = await fetch(apiBase + path, { method: "PATCH", headers: { Cookie: cookie, "Content-Type": "application/json", "Idempotency-Key": original.key }, body: JSON.stringify(original.payload) });
+    assert.equal(late.status, 409, "closed key must reject a late original write");
+    assert.equal((await late.json()).detail, "submission_closed");
+    assert.equal((await api(`/api/prototype-tasks/${task.id}`)).draft.sku, "SERVER");
+    await clickText("保存草稿");
+    await waitFor(async () => (await api(`/api/prototype-tasks/${task.id}`)).draft.sku==='KEEP-B', "new draft explicitly submitted");
+  });
 
   await scenario("R08-new-draft-survives-recovered-response", async () => {
     await prototype(); await installDraftLoss(true);

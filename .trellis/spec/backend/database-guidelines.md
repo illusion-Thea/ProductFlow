@@ -1312,6 +1312,9 @@ migration file.
 
 ## M1-01 controlled execution (verification only)
 
+M1-02 extends this ledger with immutable local composition versions and migration 0035. Read
+[Local Composition](local-composition.md) for ownership, draft confirmation, original-attempt and recovery contracts.
+
 ### 1. Scope
 `prototype_models.py` and `execution_models.py` share `db/base.py::Base` with existing models. This gate is enabled only in the isolated stub instance; it does not establish production accounting, authorization or retention.
 ### 2. Signatures
@@ -1320,13 +1323,16 @@ migration file.
 Lock order is advisory 42630001, advisory 42630002, experiment/product/root, item, operation, attempt, stage, call. Persist client-payload idempotency hashes separately from immutable resolved input hashes. Stage ownership, first-attempt and accepted-plan relationships require database constraints, not independent foreign keys alone. Dispatch intent consumes a non-refundable quota sequence; transport-start CAS commits before I/O.
 Migrations 0030/0031/0032/0033 expand enums with autocommit, create/quarantine records, enforce ownership/immutability, then append quarantine hashes. Migration 0034 adds `ModelCall.wait_abandoned_at` for explicit request-level wait closure, preserving existing closures without marking later candidates abandoned. Once set, the timestamp is immutable. An enum commit survives a later data migration failure. Never downgrade or recreate a ledger to recover an execution.
 After any pause before transport I/O, recheck the consumed permit's deadline, claim token/epoch, pending call, open wait and root cancellation in a short transaction. Invalid permits cannot send; their existing unknown outcome, unconfirmed cost and reserved quota remain recorded. No transaction spans model I/O.
-Retry/local-resume admission checks unresolved sibling operations for the same item, including a closed unknown sibling; replaying an older failed operation cannot bypass the newer operation's acknowledgement or recovery decision.
+Retry/local-resume admission uses `has_blocking_item_operation` under the root/item lock. A closed unknown ancestor in the current explicit retry chain is historical and does not block later retries or local recovery. Newer or separate unknown operations still block even after wait closure; replaying an older failure cannot bypass their acknowledgement or recovery decision. A recursive attempt query checks the ancestry in one database round trip, preserving unknown costs, quota and first-attempt history.
 Lightweight prototype status defers input/authorization JSON, bulk-loads attempts/latest recoveries, and returns current operations with `operations_partial=true`. Full operation history remains available from detail; polling query count must not grow per historical operation.
+Explicit digest-only intent resolution uses the existing `(actor_scope, route_scope, idempotency_key)` unique receipt. Insert a final cached 409 `submission_closed` only if the original acceptance did not win that insert; otherwise return the accepted response without altering it. Check this final rejection before payload comparison and prepared-input hashing. Closing a key creates one deduplicated event and no Operation, Attempt, ModelCall, cancellation or quota change. A lookup miss is insufficient evidence to clear a browser intent.
 ### 4. Validation and errors
 Same key/payload returns stored response; changed payload or stale first acceptance returns 409. Commit uncertainty returns 503 and retains the same key. Wrong owner/slot and changed immutable snapshots fail database constraints. Unknown cost amounts remain null.
 ### 5. Cases
 Good: two workers compete for one stage and produce one ModelCall. Base: a second task shares the original experiment's counter. Bad: reclaiming quota after a timeout or replacing an unknown attempt.
 ### 6. Required evidence
 `integration_tests/test_execution_{postgres,constraints,migrations}.py` checks independent PG connections, bounded lock waits, unrelated writes during model I/O, A-commit/B-failure, and empty-database upgrade. `test_review_execution.py` checks same-process stale sends and sibling admission; `test_review_candidates.py` checks one/two closed unknown requests, normal later candidates and immutable request closures. `test_review_recovery_status.py` bounds status SQL count and excludes snapshot selection. SQLite fixtures cannot prove these properties.
+`test_completion_intents.py` observes PostgreSQL lock waits for both original-first and closure-first transactions, replay, actor/scope separation and lost commit receipts. `test_completion_migration_history.py` seeds a dedicated 0029 database, compares every legacy column across 15 tables and hashes 20 actual image files, checks partial-0031 rollback, then verifies the eight expected active-status changes and quarantine digests at 0034. Re-running verifies retained evidence; it never rebuilds the fixture.
+`test_retry_lineage.py` covers successive closed unknown ancestors, two concurrent submissions creating one successor, local recovery with no new request, and refusal to bypass a newer open/closed unknown or its duplicate-charge acknowledgement.
 ### 7. Wrong versus correct
 Wrong: hold `session.begin()` around provider/file I/O. Correct: commit intent and the consumed permit, exit the transaction, then call the transport once. Read prepared input hashes outside T1 and recheck input identity under the root lock.

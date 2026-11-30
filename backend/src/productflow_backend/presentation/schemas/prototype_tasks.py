@@ -17,6 +17,7 @@ class CreatePrototypeRequest(StrictRequest):
     source_asset_ids: list[UUID] = Field(min_length=1, max_length=6)
     content_language: ContentLanguage = ContentLanguage.CHINESE
     output_spec: PrototypeOutputSpec
+    composition_template_id: UUID | None = None
 
 
 class VersionRequest(StrictRequest):
@@ -28,6 +29,7 @@ class DraftRequest(VersionRequest):
     source_asset_ids: list[UUID] = Field(min_length=1, max_length=6)
     content_language: ContentLanguage
     output_spec: PrototypeOutputSpec
+    composition_template_id: UUID | None = None
 
 
 class TextPreparationRequest(VersionRequest):

@@ -558,4 +558,8 @@ class ImageGalleryEntry(Base):
 
 
 # Register execution/prototype tables on the existing metadata for Alembic and legacy fixtures.
-from productflow_backend.infrastructure.db import execution_models, prototype_models  # noqa: E402, F401
+from productflow_backend.infrastructure.db import (  # noqa: E402, F401
+    composition_models,
+    execution_models,
+    prototype_models,
+)

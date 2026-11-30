@@ -58,7 +58,7 @@ def publish_one() -> bool:
             settings.execution_environment_id,
             operation.release_id,
             event.schema_version,
-            attempt.id, event.id, "m101-v1",
+            attempt.id, event.id, "m102-v1",
         )
     try:
         execution_broker().enqueue(

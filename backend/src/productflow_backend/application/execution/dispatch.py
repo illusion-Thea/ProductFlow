@@ -43,7 +43,7 @@ def claim_stage(stage_id: str, generation: int, environment_id: str, release_id:
             stage.state, operation.state = "dispatch_blocked", "dispatch_blocked"
             append_event(session, "queue_deadline", f"queue-deadline:{stage.id}", operation_id=operation.id)
             return None
-        if stage.kind not in {"model_text", "model_image"}:
+        if operation.kind == "local_composition" or stage.kind not in {"model_text", "model_image"}:
             return None
         from productflow_backend.application.execution.legacy import dependencies_ready
 
@@ -61,6 +61,8 @@ def authorize_dispatch(stage_id: str, token: str) -> str | None:
     now = utcnow()
     with get_session_factory()() as session, session.begin():
         operation, _, stage = lock_stage(session, stage_id)
+        if operation.kind == "local_composition" or stage.kind not in {"model_text", "model_image"}:
+            return None
         if stage.state != "claimed" or stage.claim_token != token or expired(now, stage.claim_deadline_at):
             return None
         if cancelled(session, operation):

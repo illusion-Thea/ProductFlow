@@ -13,6 +13,7 @@ export function usePrototypeExecution(productId: string) {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const enabled = Boolean(verificationEnvironment && productId);
+  const templates = useQuery({ queryKey: ["composition-templates"], queryFn: api.getCompositionTemplates, enabled, retry: false });
   const experiments = useQuery({ queryKey: ["prototype-experiments", productId], queryFn: () => api.getPrototypeExperiments(productId), enabled, retry: false });
   const tasks = useQuery({ queryKey: ["prototype-tasks", productId], queryFn: () => api.getPrototypeTasks(productId), enabled, retry: false });
   const taskId = params.get("prototype") === "new" ? "" : params.get("prototype") ?? tasks.data?.items[0]?.id ?? "";
@@ -47,8 +48,11 @@ export function usePrototypeExecution(productId: string) {
     const plan = selectedPlan(task);
     if (!plan) throw new Error("prototype_preview_required");
     return command.action === "confirm" ? api.confirmPrototype(task, plan) : api.generatePrototype(task, plan);
-  }, onSuccess: refresh, onError: () => { void refresh(); }, retry: false });
-  return { enabled, experiments, tasks, task, taskId, selectTask, refresh, mutation,
+  }, onSuccess: refresh, onError: (_error, command) => {
+    if (command.action === "create") selectTask("");
+    void refresh();
+  }, retry: false });
+  return { enabled, experiments, templates, tasks, task, taskId, selectTask, refresh, mutation,
     loading: experiments.isLoading || tasks.isLoading || detail.isLoading,
     error: mutation.error ?? experiments.error ?? tasks.error ?? detail.error ?? status.error };
 }

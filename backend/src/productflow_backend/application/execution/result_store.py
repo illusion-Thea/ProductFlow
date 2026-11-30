@@ -39,6 +39,13 @@ def project_task(session, operation: ExecutionOperation) -> None:
     task.status_version += 1
     if task.business_state in {"cancelling", "cancelled"}:
         return
+    if operation.kind == "local_composition" or (
+        operation.kind == "image" and task.draft_json.get("composition_config")
+    ):
+        from productflow_backend.application.composition.projection import project_composition_task
+
+        project_composition_task(session, task)
+        return
     # Text result owns preview state, and bases never claim formal completion.
     if operation.kind == "image":
         session.flush()
@@ -102,7 +109,9 @@ def schedule_local(
         recovery_sequence=sequence,
         claim_epoch=stage.claim_epoch,
         input_sha256=operation.input_hash,
-        config_sha256=canonical_hash(operation.input_snapshot_json.get("provider", {})),
+        config_sha256=canonical_hash(operation.input_snapshot_json.get(
+            "composition", operation.input_snapshot_json.get("provider", {})
+        )),
         authorization_snapshot_json=operation.authorization_snapshot_json,
         execution_release_id=get_settings().execution_release_id,
         deadline_at=now + timedelta(seconds=get_settings().execution_local_seconds),
@@ -269,6 +278,7 @@ def execute_local(stage_id: str, generation: int) -> None:
                 ExecutionStage.stage_key == stage.stage_key.removeprefix("store:"),
             )
         )
+        receipt_data = None
         if not call:
             receipt = session.scalar(
                 select(ExecutionEvent).where(
@@ -277,6 +287,7 @@ def execute_local(stage_id: str, generation: int) -> None:
             )
             if not receipt:
                 return
+            receipt_data = receipt.payload_json
             source_path, expected_hash, mime_type = (
                 receipt.payload_json[key] for key in ("path", "sha256", "mime_type")
             )
@@ -343,7 +354,9 @@ def execute_local(stage_id: str, generation: int) -> None:
                 attempt_id=attempt_id,
                 stage_id=stage.id,
                 artifact_index=1,
-                asset_kind="provider_text" if mime_type == "application/json" else "base_image",
+                asset_kind=receipt_data.get("asset_kind", "base_image") if receipt_data else (
+                    "provider_text" if mime_type == "application/json" else "base_image"
+                ),
                 storage_path=destination,
                 sha256=digest,
                 byte_size=len(payload),
@@ -354,12 +367,23 @@ def execute_local(stage_id: str, generation: int) -> None:
                 availability="available",
             )
             session.add(artifact)
+        session.flush()
+        if artifact.asset_kind == "composite_image":
+            from productflow_backend.application.composition.execution import register_composite
+
+            register_composite(session, operation, attempt, artifact, receipt_data)
         if stale:
             append_event(
                 session, "stale_local_result_archived", f"stale-local:{recovery.id}", operation_id=operation_id
             )
             return
         recovery.state, stage.state = "succeeded", "succeeded"
+        if not late and artifact.asset_kind == "base_image" and operation.source_kind == "prototype":
+            from productflow_backend.application.composition.execution import attach_to_base
+
+            if attach_to_base(session, operation, attempt, artifact):
+                project_task(session, operation)
+                return
         if not late and operation.source_kind != "prototype":
             from productflow_backend.application.execution.legacy_materialization import materialize
 

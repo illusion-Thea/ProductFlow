@@ -163,6 +163,9 @@ If a component starts needing API calls, consider whether it is actually a route
 
 ## Feature Page Extraction Boundary
 
+`PrototypeCompositionPanel`, `CompositionEditor`, and `usePrototypeComposition` implement the page-local composition
+boundary. See [Local Composition](local-composition.md) for field projection, explicit confirmation and preview binding.
+
 Large route pages should keep query/mutation ownership, URL parameters, selection reconciliation, and submit handlers in
 the route component. Move repeated or bulky display surfaces into page-local feature components under the route's feature
 folder, for example `web/src/pages/image-chat/`.
