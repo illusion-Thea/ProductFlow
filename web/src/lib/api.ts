@@ -4,6 +4,8 @@ import { normalizeApiErrorDetail } from "./apiErrors";
 import { clearExecutionIntent, executionIntent, executionPayloadHash, readExecutionIntent } from "./executionIntent";
 import type { ExecutionAction, ExecutionSummary, PrototypeDraft, PrototypeExperiment, PrototypePlan, PrototypeStatus, PrototypeTask } from "./types";
 import type {
+  MaskAsset,
+  MaskInput,
   CompositionDraft,
   CompositionDraftInput,
   CompositionParameters,
@@ -195,6 +197,12 @@ async function controlledWrite<T>(path: string, scope: string, payload: unknown,
 export const api = {
   toApiUrl,
   getCompositionTemplates(): Promise<{ items: CompositionTemplate[] }> { return request("/api/composition-templates"); },
+  prepareMask(task: PrototypeTask, itemId: string, input: MaskInput): Promise<MaskAsset> {
+    return controlledWrite(`/api/prototype-tasks/${task.id}/items/${itemId}/masks`, `mask:${itemId}:prepare`, { ...input, expected_row_version: task.row_version });
+  },
+  confirmMask(task: PrototypeTask, mask: MaskAsset): Promise<ExecutionSummary> {
+    return controlledWrite(`/api/prototype-tasks/${task.id}/items/${mask.item_id}/masks/${mask.id}/confirm`, `mask:${mask.id}:confirm`, { expected_row_version: task.row_version, input_sha256: mask.input_sha256 });
+  },
   createCompositionDraft(task: PrototypeTask, itemId: string, input: CompositionDraftInput): Promise<CompositionDraft> {
     return controlledWrite(`/api/prototype-tasks/${task.id}/items/${itemId}/composition-drafts`, `composition:${itemId}:create`, { ...input, expected_row_version: task.row_version });
   },

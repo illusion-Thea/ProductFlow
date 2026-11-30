@@ -23,6 +23,11 @@ from productflow_backend.infrastructure.storage import LocalStorage
 def resolved_input(session, operation: ExecutionOperation, stage) -> dict:
     snapshot = operation.input_snapshot_json
     result = {**snapshot, "stage_key": stage.stage_key}
+    if snapshot.get("mask_edit"):
+        # Composition is a local-only accepted snapshot, never a model input.
+        return {key: result[key] for key in (
+            "schema_version", "provider", "evidence", "base_prompt", "mask_edit", "slot_index", "stage_key"
+        )} | {key: result[key] for key in ("stub_scenario",) if key in result}
     if operation.source_kind != "workflow":
         return result
     outputs = {}

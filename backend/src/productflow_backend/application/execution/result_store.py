@@ -422,6 +422,12 @@ def execute_local(stage_id: str, generation: int) -> None:
             operation.state = "succeeded"
             attempt.initial_outcome = attempt.initial_outcome or "succeeded"
             attempt.resolved_outcome, attempt.terminal_at = "succeeded", utcnow()
+        elif cancelled(session, operation) and attempt.terminal_at is None and operation.state in {"queued", "running"}:
+            # A post-cancel response may be stored for history, but must not leave
+            # a phantom running operation after every local stage has finished.
+            operation.state = "cancelled"
+            attempt.initial_outcome = attempt.initial_outcome or "cancelled"
+            attempt.resolved_outcome, attempt.terminal_at = "cancelled", utcnow()
         append_event(
             session,
             "artifact_archived" if late else "artifact_available",

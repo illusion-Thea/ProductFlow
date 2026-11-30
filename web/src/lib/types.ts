@@ -787,6 +787,18 @@ export interface PrototypeTask extends PrototypeStatus {
   draft: { sku: string | null; output_spec: PrototypeDraft["output_spec"]; evidence: { source_asset_id: string }[]; composition_config?: { template: { id: string } } };
   plans: PrototypePlan[]; artifacts: ExecutionArtifact[];
   composites?: CompositeVersion[]; composition_drafts?: CompositionDraft[];
+  masks?: MaskAsset[];
+}
+
+export interface MaskRect { x: number; y: number; width: number; height: number }
+export interface MaskInput {
+  base_artifact_id: string; parent_composite_id: string; prompt: string;
+  preview_width: number; preview_height: number; rect: MaskRect;
+}
+export interface MaskAsset {
+  id: string; item_id: string; base_artifact_id: string; parent_composite_id: string;
+  input_sha256: string; base_url: string; alpha_url: string; prompt: string;
+  report: { actual_size: [number, number]; orientation: number; edited_pixels: number; protected_pixels: number };
 }
 
 export interface CompositionParameters {

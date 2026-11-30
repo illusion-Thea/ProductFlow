@@ -10,6 +10,7 @@ export function executionErrorMessage(error: unknown, t: TranslateFunction): str
   const message = error instanceof Error ? error.message : "";
   const compositionCode = compositionCodes.find((code) => message.includes(code));
   if (compositionCode) return t(`composition.error.${compositionCode}`);
+  if (message.includes("mask_")) return t("mask.error");
   if (message.includes("previous_submission_recovered")) return "上次提交已恢复；当前修改仍保留，请确认后再次提交。";
   if (message.includes("submission_closed")) return t("execution.intentResolved");
   if (message.includes("row_version_conflict")) return t("execution.errorConflict");

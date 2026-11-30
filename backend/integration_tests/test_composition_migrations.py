@@ -195,7 +195,7 @@ def test_upgrade_0034_preserves_base_attempt_plan_and_accounting(monkeypatch):
             attempt.initial_outcome = attempt.resolved_outcome = "succeeded"
             attempt.terminal_at = utcnow()
         before = hashes(engine)
-        command.upgrade(config, "head")
+        command.upgrade(config, "20261124_0035")
         after = hashes(engine)
         assert before == after
         with engine.connect() as connection:
