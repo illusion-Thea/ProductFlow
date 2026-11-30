@@ -37,9 +37,10 @@ Database = Annotated[Session, Depends(get_session)]
 Key = Annotated[UUID, Header(alias="Idempotency-Key")]
 
 
-def mutate(session, actor, route, key, payload, action):
+def mutate(session, actor, route, key, payload, action, *, prepare=None):
     status, result = idempotent(
-        session, actor=actor, route=route, key=str(key), payload=payload.model_dump(mode="json"), action=action
+        session, actor=actor, route=route, key=str(key), payload=payload.model_dump(mode="json"),
+        action=action, prepare=prepare
     )
     return JSONResponse(result, status_code=status)
 
@@ -132,11 +133,19 @@ def revise(task_id: str, plan_id: str, payload: RevisePlanRequest, actor: Actor,
 
 @router.post("/prototype-tasks/{task_id}/confirm")
 def confirm(task_id: str, payload: ConfirmPlanRequest, actor: Actor, session: Database, key: Key):
+    from productflow_backend.application.composition.plans import prepare_plan
+
+    prepared = {}
+
+    def prepare():
+        prepared["digest"] = prepare_plan(session, task_id, str(payload.plan_id))
+
     def action():
-        prototype.confirm_plan(session, task_id, payload.model_dump(mode="json"), actor)
+        prototype.confirm_plan(session, task_id, payload.model_dump(mode="json"), actor,
+                               composition_preflight=prepared.get("digest"))
         return 200, task_detail(session, task_id)
 
-    return mutate(session, actor, f"prototype:{task_id}:confirm", key, payload, action)
+    return mutate(session, actor, f"prototype:{task_id}:confirm", key, payload, action, prepare=prepare)
 
 
 @router.post("/prototype-tasks/{task_id}/generate")

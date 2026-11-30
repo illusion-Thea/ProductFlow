@@ -1312,6 +1312,9 @@ migration file.
 
 ## M1-01 controlled execution (verification only)
 
+M1-02 extends this ledger with immutable local composition versions and migration 0035. Read
+[Local Composition](local-composition.md) for ownership, draft confirmation, original-attempt and recovery contracts.
+
 ### 1. Scope
 `prototype_models.py` and `execution_models.py` share `db/base.py::Base` with existing models. This gate is enabled only in the isolated stub instance; it does not establish production accounting, authorization or retention.
 ### 2. Signatures

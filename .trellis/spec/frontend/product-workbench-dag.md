@@ -683,6 +683,6 @@ Missing experiment/input disables preparation. Unsaved language changes disable 
 ### 5. Cases
 Good: Filipino preview remains unchanged after selecting Japanese UI. Base: a responsive panel scrolls inside the workbench without moving canvas controls. Bad: `generation_count=10` is presented as ten individually planned slots.
 ### 6. Required evidence
-Frontend lint, Vitest, TypeScript/Vite build, desktop/mobile light/dark browser screenshots, and separate Run All/prototype request counts. Retain existing branch, gallery, canvas and reference helpers.
+Frontend lint, Vitest, TypeScript/Vite build, desktop light/dark browser screenshots including window resizing, and separate Run All/prototype request counts. Retain existing branch, gallery, canvas and reference helpers.
 ### 7. Wrong versus correct
 Wrong: use UI locale to change accepted copy. Correct: use `draft_content_language` and confirm the matching immutable plan revision.

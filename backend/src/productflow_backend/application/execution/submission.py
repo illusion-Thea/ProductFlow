@@ -35,6 +35,10 @@ def accept_operation(
     stage_kinds: list[tuple[str, str]] | None = None,
 ) -> tuple[ExecutionOperation, ExecutionAttempt]:
     settings = get_settings()
+    if kind == "local_composition" and (
+        not stage_kinds or any(not kind_.startswith("local_") for _, kind_ in stage_kinds)
+    ):
+        raise ValueError("local_composition_requires_local_stages")
     now = utcnow()
     operation = ExecutionOperation(
         id=new_id(),

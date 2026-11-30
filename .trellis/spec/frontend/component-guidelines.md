@@ -83,7 +83,7 @@ and empty/loading/error states, not tint or obscure product thumbnails.
 User-visible UI chrome should use the local i18n helpers instead of hard-coded one-off strings:
 
 - Per the user's 2026-11-24 confirmation, the current workbench UI supports Chinese only. `PreferencesProvider`
-  fixes the UI locale to `zh-CN`, ignoring legacy saved UI locales; `TopNav` has no language picker on desktop or mobile.
+  fixes the UI locale to `zh-CN`, ignoring legacy saved UI locales; `TopNav` has no UI language picker.
 - Translation keys remain in `web/src/lib/i18n.ts`. Retained `en-US`, `ja-JP`, and `vi-VN` dictionaries support legacy
   system-label recognition and do not expose selectable UI languages. Continue using the shared translation helpers.
 - Image-copy language remains an independent business choice: Chinese (default), Malay, Indonesian, or Filipino.
@@ -162,6 +162,9 @@ Shared components should not call the API directly today. API calls live in page
 If a component starts needing API calls, consider whether it is actually a route/page-level component.
 
 ## Feature Page Extraction Boundary
+
+`PrototypeCompositionPanel`, `CompositionEditor`, and `usePrototypeComposition` implement the page-local composition
+boundary. See [Local Composition](local-composition.md) for field projection, explicit confirmation and preview binding.
 
 Large route pages should keep query/mutation ownership, URL parameters, selection reconciliation, and submit handlers in
 the route component. Move repeated or bulky display surfaces into page-local feature components under the route's feature

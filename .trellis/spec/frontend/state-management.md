@@ -62,6 +62,9 @@ When writing mutations, update/invalidate every key that can show stale data.
 
 ## Local UI and Form State
 
+The M1-02 composition controller/editor use the draft, confirmation and preview-selection contract in
+[Local Composition](local-composition.md). New results preserve explicit old-version selection and unsaved edits.
+
 Keep short-lived UI state local to the page that owns the interaction:
 
 - `ProductCreatePage.tsx` stores form fields, selected files, and a local error string.

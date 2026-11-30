@@ -56,6 +56,7 @@ def operation_response(session, operation: ExecutionOperation, *, preloaded: tup
     return {
         "operation_id": operation.id,
         "attempt_id": attempt.id,
+        "previous_attempt_id": attempt.previous_attempt_id,
         "task_id": operation.prototype_task_id,
         "source_kind": operation.source_kind,
         "source_id": operation.prototype_task_id or operation.image_session_task_id or operation.workflow_node_run_id,
@@ -64,6 +65,7 @@ def operation_response(session, operation: ExecutionOperation, *, preloaded: tup
         "state": operation.state,
         "purpose": operation.purpose,
         "kind": operation.kind,
+        "item_id": operation.item_id,
         "action_url": action_url,
         "retry_url": retry_url,
         "wait_closed_at": operation.wait_closed_at.isoformat() if operation.wait_closed_at else None,
@@ -209,6 +211,15 @@ def task_detail(session, identifier: str, *, lightweight: bool = False) -> dict:
         session.scalars(select(PlanSnapshot).where(PlanSnapshot.task_id == task.id).order_by(PlanSnapshot.revision))
     )
     result["draft"] = task.draft_json
+    from productflow_backend.application.composition.queries import composite_response, draft_response
+    from productflow_backend.infrastructure.db.composition_models import CompositeVersion, CompositionDraft
+
+    result["composites"] = [composite_response(session, row) for row in session.scalars(
+        select(CompositeVersion).where(CompositeVersion.task_id == task.id).order_by(CompositeVersion.version_no)
+    )]
+    result["composition_drafts"] = [draft_response(row) for row in session.scalars(
+        select(CompositionDraft).where(CompositionDraft.task_id == task.id).order_by(CompositionDraft.created_at)
+    )]
     result["plans"] = [
         {
             "id": plan.id,
@@ -217,6 +228,7 @@ def task_detail(session, identifier: str, *, lightweight: bool = False) -> dict:
             "content_language": plan.content_language,
             "preview_revision": plan.preview_revision,
             "source_draft_revision": plan.source_draft_revision,
+            "template": plan.template_ref_json,
             "input_sha256": plan.input_sha256,
             "slots": [
                 {
@@ -240,6 +252,11 @@ def task_detail(session, identifier: str, *, lightweight: bool = False) -> dict:
             "attempt_id": artifact.attempt_id,
             "is_late": artifact.is_late,
             "asset_kind": artifact.asset_kind,
+            "item_id": session.get(ExecutionOperation,
+                                   session.get(ExecutionAttempt, artifact.attempt_id).operation_id).item_id,
+            "sha256": artifact.sha256,
+            "width": artifact.width,
+            "height": artifact.height,
             "availability": artifact.availability,
             "content_url": f"/api/prototype-artifacts/{artifact.id}/content",
         }

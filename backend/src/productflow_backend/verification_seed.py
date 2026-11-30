@@ -19,6 +19,10 @@ from productflow_backend.infrastructure.verification import manifest
 
 def main() -> None:
     data = manifest()
+    from productflow_backend.application.composition.resources import register_verification_template
+    from productflow_backend.config import get_settings
+
+    template_id = register_verification_template(Path(get_settings().poster_font_path))
     with get_session_factory()() as session:
         existing = session.scalar(
             select(ExperimentRun).where(ExperimentRun.authorization_ref == data["environment_id"])
@@ -65,6 +69,7 @@ def main() -> None:
                 "experiment_run_id": experiment_id,
                 "product_id": product_id,
                 "source_asset_id": asset_id,
+                "composition_template_id": template_id,
             },
             indent=2,
         ),

@@ -60,6 +60,7 @@ def execution_request_scope(root_kind: str, root_id: str, action: str) -> str:
         "operation": {"retry", "resume-local", "end-local", "close-wait"},
         "image_task": {"retry", "cancel"},
         "workflow_run": {"retry", "cancel"},
+        "composition": {"create", "update", "preflight", "confirm"},
     }
     if action not in allowed.get(root_kind, set()):
         raise HTTPException(422, "unsupported_execution_query_scope")

@@ -535,6 +535,9 @@ plain and user-readable; do not return stack traces or provider secrets.
 
 ## M1-01 uncertain execution results
 
+Composition failures use `CompositionError` and safe `{code, field, context}` diagnostics; invalid preflight persists
+`ready=false` without accepting work. See [Local Composition](local-composition.md) for the complete error matrix.
+
 ### 1. Scope
 The isolated execution API uses `ExecutionConflict`, existing business-error mapping, and explicit operation states. Unmanaged compatibility paths are not production acceptance evidence.
 ### 2. Signatures

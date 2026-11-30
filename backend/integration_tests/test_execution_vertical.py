@@ -57,6 +57,10 @@ def drain_inline(operation_ids=None):
             time.sleep(0.05)
         elif kind == "local_store":
             execute_local(identifier, generation)
+        elif kind == "local_compose":
+            from productflow_backend.application.composition.execution import execute_compose
+
+            execute_compose(identifier, generation)
         elif kind.startswith("local_"):
             execute_legacy_local(identifier, generation)
         else:

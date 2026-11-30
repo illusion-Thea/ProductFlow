@@ -8,11 +8,13 @@ import { useI18n } from "../../lib/preferences";
 import type { ContentLanguage, PrototypeDraft } from "../../lib/types";
 import { CONTENT_LANGUAGES, previewCopyText, selectedPlan } from "./prototypeExecution";
 import type { usePrototypeExecution } from "./usePrototypeExecution";
+import { PrototypeCompositionPanel } from "./PrototypeCompositionPanel";
 
 export function PrototypeExecutionPanel({ controller }: { controller: ReturnType<typeof usePrototypeExecution> }) {
   const { t } = useI18n();
   const [edit, setEdit] = useState<Partial<PrototypeDraft> | null>(null);
   const [experimentId, setExperimentId] = useState("");
+  const [open, setOpen] = useState(Boolean(controller.taskId));
   const [recoveredTaskId, setRecoveredTaskId] = useState<string | null>(null);
   const location = useLocation();
   const { task, mutation } = controller;
@@ -21,6 +23,7 @@ export function PrototypeExecutionPanel({ controller }: { controller: ReturnType
     && "id" in recoveredResult && typeof recoveredResult.id === "string" ? recoveredResult.id : recoveredTaskId;
   const experiment = controller.experiments.data?.items.find((item) => item.id === (task?.experiment_run_id || experimentId)) ?? controller.experiments.data?.items[0];
   const draft: PrototypeDraft = { sku: task?.draft.sku ?? "", content_language: task?.draft_content_language ?? "zh-CN",
+    composition_template_id: task ? task.draft.composition_config?.template.id : controller.templates.data?.items[0]?.id,
     source_asset_ids: task?.draft.evidence.map((item) => item.source_asset_id) ?? experiment?.source_asset_ids ?? [],
     output_spec: task?.draft.output_spec ?? { width: 900, height: 1600, test_only: true }, ...edit };
   const plan = selectedPlan(task);
@@ -32,13 +35,23 @@ export function PrototypeExecutionPanel({ controller }: { controller: ReturnType
   const recoveredParams = new URLSearchParams(location.search);
   if (recoveredId) recoveredParams.set("prototype", recoveredId);
   if (!controller.enabled) return null;
-  return <details className="shrink-0 border-b border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900" data-testid="prototype-panel">
+  return <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="shrink-0 border-b border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900" data-testid="prototype-panel">
     <summary className="cursor-pointer px-4 py-2 font-medium">{t("prototype.title")}</summary>
     <div className="max-h-[55vh] space-y-3 overflow-y-auto p-4 text-sm">
       <p className="text-slate-600 dark:text-slate-300">{t("prototype.scope")}</p>
       {controller.loading && <p role="status">{t("app.loading")}</p>}
       {controller.error && <p role="alert" className="text-red-700 dark:text-red-300">{executionErrorMessage(controller.error, t)}</p>}
-      <ExecutionIntentRecovery error={controller.error} onRecovered={async (result) => {
+      {!controller.templatesReady && <div data-testid="composition-template-status" className="space-y-2">
+        <p role={controller.templates.isError ? "alert" : "status"}>
+          {t(controller.templates.isPending ? "composition.templatesLoading"
+            : controller.templates.isError ? "composition.templatesFailed" : "composition.templatesEmpty")}
+        </p>
+        {!controller.templates.isPending && <button type="button" className={buttonClass}
+          disabled={controller.templates.isFetching} onClick={() => void controller.templates.refetch()}>
+          {t("composition.templatesRetry")}
+        </button>}
+      </div>}
+      <ExecutionIntentRecovery error={controller.creationRecovery ?? controller.error} onRecovered={async (result) => {
         if (!task && result && typeof result === "object" && "id" in result && typeof result.id === "string") {
           // Refreshing the list can otherwise select its first item and remount
           // this form. Keep B here and let the user open recovered A separately.
@@ -72,7 +85,7 @@ export function PrototypeExecutionPanel({ controller }: { controller: ReturnType
       </div>
       {!experiment && <p>{t("prototype.syntheticRequired")}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={buttonClass} disabled={busy || !experiment || closed || Boolean(started)} onClick={() => {
+        <button type="button" className={buttonClass} disabled={busy || !experiment || closed || Boolean(started) || (!task && !controller.templatesReady)} onClick={() => {
           const submittedEdit = edit;
           if (experiment) void mutation.mutateAsync({ action: task ? "save" : "create", draft, experimentId: experiment.id }).then(() => setEdit((current) => current === submittedEdit ? null : current)).catch(() => undefined);
         }}>{t(task ? "prototype.save" : "prototype.create")}</button>
@@ -90,6 +103,8 @@ export function PrototypeExecutionPanel({ controller }: { controller: ReturnType
         <p className="text-xs text-slate-500 dark:text-slate-400">{slot.base_prompt}</p>
       </article>)}</div>}
       {task?.issue_code && <p>{t(task.issue_code === "composition_not_implemented" ? "prototype.baseOnly" : "prototype.executionAttention")}</p>}
+      {task && <PrototypeCompositionPanel key={task.id} task={task} templates={controller.templates.data?.items ?? []}
+        templatesReady={controller.templatesReady} refresh={controller.refresh} />}
       {task && <ExecutionOperationList operations={task.operations} pending={busy || closed} onAction={(operation, operationAction, acknowledge) => mutation.mutate({ action: "operation", operation, operationAction, acknowledge })} />}
       {task && task.artifacts.filter((artifact) => artifact.asset_kind === "base_image").length > 0 && <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         {task.artifacts.filter((artifact) => artifact.asset_kind === "base_image").map((artifact) => <a key={artifact.id} href={api.toApiUrl(artifact.content_url)} target="_blank" rel="noreferrer">

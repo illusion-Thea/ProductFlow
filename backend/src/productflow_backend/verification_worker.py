@@ -21,7 +21,7 @@ def execute(stage_id: str, generation: int, environment_id: str, release_id: str
             schema_version: int, attempt_id: str, event_id: str, protocol_version: str) -> None:
     if (
         schema_version != 1
-        or protocol_version != "m101-v1"
+        or protocol_version != "m102-v1"
         or environment_id != settings.execution_environment_id
         or release_id != settings.execution_release_id
     ):
@@ -33,11 +33,15 @@ def execute(stage_id: str, generation: int, environment_id: str, release_id: str
         ))
     if kind == "local_store":
         execute_local(stage_id, generation)
+    elif kind == "local_compose":
+        from productflow_backend.application.composition.execution import execute_compose
+
+        execute_compose(stage_id, generation)
     elif kind in {"local_parse", "local_render_legacy"}:
         from productflow_backend.application.execution.legacy_local import execute_legacy_local
 
         execute_legacy_local(stage_id, generation)
-    elif kind:
+    elif kind in {"model_text", "model_image"}:
         execute_stage(stage_id, generation, environment_id, release_id)
 
 

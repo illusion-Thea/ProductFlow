@@ -108,7 +108,7 @@ class ExecutionStage(Base, Record):
     __table_args__ = (
         UniqueConstraint("attempt_id", "stage_key", name="uq_attempt_stage"),
         CheckConstraint(
-            "kind IN ('model_text','model_image','local_store','local_parse','local_render_legacy')",
+            "kind IN ('model_text','model_image','local_store','local_parse','local_render_legacy','local_compose')",
             name="ck_stage_kind",
         ),
         CheckConstraint(

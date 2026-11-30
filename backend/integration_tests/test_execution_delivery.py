@@ -61,7 +61,7 @@ def message(stage_id, generation=1, environment=None, release=None):
             1,
             attempt_id,
             event_id,
-            "m101-v1",
+            "m102-v1",
         ),
         kwargs={},
         options={"max_retries": 0},

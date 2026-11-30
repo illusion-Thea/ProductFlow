@@ -24,6 +24,9 @@ Runtime API typing is centralized in:
 
 ## API DTO Types
 
+M1-02 composition DTOs and requests follow [Local Composition](local-composition.md); keep complete printable text fields,
+draft/task versions and immutable CompositeVersion URLs aligned with the backend.
+
 `web/src/lib/types.ts` mirrors backend Pydantic response/request shapes. It intentionally preserves backend field names,
 including `snake_case`:
 

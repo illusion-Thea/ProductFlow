@@ -1,13 +1,11 @@
 import type { CopyPayloadV2, PrototypeStatus, PrototypeTask } from "../../lib/types";
 import { executionNeedsPolling } from "../../lib/executionPolling";
+import { compositionText } from "./compositionText";
 
 export const CONTENT_LANGUAGES = ["zh-CN", "ms-MY", "id-ID", "fil-PH"] as const;
 
 export function previewCopyText(payload: CopyPayloadV2): string {
-  const content = payload.content;
-  if (content.kind === "freeform") return content.text;
-  if (content.kind === "blocks") return content.blocks.map((block) => [block.label, block.text].filter(Boolean).join(" · ")).join("\n");
-  return content.sections.map((section) => [section.title, section.body, ...section.items.map((block) => block.text)].filter(Boolean).join("\n")).join("\n\n");
+  return compositionText(payload).map((block) => block.text).join("\n");
 }
 
 export function prototypeNeedsPolling(task?: PrototypeStatus): boolean {

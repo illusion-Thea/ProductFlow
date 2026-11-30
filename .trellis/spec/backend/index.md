@@ -21,6 +21,7 @@ These files document the backend conventions that are actually present in this r
 | [Error Handling](./error-handling.md) | ValueError-to-HTTP mapping, upload errors, auth, queue/provider boundaries | Filled |
 | [Quality Guidelines](./quality-guidelines.md) | Ruff/pytest tooling, tests, required/forbidden backend patterns | Filled |
 | [Logging Guidelines](./logging-guidelines.md) | Current minimal logging reality and safe logging extension rules | Filled |
+| [Local Composition](./local-composition.md) | M1-02 immutable fonts/layers/composites and zero-model recovery | Filled |
 
 ---
 

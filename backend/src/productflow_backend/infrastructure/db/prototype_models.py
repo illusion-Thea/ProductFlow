@@ -32,7 +32,7 @@ class ProductionTask(Base, Record):
         CheckConstraint("scope = 'prototype'", name="ck_task_prototype_scope"),
         CheckConstraint(
             "business_state IN ('draft','awaiting_generation_confirmation','generating',"
-            "'needs_attention','cancelling','cancelled')",
+            "'needs_attention','cancelling','cancelled','awaiting_output_confirmation','revising')",
             name="ck_prototype_state",
         ),
         CheckConstraint("draft_content_language IN ('zh-CN','ms-MY','id-ID','fil-PH')", name="ck_task_language"),

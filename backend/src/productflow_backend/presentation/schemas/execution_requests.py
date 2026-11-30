@@ -12,7 +12,9 @@ from productflow_backend.infrastructure.db.models import ImageSessionGenerationT
 
 
 class ResolveSubmissionRequest(BaseModel):
-    root_kind: Literal["product", "image_session", "prototype", "operation", "image_task", "workflow_run"]
+    root_kind: Literal[
+        "product", "image_session", "prototype", "operation", "image_task", "workflow_run", "composition"
+    ]
     root_id: UUID
     action: str = Field(min_length=1, max_length=32)
     payload_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")

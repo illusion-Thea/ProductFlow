@@ -14,6 +14,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import quote
@@ -21,6 +22,9 @@ from uuid import uuid4
 
 WORKSPACE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(WORKSPACE / "backend/src"))
+sys.path.insert(0, str(WORKSPACE / "scripts"))
+from verification_process_tree import BrowserProcessTree  # noqa: E402
+
 from productflow_backend.infrastructure.verification import IsolationError, inside_run  # noqa: E402
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -68,7 +72,10 @@ def load_or_plan(run_id: str) -> dict:
             "stub": 29294,
         },
         "database_role": role,
-        "databases": [role, role + "_migration", role + "_fresh", role + "_fresh_final", role + "_legacy_matrix"],
+        "databases": [
+            role, role + "_migration", role + "_fresh", role + "_fresh_final", role + "_legacy_matrix",
+            role + "_composition",
+        ],
         "cookie_name": f"m101_{run_id}_session",
         "queue": f"m101_{run_id}",
         "redis_namespace": f"productflow:m101:{run_id}",
@@ -526,7 +533,8 @@ def child_environment(data: dict, mode: str = "integration") -> dict:
 
 
 def run_command(
-    data: dict, command: list[str], *, mode: str = "integration", name: str = "command"
+    data: dict, command: list[str], *, mode: str = "integration", name: str = "command",
+    browser_delivery: bool = False,
 ) -> int:
     preflight(data)
     if command[0] == "python":
@@ -565,14 +573,17 @@ def run_command(
             "alembic.ini" if part == "backend/alembic.ini" else part for part in command
         ]
     env = web_environment(data) if frontend else child_environment(data, mode)
-    result = subprocess.run(
-        command,
-        cwd=cwd,
-        env=env,
-        creationflags=CREATE_NO_WINDOW,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    )
+    if browser_delivery:
+        result = run_supervised_browser(data, command, cwd, env)
+    else:
+        result = subprocess.run(
+            command,
+            cwd=cwd,
+            env=env,
+            creationflags=CREATE_NO_WINDOW,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
     output = result.stdout.decode("utf-8", errors="replace")
     for secret in secret_values(data).values():
         output = output.replace(secret, "[redacted]")
@@ -594,6 +605,176 @@ def run_command(
     ) as file:
         file.write(json.dumps(record, ensure_ascii=False) + "\n")
     return result.returncode
+
+
+DELIVERY_PROCESSES = ("worker0", "worker1", "execution_scanner", "outbox_publisher")
+
+
+def pause_delivery(data: dict) -> None:
+    preflight(data)
+    import signal
+
+    live = []
+    for name in DELIVERY_PROCESSES:
+        record = data["processes"].get(name)
+        if not record:
+            continue
+        try:
+            if process_identity(record["pid"]) != record["creation_time"]:
+                raise IsolationError("pid_reused_refusing_to_stop")
+            live.append(record)
+        except ProcessLookupError:
+            continue
+    try:
+        for record in live:
+            try:
+                os.kill(record["pid"], signal.SIGTERM)
+            except ProcessLookupError:
+                continue
+        deadline = time.monotonic() + 5
+        while live:
+            remaining = []
+            for record in live:
+                try:
+                    if process_identity(record["pid"]) == record["creation_time"]:
+                        remaining.append(record)
+                except ProcessLookupError:
+                    pass
+            live = remaining
+            if live and time.monotonic() >= deadline:
+                raise IsolationError("owned_delivery_did_not_stop")
+            if live:
+                time.sleep(0.05)
+    except Exception:
+        # A partial stop must not strand this run. Live matching processes are
+        # skipped by resume_delivery; identity/preflight failures still surface.
+        resume_delivery(data)
+        raise
+
+
+def resume_delivery(data: dict) -> None:
+    preflight(data)
+    missing = []
+    for name in ("outbox_publisher", "execution_scanner", "worker0", "worker1"):
+        record = data["processes"].get(name)
+        if record:
+            try:
+                if process_identity(record["pid"]) != record["creation_time"]:
+                    raise IsolationError("pid_reused_refusing_to_resume")
+                continue
+            except ProcessLookupError:
+                pass
+        missing.append(name)
+    env = child_environment(data)
+    for name in missing:
+        module = "verification_worker" if name.startswith("worker") else name
+        start_process(data, name, [sys.executable, "-m", "productflow_backend." + module], env)
+
+
+class BrowserDeliveryGate:
+    """One-run control messages; the guarded browser never starts a nested runner."""
+
+    def __init__(self, data: dict):
+        self.data = data
+        self.root = Path(data["run_root"]) / "evidence" / f"browser-delivery-{uuid4().hex}"
+        inside_run(self.root, data)
+        self.root.mkdir()
+        self.completed: list[str] = []
+        self.paused = False
+
+    def publish(self, name: str, value: dict) -> None:
+        temporary = self.root / f"{name}.tmp"
+        write_json(temporary, value)
+        temporary.replace(self.root / f"{name}.json")
+
+    def poll(self) -> None:
+        for action in ("pause", "resume"):
+            path = self.root / f"{action}-request.json"
+            if action in self.completed or not path.exists():
+                continue
+            if json.loads(path.read_text(encoding="utf-8")) != {
+                "environment_id": self.data["environment_id"], "action": action,
+            }:
+                raise IsolationError("browser_delivery_request_mismatch")
+            if action == "resume" and self.completed != ["pause"]:
+                raise IsolationError("browser_delivery_request_out_of_order")
+            if action == "pause":
+                pause_delivery(self.data)
+                self.paused = True
+            else:
+                resume_delivery(self.data)
+                self.paused = False
+            self.completed.append(action)
+            self.publish(f"{action}-ack", {
+                "environment_id": self.data["environment_id"], "action": action,
+                "at": time.time(),
+                "processes": {name: self.data["processes"].get(name) for name in DELIVERY_PROCESSES},
+            })
+
+    def restore(self) -> None:
+        if self.paused:
+            resume_delivery(self.data)
+            self.paused = False
+            self.publish("failure-recovery", {"environment_id": self.data["environment_id"], "at": time.time()})
+
+
+def run_supervised_browser(
+    data: dict, command: list[str], cwd: Path, env: dict, *, timeout_seconds: float = 300,
+) -> subprocess.CompletedProcess:
+    gate = BrowserDeliveryGate(data)
+    errors = []
+    tree = None
+    process = None
+    return_code = 78
+    with tempfile.TemporaryFile(dir=Path(data["run_root"]) / "tmp") as output:
+        try:
+            tree = BrowserProcessTree(process_identity)
+            process = tree.start(command, cwd, {**env, "M102_DELIVERY_GATE": str(gate.root)}, output)
+            deadline = time.monotonic() + timeout_seconds
+            while process.poll() is None:
+                gate.poll()
+                if time.monotonic() >= deadline:
+                    raise IsolationError("browser_verification_timed_out")
+                time.sleep(0.05)
+            if process.returncode == 0 and gate.completed != ["pause", "resume"]:
+                raise IsolationError("browser_delivery_handshake_incomplete")
+            return_code = process.returncode
+        except Exception as error:
+            errors.append(f"{type(error).__name__}: {error}")
+            try:
+                gate.publish("abort", {"error": str(error)})
+            except Exception as evidence_error:
+                errors.append(f"abort evidence failed: {evidence_error}")
+        finally:
+            try:
+                if process and process.poll() is None:
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass  # The owned Job, including all descendants, is drained below.
+            except Exception as error:
+                errors.append(f"browser shutdown failed: {type(error).__name__}: {error}")
+            try:
+                report = tree.close() if tree else {"errors": ["browser tree unavailable; no child launched"]}
+                errors.extend(report["errors"])
+                gate.publish("process-tree", report)
+            except Exception as error:
+                errors.append(f"browser tree cleanup failed: {type(error).__name__}: {error}")
+            try:
+                gate.restore()
+            except Exception as error:
+                errors.append(f"delivery restoration failed: {type(error).__name__}: {error}")
+            try:
+                gate.publish("supervision-result", {
+                    "environment_id": data["environment_id"],
+                    "child_return_code": tree.process.returncode if tree and tree.process else None,
+                    "return_code": 78 if errors else return_code, "errors": errors,
+                })
+            except Exception as error:
+                errors.append(f"supervision evidence failed: {type(error).__name__}: {error}")
+        output.seek(0)
+        captured = output.read() + ("\n" + "\n".join(errors)).encode()
+    return subprocess.CompletedProcess(command, 78 if errors else return_code, captured)
 
 
 def web_environment(data: dict) -> dict:
@@ -700,6 +881,7 @@ def main() -> int:
             "start-web",
             "pause-delivery",
             "resume-delivery",
+            "m102-ui",
             "stop",
         ],
     )
@@ -767,6 +949,11 @@ def main() -> int:
         if not command:
             parser.error("run requires -- <command>")
         return run_command(data, command, mode=args.mode)
+    elif args.action == "m102-ui":
+        return run_command(data, [
+            str(binary_root() / "node-v22.23.5-win-x64/node.exe"),
+            str(WORKSPACE / "scripts/m102_ui_regression.mjs"),
+        ], browser_delivery=True)
     elif args.action == "start-web":
         preflight(data)
         import httpx
@@ -820,26 +1007,10 @@ def main() -> int:
                 env,
             )
     elif args.action == "pause-delivery":
-        preflight(data)
-        import signal
-
-        for name in ("worker0", "worker1", "execution_scanner", "outbox_publisher"):
-            record = data["processes"].get(name)
-            if not record:
-                continue
-            try:
-                if process_identity(record["pid"]) != record["creation_time"]:
-                    raise IsolationError("pid_reused_refusing_to_stop")
-                os.kill(record["pid"], signal.SIGTERM)
-            except ProcessLookupError:
-                continue
+        pause_delivery(data)
         print("Paused owned delivery processes; retained all messages, records and quotas.")
     elif args.action == "resume-delivery":
-        preflight(data)
-        env = child_environment(data)
-        for name in ("outbox_publisher", "execution_scanner", "worker0", "worker1"):
-            module = "verification_worker" if name.startswith("worker") else name
-            start_process(data, name, [sys.executable, "-m", "productflow_backend." + module], env)
+        resume_delivery(data)
     else:
         stop(data)
     return 0

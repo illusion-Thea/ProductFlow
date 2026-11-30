@@ -16,6 +16,66 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("controlled API submission", () => {
+  it.each(["prototype", "composition"])("discovers a retained %s create intent without catalog access and replays only its original key", async (kind) => {
+    const scope = kind === "prototype" ? "product:product:create-prototype" : "composition:item:create";
+    const path = kind === "prototype" ? "/api/products/product/prototype-tasks" : "/api/prototype-tasks/task/items/item/composition-drafts";
+    const key = `productflow.execution:${environment}:${scope}`;
+    const original = { sku: "original-A", expected_row_version: 3, template_version_id: "frozen-template" };
+    const intent = await executionIntent(sessionStorage, key, original);
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.endsWith("verification-context")) return response({ environment_id: environment, stub_only: true });
+      if (url.includes("execution-requests")) return response({ status: "not_found" });
+      if (url === path) return response({ id: "accepted-original" }, 201);
+      throw new Error("catalog and unrelated requests must not run");
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const { api, PendingSubmissionError } = await import("./api");
+    const discover = () => kind === "prototype" ? api.getPrototypeCreationRecovery("product") : api.getCompositionCreationRecovery("task", "item");
+    const recovery = discover();
+    expect(fetcher).not.toHaveBeenCalled();
+    if (!(recovery instanceof PendingSubmissionError)) throw new Error("original recovery missing");
+    expect(recovery.originalPayload).toEqual(original);
+    expect(await recovery.resume()).toEqual({ id: "accepted-original" });
+    const writes = fetcher.mock.calls.filter(([url]) => url === path);
+    expect(writes).toHaveLength(1);
+    const init = (fetcher.mock.calls as unknown as [string, RequestInit][]).find(([url]) => url === path)![1];
+    expect(JSON.parse(String(init.body))).toEqual(original);
+    expect(new Headers(init.headers).get("Idempotency-Key")).toBe(intent.key);
+    expect(discover()).toBeNull();
+    await expect(recovery.resume()).rejects.toThrow("submission_already_resolved");
+    expect(fetcher.mock.calls.filter(([url]) => url === path)).toHaveLength(1);
+  });
+  it.each(["prototype", "composition"])("discovers and resolves a digest-only %s create intent without a new business write", async (kind) => {
+    const scope = kind === "prototype" ? "product:product:create-prototype" : "composition:item:create";
+    const key = `productflow.execution:${environment}:${scope}`;
+    const intent = await executionIntent(sessionStorage, key, { original: "A" });
+    sessionStorage.setItem(key, JSON.stringify({ key: intent.key, payloadHash: intent.payloadHash }));
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.endsWith("verification-context")) return response({ environment_id: environment, stub_only: true });
+      if (url === `/api/execution-requests/${intent.key}/resolve`) return response({ status: "closed" });
+      throw new Error("must not access templates or submit business work");
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const { api, MissingSubmissionPayloadError } = await import("./api");
+    const recovery = kind === "prototype" ? api.getPrototypeCreationRecovery("product") : api.getCompositionCreationRecovery("task", "item");
+    expect(fetcher).not.toHaveBeenCalled();
+    if (!(recovery instanceof MissingSubmissionPayloadError)) throw new Error("digest recovery missing");
+    expect(await recovery.resolve()).toEqual({ status: "closed" });
+    expect(sessionStorage.getItem(key)).toBeNull();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+  it("keeps missing or malformed retained records read-only and does not crash the form", async () => {
+    const key = `productflow.execution:${environment}:product:product:create-prototype`;
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    const { api, ApiError } = await import("./api");
+    expect(api.getPrototypeCreationRecovery("product")).toBeNull();
+    expect(sessionStorage.getItem(key)).toBeNull();
+    sessionStorage.setItem(key, "{invalid-record");
+    expect(api.getPrototypeCreationRecovery("product")).toBeInstanceOf(ApiError);
+    expect(sessionStorage.getItem(key)).toBe("{invalid-record");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
   it("retains JSON Content-Type, credentials and the explicit idempotency header together", async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(response({ environment_id: environment, stub_only: true }))
       .mockResolvedValueOnce(response({ id: "accepted" }, 201));
