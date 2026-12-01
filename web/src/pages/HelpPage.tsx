@@ -18,7 +18,7 @@ import {
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
-import { TopNav } from "../components/TopNav";
+import { PageHeader } from "../components/PageHeader";
 import type { Locale } from "../lib/i18n";
 import { useI18n } from "../lib/preferences";
 
@@ -2451,7 +2451,7 @@ export function HelpPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-white dark:bg-[#060a12] dark:text-slate-100">
-      <TopNav breadcrumbs={t("help.breadcrumb")} onHome={() => navigate("/products")} />
+      <PageHeader breadcrumbs={t("help.breadcrumb")} />
 
       <main className="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-[280px_minmax(0,1fr)_220px]">
         <aside className="border-b border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-[#0f1726] lg:sticky lg:top-0 lg:h-screen lg:border-b-0 border-r">

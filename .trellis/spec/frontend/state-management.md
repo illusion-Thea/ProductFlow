@@ -124,6 +124,14 @@ React Router owns route selection and route params:
 - Auth redirects are centralized in `App.tsx` route elements and `LoginPage.tsx` redirects authenticated users away from
   `/login`.
 
+`AppShell` is the shared private-route layout. Its 180px sidebar collapses to 64px with local UI state that survives route
+changes while the shell stays mounted. Menu selection derives from path segments, so product detail and creation keep
+the product entry selected. Do not recreate the shell inside pages or store the current module independently of the URL.
+Keep the shell outside lazy-page Suspense so navigation remains available during page loading.
+
+ImageChat panel constraints use the workspace element's `clientWidth`, observed with `ResizeObserver`; the browser's
+full width includes the global sidebar and is no longer the page's available width. Drag bounds must use the same element.
+
 Do not introduce a global store just to track current page or product ID; use the URL.
 
 ---
