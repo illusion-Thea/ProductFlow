@@ -12,7 +12,9 @@ server state, Tailwind CSS v4 utility classes for styling, and a small central A
 Key files:
 
 - `web/src/main.tsx` mounts the app with `React.StrictMode`.
-- `web/src/App.tsx` creates the `QueryClient`, wraps `BrowserRouter`, and declares routes.
+- `web/src/App.tsx` creates the `QueryClient`, wraps `BrowserRouter`, and declares authenticated layout routes.
+- `web/src/components/AntdProvider.tsx` connects Ant Design locale/theme to preferences.
+- `web/src/components/AppShell.tsx` owns persistent global sidebar UI; `PageHeader.tsx` renders page context.
 - `web/src/index.css` imports Tailwind and defines minimal global theme/base styles.
 - `web/src/pages/` contains route-level pages.
 - `web/src/components/` contains shared presentational components.
@@ -35,7 +37,8 @@ web/
     ├── index.css                    # Tailwind import and global base CSS
     ├── components/
     │   ├── StatusPill.tsx           # shared status badge
-    │   └── TopNav.tsx               # shared top navigation
+    │   ├── AppShell.tsx             # global sidebar and lazy route outlet
+    │   └── PageHeader.tsx           # page breadcrumb context
     ├── lib/
     │   ├── api.ts                   # fetch wrapper, ApiError, typed API methods
     │   ├── format.ts                # date/price/job formatting helpers
@@ -64,12 +67,15 @@ Routes are centralized in `web/src/App.tsx` inside `AppRoutes()`:
 - `/products/new` -> `ProductCreatePage`
 - `/products/:productId` -> `ProductDetailPage`
 - `/image-chat` -> standalone `ImageChatPage`
+- `/product-images` -> `ProductImageSetPage` (entry placeholder; generation is not implemented here)
 - `/gallery` -> `GalleryPage`
 - `/help` -> `HelpPage`
 - `/settings` -> `SettingsPage`
 
 Auth gating is also in `AppRoutes()`: it loads `api.getSessionState` with query key `['session']` and redirects
-unauthenticated users to `/login`.
+unauthenticated users to `/login`. All private routes share `AppShell`, including product creation/details and
+their loading/error states. Login is outside the shell. `AppRoutes` also owns logout, cancels and clears query caches on
+success, and refetches session state (the server may have access control disabled). Logout failures retain the current page.
 
 ---
 
@@ -78,7 +84,7 @@ unauthenticated users to `/login`.
 Use `web/src/pages/` for route-level modules that own data fetching, navigation, mutations, and complex local UI state.
 Current examples:
 
-- `ProductListPage.tsx` owns product list fetching, logout mutation, and navigation to settings/image chat/new product.
+- `ProductListPage.tsx` owns product list fetching, deletion, and navigation to new products.
 - `ProductDetailPage.tsx` owns product detail/history queries, workflow status polling, copy editing state, and
   workbench actions.
 - `ImageChatPage.tsx` owns session selection, auto-create behavior, config-derived image size options, and generation.
@@ -86,7 +92,7 @@ Current examples:
 
 Use `web/src/components/` for reusable presentational components with small props and no route ownership:
 
-- `TopNav.tsx`
+- `AppShell.tsx`, `PageHeader.tsx`, `AppLoading.tsx`, and `FeatureUnavailable.tsx`
 - `StatusPill.tsx`
 - `ImageGenerationSettingsTabs.tsx`, `ImageGenerationSettingsPanel.tsx`, `ImageSizePicker.tsx`, and
   `ImageToolControls.tsx` for the shared image generation settings shell and controls used by both the image-session page
@@ -114,7 +120,7 @@ Do not scatter raw `fetch(...)` calls or duplicate DTO interfaces inside pages.
 
 ## Naming Conventions
 
-- Page and component files use `PascalCase.tsx`: `ProductListPage.tsx`, `TopNav.tsx`.
+- Page and component files use `PascalCase.tsx`: `ProductListPage.tsx`, `AppShell.tsx`.
 - Exported React components use named exports: `export function ProductListPage() { ... }`.
 - Utility files use lower camel-ish names: `api.ts`, `format.ts`, `types.ts`.
 - Helper functions use `camelCase`, for example `getWorkingCopy`, `getSourceImageUrl`, `draftsFromConfig`.

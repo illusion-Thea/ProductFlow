@@ -7,6 +7,14 @@ export const DEFAULT_LOCALE: Locale = "zh-CN";
 export const LOCALE_STORAGE_KEY = "productflow.locale";
 
 export const zhCN = {
+  "nav.productImages": "商品套图",
+  "nav.main": "全局导航",
+  "nav.home": "ProductFlow 首页",
+  "nav.expand": "展开导航",
+  "nav.collapse": "收起导航",
+  "nav.logoutFailed": "退出登录失败，请重试。",
+  "productImages.unavailable": "商品套图尚未开放",
+  "productImages.description": "后续可在这里上传商品图片、配置套图并查看生成结果。",
   "mask.title": "局部蒙版编辑",
   "mask.instructions": "在当前成品对应的无文字底图上拖动框选。粉色区域将被编辑。也可填写选区坐标，横向预览宽度按 1000 计算。",
   "mask.base": "用于蒙版编辑的无文字底图",
@@ -852,6 +860,14 @@ export const zhCN = {
 } as const;
 
 export const enUS: Record<keyof typeof zhCN, string> = {
+  "nav.productImages": "商品套图",
+  "nav.main": "全局导航",
+  "nav.home": "ProductFlow 首页",
+  "nav.expand": "展开导航",
+  "nav.collapse": "收起导航",
+  "nav.logoutFailed": "退出登录失败，请重试。",
+  "productImages.unavailable": "商品套图尚未开放",
+  "productImages.description": "后续可在这里上传商品图片、配置套图并查看生成结果。",
   "mask.title": "局部蒙版编辑",
   "mask.instructions": "在当前成品对应的无文字底图上拖动框选。粉色区域将被编辑。也可填写选区坐标，横向预览宽度按 1000 计算。",
   "mask.base": "用于蒙版编辑的无文字底图",
@@ -1697,6 +1713,14 @@ export const enUS: Record<keyof typeof zhCN, string> = {
 };
 
 export const jaJP: Record<keyof typeof zhCN, string> = {
+  "nav.productImages": "商品套图",
+  "nav.main": "全局导航",
+  "nav.home": "ProductFlow 首页",
+  "nav.expand": "展开导航",
+  "nav.collapse": "收起导航",
+  "nav.logoutFailed": "退出登录失败，请重试。",
+  "productImages.unavailable": "商品套图尚未开放",
+  "productImages.description": "后续可在这里上传商品图片、配置套图并查看生成结果。",
   "mask.title": "局部蒙版编辑",
   "mask.instructions": "在当前成品对应的无文字底图上拖动框选。粉色区域将被编辑。也可填写选区坐标，横向预览宽度按 1000 计算。",
   "mask.base": "用于蒙版编辑的无文字底图",
@@ -2542,6 +2566,14 @@ export const jaJP: Record<keyof typeof zhCN, string> = {
 };
 
 export const viVN = {
+  "nav.productImages": "商品套图",
+  "nav.main": "全局导航",
+  "nav.home": "ProductFlow 首页",
+  "nav.expand": "展开导航",
+  "nav.collapse": "收起导航",
+  "nav.logoutFailed": "退出登录失败，请重试。",
+  "productImages.unavailable": "商品套图尚未开放",
+  "productImages.description": "后续可在这里上传商品图片、配置套图并查看生成结果。",
   "mask.title": "局部蒙版编辑",
   "mask.instructions": "在当前成品对应的无文字底图上拖动框选。粉色区域将被编辑。也可填写选区坐标，横向预览宽度按 1000 计算。",
   "mask.base": "用于蒙版编辑的无文字底图",

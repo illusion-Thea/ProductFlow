@@ -27,10 +27,10 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { TopNav } from "../components/TopNav";
+import { PageHeader } from "../components/PageHeader";
 import { api, ApiError } from "../lib/api";
 import { DEFAULT_IMAGE_TOOL_ALLOWED_FIELDS } from "../lib/imageToolOptions";
 import { DEFAULT_IMAGE_GENERATION_MAX_DIMENSION, buildImageSizeOptions } from "../lib/imageSizes";
@@ -133,7 +133,6 @@ type WorkflowClipboard = {
 export function ProductDetailPage() {
   const { locale, t } = useI18n();
   const { productId = "" } = useParams();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const previousBodyUserSelectRef = useRef<string | null>(null);
   const workflowCanvasRef = useRef<WorkflowCanvasHandle | null>(null);
@@ -1966,7 +1965,7 @@ export function ProductDetailPage() {
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-white text-sm text-zinc-900 dark:bg-[#060a12] dark:text-slate-100">
-      {!topChromeCollapsed ? <TopNav onHome={() => navigate("/products")} breadcrumbs={product.name} /> : null}
+      {!topChromeCollapsed ? <PageHeader breadcrumbs={product.name} /> : null}
 
       <PrototypeExecutionPanel key={prototypeExecution.taskId || "new"} controller={prototypeExecution} />
       <ExecutionIntentRecovery error={runWorkflowMutation.error ?? cancelWorkflowRunMutation.error ?? retryWorkflowRunMutation.error} onRecovered={async () => {

@@ -233,7 +233,7 @@ Before accepting frontend changes, check:
 - Are query keys and invalidations complete for every mutation?
 - Are backend enum/DTO changes mirrored in `web/src/lib/types.ts`?
 - Are loading/error/disabled states present for async actions?
-- Does the UI match the existing Tailwind/zinc visual language?
-- Does visible UI chrome render correctly in supported locales (`zh-CN`, `en-US`, `ja-JP`, `vi-VN`)?
+- Does new/migrated UI use Ant Design, existing shared wrappers, and default design tokens?
+- Does UI chrome remain Chinese even with a legacy non-Chinese locale preference?
 - Does the changed UI remain readable in `light`, `dark`, and `system` theme modes?
 - Are primary actions, status, and error feedback accessible with a mouse and keyboard after desktop window resizing?

@@ -1,10 +1,9 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Image as ImageIcon, Loader2 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
 
 import { GalleryImagePreviewDialog } from "../components/GalleryImagePreviewDialog";
-import { TopNav } from "../components/TopNav";
+import { PageHeader } from "../components/PageHeader";
 import { api } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { useI18n } from "../lib/preferences";
@@ -28,8 +27,6 @@ function metadataRows(entry: GalleryEntry, locale: ReturnType<typeof useI18n>["l
 
 export function GalleryPage() {
   const { locale, t } = useI18n();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const [previewEntry, setPreviewEntry] = useState<GalleryEntry | null>(null);
   const [gridContentWidth, setGridContentWidth] = useState<number | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
@@ -63,17 +60,9 @@ export function GalleryPage() {
     };
   }, []);
 
-  const logoutMutation = useMutation({
-    mutationFn: api.destroySession,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["session"] });
-      navigate("/login", { replace: true });
-    },
-  });
-
   return (
     <div className="min-h-screen bg-[#07111d] text-slate-950">
-      <TopNav breadcrumbs={t("gallery.title")} onHome={() => navigate("/products")} onLogout={() => logoutMutation.mutate()} />
+      <PageHeader breadcrumbs={t("gallery.title")} />
 
       <main className="w-full">
         {galleryQuery.isLoading ? (
