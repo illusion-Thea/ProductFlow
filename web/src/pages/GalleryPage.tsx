@@ -1,3 +1,4 @@
+import { theme } from "antd";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Image as ImageIcon, Loader2 } from "lucide-react";
@@ -26,6 +27,7 @@ function metadataRows(entry: GalleryEntry, locale: ReturnType<typeof useI18n>["l
 }
 
 export function GalleryPage() {
+  const { token } = theme.useToken();
   const { locale, t } = useI18n();
   const [previewEntry, setPreviewEntry] = useState<GalleryEntry | null>(null);
   const [gridContentWidth, setGridContentWidth] = useState<number | null>(null);
@@ -61,29 +63,29 @@ export function GalleryPage() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#07111d] text-slate-950">
+    <div className="min-h-screen" style={{ backgroundColor: token.colorBgLayout, color: token.colorText }}>
       <PageHeader breadcrumbs={t("gallery.title")} />
 
       <main className="w-full">
         {galleryQuery.isLoading ? (
-          <div className="flex min-h-[calc(100svh-80px)] items-center justify-center bg-[#f3eadc] text-slate-500">
+          <div className="flex min-h-[calc(100svh-80px)] items-center justify-center" style={{ color: token.colorTextSecondary }}>
             <Loader2 size={28} className="animate-spin" />
           </div>
         ) : galleryQuery.isError ? (
-          <div className="flex min-h-[calc(100svh-80px)] items-center justify-center bg-[#f3eadc] px-6 text-sm font-medium text-red-700">
+          <div className="flex min-h-[calc(100svh-80px)] items-center justify-center px-6 text-sm font-medium" style={{ color: token.colorError }}>
             {t("gallery.loadFailed")}
           </div>
         ) : entries.length ? (
           <>
-            <section className="relative isolate min-h-[420px] overflow-hidden bg-[#f4eddf] sm:min-h-[480px] lg:min-h-[460px]">
+            <section className="relative isolate min-h-[420px] overflow-hidden sm:min-h-[480px] lg:min-h-[460px]">
               <img
                 src="/hero.png"
                 alt=""
                 decoding="async"
                 className="absolute inset-y-0 right-0 h-full w-full object-cover object-center opacity-35 sm:opacity-50 lg:w-[62%] lg:opacity-100"
               />
-              <div className="absolute inset-0 bg-[linear-gradient(90deg,#f4eddf_0%,rgba(244,237,223,0.99)_36%,rgba(244,237,223,0.72)_52%,rgba(244,237,223,0.08)_76%,rgba(244,237,223,0)_100%)]" />
-              <div className="absolute inset-x-0 bottom-0 h-px bg-[#020617]/10" />
+              <div className="absolute inset-0" style={{ background: `linear-gradient(90deg, ${token.colorBgLayout} 0%, ${token.colorBgLayout} 36%, transparent 100%)` }} />
+              <div className="absolute inset-x-0 bottom-0 h-px" style={{ backgroundColor: token.colorBorderSecondary }} />
               <div className="absolute left-5 top-16 hidden h-64 flex-col items-center gap-4 text-[#1d4cff] sm:flex">
                 <span className="h-2 w-2 rounded-full bg-[#1d4cff]" />
                 <span className="h-28 w-px bg-[#1d4cff]/30" />
@@ -93,18 +95,18 @@ export function GalleryPage() {
 
               <div className="relative z-10 mx-auto grid min-h-[420px] max-w-7xl grid-cols-1 px-6 py-14 sm:min-h-[480px] sm:px-10 lg:min-h-[460px] lg:grid-cols-[minmax(0,0.43fr)_minmax(360px,0.57fr)] lg:items-center lg:px-14">
                 <div className="max-w-xl">
-                  <div className="mb-7 h-px w-44 bg-[#020617]/22" />
-                  <h1 className="text-6xl font-black leading-none text-[#020617] sm:text-7xl lg:text-8xl">
+                  <div className="mb-7 h-px w-44" style={{ backgroundColor: token.colorBorderSecondary }} />
+                  <h1 className="text-6xl font-black leading-none sm:text-7xl lg:text-8xl">
                     {t("gallery.title")}
                   </h1>
-                  <p className="mt-6 max-w-md text-base leading-7 text-[#1f2937]">
+                  <p className="mt-6 max-w-md text-base leading-7" style={{ color: token.colorTextSecondary }}>
                     {t("gallery.description")}
                   </p>
                   <div className="mt-7 flex max-w-xs items-center gap-3">
-                    <span className="relative h-4 w-4 rounded-full border-2 border-[#020617]">
-                      <span className="absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#020617]" />
+                    <span className="relative h-4 w-4 rounded-full border-2" style={{ borderColor: token.colorText }}>
+                      <span className="absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ backgroundColor: token.colorText }} />
                     </span>
-                    <span className="h-px flex-1 bg-[#020617]/18" />
+                    <span className="h-px flex-1" style={{ backgroundColor: token.colorBorderSecondary }} />
                   </div>
                 </div>
 
@@ -112,13 +114,13 @@ export function GalleryPage() {
               </div>
             </section>
 
-            <section className="bg-[#07111d] px-4 py-8 sm:px-6 lg:px-10">
-              <div className="mx-auto mb-6 flex max-w-7xl items-end justify-between gap-4 border-b border-white/10 pb-5">
+            <section className="px-4 py-8 sm:px-6 lg:px-10">
+              <div className="mx-auto mb-6 flex max-w-7xl items-end justify-between gap-4 border-b pb-5" style={{ borderColor: token.colorBorderSecondary }}>
                 <div>
-                  <div className="text-xs font-bold uppercase text-indigo-300">{t("gallery.feed")}</div>
-                  <h2 className="mt-2 text-2xl font-black text-white">{t("gallery.works")}</h2>
+                  <div className="text-xs font-bold uppercase" style={{ color: token.colorPrimary }}>{t("gallery.feed")}</div>
+                  <h2 className="mt-2 text-2xl font-black">{t("gallery.works")}</h2>
                 </div>
-                <div className="text-sm font-medium text-white/55">{t("gallery.count", { count: entries.length })}</div>
+                <div className="text-sm font-medium" style={{ color: token.colorTextSecondary }}>{t("gallery.count", { count: entries.length })}</div>
               </div>
 
               <div
@@ -166,9 +168,9 @@ export function GalleryPage() {
             </section>
           </>
         ) : (
-          <div className="flex min-h-[calc(100svh-80px)] flex-col items-center justify-center bg-[#f3eadc] px-6 text-sm text-slate-600">
+          <div className="flex min-h-[calc(100svh-80px)] flex-col items-center justify-center px-6 text-sm" style={{ color: token.colorTextSecondary }}>
             <ImageIcon size={30} className="mb-4 text-indigo-500" />
-            <div className="text-5xl font-black text-slate-950">{t("gallery.title")}</div>
+            <div className="text-5xl font-black" style={{ color: token.colorText }}>{t("gallery.title")}</div>
             <div className="mt-4 text-center">{t("gallery.empty")}</div>
           </div>
         )}
