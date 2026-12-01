@@ -1,3 +1,5 @@
+import { productImageSetMessages } from "./productImageSetMessages";
+
 export const LOCALES = ["zh-CN", "en-US", "ja-JP", "vi-VN"] as const;
 
 export type Locale = (typeof LOCALES)[number];
@@ -7,6 +9,7 @@ export const DEFAULT_LOCALE: Locale = "zh-CN";
 export const LOCALE_STORAGE_KEY = "productflow.locale";
 
 export const zhCN = {
+  ...productImageSetMessages,
   "nav.productImages": "商品套图",
   "nav.main": "全局导航",
   "nav.home": "ProductFlow 首页",
@@ -860,6 +863,7 @@ export const zhCN = {
 } as const;
 
 export const enUS: Record<keyof typeof zhCN, string> = {
+  ...productImageSetMessages,
   "nav.productImages": "商品套图",
   "nav.main": "全局导航",
   "nav.home": "ProductFlow 首页",
@@ -1713,6 +1717,7 @@ export const enUS: Record<keyof typeof zhCN, string> = {
 };
 
 export const jaJP: Record<keyof typeof zhCN, string> = {
+  ...productImageSetMessages,
   "nav.productImages": "商品套图",
   "nav.main": "全局导航",
   "nav.home": "ProductFlow 首页",
@@ -2566,6 +2571,7 @@ export const jaJP: Record<keyof typeof zhCN, string> = {
 };
 
 export const viVN = {
+  ...productImageSetMessages,
   "nav.productImages": "商品套图",
   "nav.main": "全局导航",
   "nav.home": "ProductFlow 首页",
