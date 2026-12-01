@@ -150,6 +150,9 @@ Follow the patterns already present:
 - Image upload drop zones use the shared `ImageDropZone` component. Pages own the upload mutation and pass an `onFiles`
   callback; the shared component only handles click, keyboard, drag/drop, `accept`, `multiple`, and disabled/focus states.
   Use the default single-file mode for product/workflow images and `multiple` for session reference images.
+  New Ant Design surfaces can opt into `variant="antd"`. It uses `Upload.Dragger` and `beforeUpload` with `LIST_IGNORE`
+  to forward one selected batch without starting an upload. Existing consumers keep the legacy default. The page owns
+  validation, object-URL lifetime and any later API operation; displaying a local file does not mean it was uploaded.
 - Loading states use `Loader2` with `animate-spin`; disabled buttons use `disabled` and reduced opacity.
 - Errors are rendered near the relevant action as text or red alert blocks.
 
