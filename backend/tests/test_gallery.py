@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -61,6 +62,87 @@ def test_generated_image_can_be_saved_to_gallery_idempotently(configured_env: Pa
     assert len(items) == 1
     assert items[0]["id"] == payload["id"]
     assert items[0]["image"]["download_url"].startswith("/api/image-session-assets/")
+
+
+def test_gallery_filters_saved_dates_in_beijing_inclusively(configured_env: Path, db_session) -> None:
+    image_session = ImageSession(title="日期筛选")
+    db_session.add(image_session)
+    db_session.flush()
+    timestamps = [
+        datetime(2026, 11, 30, 15, 59, 59, 999999, tzinfo=UTC),
+        datetime(2026, 11, 30, 16, tzinfo=UTC),
+        datetime(2026, 12, 1, 16, tzinfo=UTC),
+        datetime(2026, 12, 2, 15, 59, 59, 999999, tzinfo=UTC),
+        datetime(2026, 12, 2, 16, tzinfo=UTC),
+    ]
+    entry_ids = []
+    for index, saved_at in enumerate(timestamps):
+        asset = ImageSessionAsset(
+            session_id=image_session.id,
+            kind=ImageSessionAssetKind.GENERATED_IMAGE,
+            original_filename=f"date-{index}.png",
+            mime_type="image/png",
+            storage_path=f"gallery/date-{index}.png",
+            created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+        db_session.add(asset)
+        db_session.flush()
+        entry = ImageGalleryEntry(image_session_asset_id=asset.id, created_at=saved_at)
+        db_session.add(entry)
+        db_session.flush()
+        entry_ids.append(entry.id)
+    db_session.commit()
+
+    client = TestClient(create_app())
+    _login(client)
+    response = client.get("/api/gallery", params={"start_date": "2026-12-01", "end_date": "2026-12-02"})
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()["items"]] == list(reversed(entry_ids[1:4]))
+
+    same_day = client.get("/api/gallery", params={"start_date": "2026-12-02", "end_date": "2026-12-02"})
+    assert same_day.status_code == 200
+    assert [item["id"] for item in same_day.json()["items"]] == list(reversed(entry_ids[2:4]))
+
+    empty = client.get("/api/gallery", params={"start_date": "2026-12-04", "end_date": "2026-12-05"})
+    assert empty.status_code == 200
+    assert empty.json() == {"items": []}
+
+    unfiltered = client.get("/api/gallery")
+    assert unfiltered.status_code == 200
+    assert [item["id"] for item in unfiltered.json()["items"]] == list(reversed(entry_ids))
+
+
+@pytest.mark.parametrize(
+    ("params", "status_code", "message"),
+    [
+        ({"start_date": "2026-12-01"}, 400, "请同时提供保存日期的开始日期和结束日期"),
+        ({"end_date": "2026-12-01"}, 400, "请同时提供保存日期的开始日期和结束日期"),
+        (
+            {"start_date": "2026-12-02", "end_date": "2026-12-01"},
+            400,
+            "保存日期的开始日期不能晚于结束日期",
+        ),
+        ({"start_date": "0001-01-01", "end_date": "0001-01-01"}, 400, "保存日期超出支持范围"),
+        ({"start_date": "9999-12-31", "end_date": "9999-12-31"}, 400, "保存日期超出支持范围"),
+        ({"start_date": "bad-date", "end_date": "2026-12-01"}, 422, None),
+        ({"start_date": "2026-02-30", "end_date": "2026-12-01"}, 422, None),
+    ],
+)
+def test_gallery_rejects_invalid_date_ranges(
+    configured_env: Path, params: dict[str, str], status_code: int, message: str | None
+) -> None:
+    client = TestClient(create_app())
+    _login(client)
+    response = client.get("/api/gallery", params=params)
+    assert response.status_code == status_code
+    if message is not None:
+        assert response.json()["detail"] == message
+
+
+def test_gallery_date_filter_requires_authentication(configured_env: Path) -> None:
+    client = TestClient(create_app())
+    response = client.get("/api/gallery", params={"start_date": "2026-12-01", "end_date": "2026-12-02"})
+    assert response.status_code == 401
 
 
 def test_gallery_rejects_non_generated_session_assets(configured_env: Path) -> None:

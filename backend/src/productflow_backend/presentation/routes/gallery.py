@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Response, status
+from datetime import date
+
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from productflow_backend.application.gallery import list_gallery_entries, save_generated_asset_to_gallery
@@ -16,8 +18,12 @@ router = APIRouter(prefix="/api/gallery", tags=["gallery"], dependencies=[Depend
 
 
 @router.get("", response_model=GalleryEntryListResponse)
-def list_gallery_entries_endpoint(session: Session = Depends(get_session)) -> GalleryEntryListResponse:
-    items = list_gallery_entries(session)
+def list_gallery_entries_endpoint(
+    session: Session = Depends(get_session),
+    start_date: date | None = Query(default=None, description="保存日期起始日（北京时间，含当日）"),
+    end_date: date | None = Query(default=None, description="保存日期结束日（北京时间，含当日）"),
+) -> GalleryEntryListResponse:
+    items = list_gallery_entries(session, start_date=start_date, end_date=end_date)
     return GalleryEntryListResponse(items=[serialize_gallery_entry(item) for item in items])
 
 
