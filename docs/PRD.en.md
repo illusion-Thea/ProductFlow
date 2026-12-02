@@ -57,8 +57,8 @@ Non-target users: teams that need multi-tenant isolation, complex RBAC, payment 
 ### 3.4 Gallery
 
 1. Save generated image-session results to the gallery.
-2. Browse collected generated images at `/gallery` by generation time.
-3. Gallery entries keep source session, prompt, size, model, and download entrypoint.
+2. Browse complete collected images at `/gallery` in descending gallery-save order. Filter by an inclusive saved-date range in Beijing time; clear the range to show all images.
+3. Cards show a short prompt or filename and dimensions. Click or use the keyboard to open the full image, prompt, source session, actual/requested dimensions, model, candidate, saved time, provider notes, and original download.
 
 ### 3.5 In-Product Help
 

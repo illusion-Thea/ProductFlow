@@ -48,7 +48,9 @@ M1-02 adds Pillow composites, versioned text/layout/fonts, zero-model edits and 
 ### Gallery
 
 - `/gallery` centrally stores generated image results.
-- Entries keep source session, linked product, prompt, size, model, and download entrypoint.
+- Browse complete images in a four-column card grid that adapts to desktop window width, with light/dark themes and keyboard preview access.
+- Select a saved-date range to filter automatically, including both dates in Beijing time; clear the range to restore all images.
+- Image details retain the source session, full prompt, actual/requested dimensions, model, saved time, provider notes, and original-image download.
 
 ### Configuration and Runtime
 

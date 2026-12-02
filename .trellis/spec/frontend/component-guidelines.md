@@ -171,6 +171,23 @@ Shared components should not call the API directly today. API calls live in page
 
 If a component starts needing API calls, consider whether it is actually a route/page-level component.
 
+## Gallery browsing and shared image preview
+
+`GalleryPage` uses a compact header, a saved-date range and an equal-width image grid. Desktop content width selects
+four, three or two columns; images use `object-fit: contain` within the card media surface. Keep the full prompt and
+metadata in the detail modal, with only a short prompt/filename and dimensions on cards. Preserve actual/requested
+dimension differences. No hero or permanent inspector is part of this layout.
+
+Reuse `GalleryImage` for loading/failure feedback and `GalleryImagePreviewDialog` for both gallery and image-chat
+details. The latter keeps its existing prop contract, uses Ant Design Modal/Descriptions/Button, and must restore focus
+to its trigger on close. Keep the modal mounted through its close animation and call the parent's cleanup in
+`afterClose`; immediate unmounting bypasses Ant Design's focus restoration. Preview and download URLs remain distinct.
+
+Cards support Enter/Space and visible keyboard focus. Modal chrome, states and cards use the provider's default tokens
+in both themes. Verify desktop resizing, long metadata, image failure and the existing image-chat preview consumer.
+The [gallery saved-date contract](../backend/database-guidelines.md#gallery-saved-date-query-contract) defines date
+boundaries, cache keys, error behavior and tests.
+
 ## Feature Page Extraction Boundary
 
 `PrototypeCompositionPanel`, `CompositionEditor`, and `usePrototypeComposition` implement the page-local composition
