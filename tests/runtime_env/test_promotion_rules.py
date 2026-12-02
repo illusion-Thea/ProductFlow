@@ -21,12 +21,14 @@ def shared_freeze():
 
 
 class SplitPromotionRules(unittest.TestCase):
-    def test_only_approved_target_is_excluded_from_active_shared_freeze(self):
+    def test_only_approved_target_is_removed_from_active_shared_freeze(self):
         original = shared_freeze()
         payload = unlock_freeze_payload(original, "develop")
         expected = editable_ruleset(original)
-        expected["conditions"]["ref_name"]["exclude"] = ["refs/heads/develop"]
+        expected["conditions"]["ref_name"]["include"] = ["refs/heads/release", "refs/heads/main"]
         self.assertEqual(payload, expected)
+        self.assertEqual(original["conditions"]["ref_name"]["include"],
+                         ["refs/heads/develop", "refs/heads/release", "refs/heads/main"])
         self.assertEqual(original["conditions"]["ref_name"]["exclude"], [])
 
     def test_missing_inactive_or_already_unfrozen_target_is_rejected(self):
@@ -35,6 +37,7 @@ class SplitPromotionRules(unittest.TestCase):
             {"rules": [{"type": "deletion"}]},
             {"conditions": {"ref_name": {"include": ["~ALL"], "exclude": []}}},
             {"conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}}},
+            {"conditions": {"ref_name": {"include": ["refs/heads/develop"], "exclude": []}}},
             {"conditions": {"ref_name": {"include": ["refs/heads/develop"], "exclude": ["refs/heads/develop"]}}},
         ]
         for change in changes:
@@ -65,7 +68,15 @@ class SplitPromotionRules(unittest.TestCase):
 
                     def write(self, method, path, payload):
                         if path.endswith("/merge"):
+                            names = self.current_states[2]["conditions"]["ref_name"]
+                            if (set(names["include"]) != {"refs/heads/main", "refs/heads/release"}
+                                    or self.current_states[2]["rules"] != [{"type": "update"}]
+                                    or self.current_states[2]["enforcement"] != "active"):
+                                raise AssertionError("Only develop may be unfrozen during merge")
                             raise Refused("merge response failed")
+                        names = payload["conditions"]["ref_name"]
+                        if set(names["include"]) & set(names["exclude"]):
+                            raise AssertionError("GitHub rejects overlapping include/exclude patterns")
                         identifier = int(path.rsplit("/", 1)[1])
                         self.recorded_writes.append((identifier, copy.deepcopy(payload)))
                         if (self.restore_fails and identifier == 2

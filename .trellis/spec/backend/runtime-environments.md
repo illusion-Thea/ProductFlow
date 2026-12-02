@@ -30,7 +30,8 @@ production and unregistered historical instances are outside automatic managemen
   its interpreter live outside disposable worktrees. Preserve the previous interpreter during an update.
 - Development authorization covers new task mock resources. Promotion still needs current exact PR/head/base
   approval. Wait up to 600 seconds without disabling the old API; pin backup/migration; retain later updates.
-  For separate remote freeze/PR rulesets, temporarily exclude only develop from the active shared freeze. Restore
+  For separate remote freeze/PR rulesets, temporarily remove only develop from the shared freeze's explicit include
+  list, retaining the other branches and active rule. GitHub rejects identical patterns in include and exclude. Restore
   freeze first and verify every ruleset, including failure paths; main/release remain frozen throughout.
   Back up before reviewed compatible, non-destructive migrations. Restore old code only on known-compatible
   schema; never automatically restore a database backup.

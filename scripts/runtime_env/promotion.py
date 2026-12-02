@@ -63,8 +63,11 @@ def unlock_freeze_payload(original: dict, target: str) -> dict:
             or not set(names.get("include", [])) <= supported or ref not in names.get("include", [])
             or not set(names.get("exclude", [])) <= supported or ref in names.get("exclude", [])):
         raise Refused("Separate freeze must explicitly cover the approved target and remain active")
-    # Keep every other branch's scope and rule unchanged; never disable a shared ruleset.
-    names["exclude"] = [*names.get("exclude", []), ref]
+    remaining = [name for name in names["include"] if name != ref]
+    if not remaining:
+        raise Refused("Separate freeze must retain at least one other explicit branch")
+    # GitHub rejects an identical pattern in include and exclude. Narrow only the explicit include list.
+    names["include"] = remaining
     return value
 
 
