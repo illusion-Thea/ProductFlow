@@ -68,7 +68,7 @@ Python 3.12 的 `warnings.catch_warnings` 会修改进程全局过滤器；处�
 
 执行 `scripts/verify_image_sets.py migrate` 后启动该运行 ID 的 API、worker、publisher、scanner 与 Web，再执行 `test` 和 `ui`。真实 Redis 测试依赖已启动的专属 worker；浏览器输入夹具为 64 × 96 的合成 PNG。测试证据保存在该运行 ID 的 `evidence/`，不使用原型环境或其他聊天占用的端口。
 
-完整证据根目录为 `D:/Code/ProductFlow/.local/worktrees/upload-window-integration/.local/verification/m1-01/upload-ai-20261202/`：
+完整证据位于独立集成工作区下的 `.local/verification/m1-01/upload-ai-20261202/`：
 
 - 后端：`evidence/upload-combined-pytest-1796184755-17c638.log`，465 项通过；`evidence/command-1796184909-541f5c.log`，4 项 PostgreSQL/Redis 集成通过。
 - v3 前端：`evidence/upload-v3-web-lint-1796185323-7a1407.log`、`upload-v3-web-tests-1796185352-ca2b37.log`、`upload-v3-web-build-1796185374-b6950b.log`，均退出 0。
@@ -77,6 +77,10 @@ Python 3.12 的 `warnings.catch_warnings` 会修改进程全局过滤器；处�
 浏览器重点验证：取消大图确认产生 0 次上传请求；确认后传递原始字节且等待真实回执；失败文件可逐项重试或放弃，成功图片保留；未知上传先核验，不重复发送。清空在第二次 DELETE 已提交但回执丢失时暂停，核验后不继续删除，用户再次清空才移除剩余引用；历史预览仍可访问。v3 还验证了保留失败文件时，保存/清空不会误显示上传处理或上传未知状态。切换组后未确认的本地文件被组件 key 隔离。
 
 上传、预览、删除、清空与 AI 保存、取消、重新分析、回填、断连恢复均在同一完整应用中验证。上述结果证明本次固定版本的组合行为，不代替真实模型效果或未来生产发布验收。
+
+以下截图来自上述独立浏览器验收，使用合成测试图片与模拟分析结果：
+
+![上传窗口与 AI 首阶段集成页面](screenshots/desktop-light.png)
 
 ## 合并演练
 

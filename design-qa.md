@@ -6,7 +6,7 @@ final result: passed
 
 本次检查用户指定的上传区、缩略图、大图预览、压缩确认和处理等待状态。作品库/商品库仅展示示例；完整服务端与 AI 联调结果另见 `docs/verification/upload-window-ui/README.md`。
 
-参考图位于用户附件目录 `C:/Users/ADMINI~1/AppData/Local/Temp/`：
+参考图来自本次用户附件；以下文件名用于对应本地验收记录：
 
 - `codex-clipboard-916a0191-d0a6-4ab4-a047-fc32e61bd1db.png`：空态，278 × 188。
 - `codex-clipboard-f4d99448-8ddd-4cd3-be3a-6704d16879b7.png`：多图排列，287 × 254。
