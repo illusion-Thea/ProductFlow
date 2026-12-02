@@ -53,7 +53,7 @@ const chrome = spawn("C:/Program Files/Google/Chrome/Application/chrome.exe", ["
   `--remote-debugging-port=${manifest.ports.stub}`, `--user-data-dir=${resolve(evidence, "browser-profile")}`,
   "--window-size=1440,1000", "about:blank"], { windowsHide: true, stdio: "ignore" });
 let socket, sequence = 0, rootId;
-const pending = new Map(), errors = [], cases = [], writes = [], responses = [], reads = [];
+const pending = new Map(), errors = [], cases = [], writes = [], responses = [], reads = [], hotUpdates = [];
 function cdp(method, params = {}) {
   return new Promise((ok, fail) => { const id = ++sequence; pending.set(id, { ok, fail });
     socket.send(JSON.stringify({ id, method, params })); });
@@ -122,6 +122,12 @@ try {
     if (message.id) { const request = pending.get(message.id); pending.delete(message.id);
       if (message.error) request?.fail(new Error(JSON.stringify(message.error))); else request?.ok(message.result); }
     else if (message.method === "Runtime.exceptionThrown") errors.push(message.params.exceptionDetails.text);
+    else if (message.method === "Network.webSocketFrameReceived") {
+      try {
+        const frame = JSON.parse(message.params.response.payloadData);
+        if (["update", "full-reload"].includes(frame.type)) hotUpdates.push({ type: frame.type, at: Date.now() });
+      } catch { /* Non-Vite websocket frames do not affect this source-freeze check. */ }
+    }
     else if (message.method === "Network.responseReceived" && message.params.response.status >= 400)
       responses.push({ url: message.params.response.url, status: message.params.response.status });
     else if (message.method === "Network.requestWillBeSent") {
@@ -145,18 +151,28 @@ try {
 
   await verifyPlanning({ evaluate, cdp, waitFor, click, delivery, reload, screenshot, api,
     detail, status, rootId, cases, writes, errors });
+  assert.deepEqual(hotUpdates, [], "source changed during browser acceptance; freeze source and rerun");
   console.log(JSON.stringify({ passed: cases, evidence, rootId }));
 } catch (error) {
   if (socket?.readyState === WebSocket.OPEN) {
     try {
       await screenshot("failure"); writeFileSync(resolve(evidence, "failure-dom.txt"), await evaluate("document.body.innerText"));
-      writeFileSync(resolve(evidence, "failure-state.json"), JSON.stringify(await evaluate(`({active:document.activeElement?.outerHTML,
-        previews:[...document.querySelectorAll('.product-image-upload-preview')].map(e=>({html:e.outerHTML,display:getComputedStyle(e).display,visibility:getComputedStyle(e).visibility}))})`), null, 2));
+      writeFileSync(resolve(evidence, "failure-state.json"), JSON.stringify(await evaluate(`(() => {
+        const input=document.querySelector('#plan-copy-selling-1');
+        let fiber=input?.[Object.keys(input).find(key=>key.startsWith('__reactFiber'))];
+        while(fiber&&fiber.type?.name!=='ImageSetWorkbench')fiber=fiber.return;
+        const observers=[];for(let hook=fiber?.memoizedState;hook;hook=hook.next){
+          const value=hook.memoizedState;if(value?.getCurrentResult){const state=value.getCurrentResult();
+            observers.push({kind:value.constructor.name,status:state.status,isPending:state.isPending,fetchStatus:state.fetchStatus});}}
+        return {active:document.activeElement?.tagName,visibility:document.visibilityState,focused:document.hasFocus(),observers,
+          pending:!!sessionStorage.getItem('productflow.image-set.pending'),
+          planInputs:[...document.querySelectorAll('#plan-copy-selling-1')].map(e=>({disabled:e.disabled,visible:!!e.getClientRects().length})),
+          alerts:[...document.querySelectorAll('.ant-alert')].map(e=>e.innerText)};})()`), null, 2));
     } catch { /* parent preserves cleanup evidence */ }
   }
   throw error;
 } finally {
-  writeFileSync(resolve(evidence, "results.json"), JSON.stringify({ rootId, cases, errors, responses, writes, reads }, null, 2));
+  writeFileSync(resolve(evidence, "results.json"), JSON.stringify({ rootId, cases, errors, responses, hotUpdates, writes, reads }, null, 2));
   if (socket?.readyState === WebSocket.OPEN) { try { await cdp("Browser.close"); } catch { /* parent Job drains descendants */ } socket.close(); }
   if (chrome.exitCode === null) await Promise.race([new Promise(done => chrome.once("exit", done)), sleep(3000)]);
 }

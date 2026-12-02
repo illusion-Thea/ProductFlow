@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from productflow_backend.application.image_sets.drafts import get_image_set
 from productflow_backend.application.image_sets.planning import accept_planning, prepare_planning
-from productflow_backend.application.image_sets.plans import save_plan
+from productflow_backend.application.image_sets.plans import save_plan, select_plan
 from productflow_backend.application.image_sets.status import analysis_status
 from productflow_backend.domain.image_sets import ImageSetLanguage
 from productflow_backend.infrastructure.db.execution_repository import idempotent
@@ -21,6 +21,7 @@ from productflow_backend.presentation.schemas.image_sets import (
     ImageSetAnalysisRequest,
     ImageSetPlanResponse,
     ImageSetPlanSaveRequest,
+    ImageSetPlanSelectionRequest,
     ImageSetPlanVersionResponse,
 )
 
@@ -64,6 +65,26 @@ def list_plan_versions(
         ImageSetPlanVersion.image_set_id == str(image_set_id), ImageSetPlanVersion.language == language,
     ).order_by(ImageSetPlanVersion.created_at.desc(), ImageSetPlanVersion.id.desc()).offset(offset).limit(limit))
     return [plan_version_response(version) for version in versions]
+
+
+@router.post("/{image_set_id}/plan-selection", response_model=ImageSetPlanResponse)
+def select_plan_version(
+    image_set_id: UUID, payload: ImageSetPlanSelectionRequest, idempotency_key: UUID = Header(),
+    actor: str = Depends(require_verified_admin), session: Session = Depends(get_session),
+) -> JSONResponse:
+    def action() -> tuple[int, dict]:
+        version = select_plan(session, str(image_set_id), payload.expected_row_version,
+                              str(payload.expected_plan_id) if payload.expected_plan_id else None,
+                              str(payload.selected_version_id))
+        return 200, current_plan_response(
+            session, get_image_set(session, str(image_set_id)), version.language,
+        ).model_dump(mode="json")
+
+    code, response = idempotent(
+        session, actor=actor, route=f"image_sets:{image_set_id}:plan-selection", key=str(idempotency_key),
+        payload=payload.model_dump(mode="json"), action=action,
+    )
+    return JSONResponse(response, status_code=code)
 
 
 @router.get("/{image_set_id}/plans/{version_id}", response_model=ImageSetPlanVersionResponse)

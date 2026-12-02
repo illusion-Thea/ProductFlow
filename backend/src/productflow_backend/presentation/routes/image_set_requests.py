@@ -39,7 +39,7 @@ def check_route(route: str) -> None:
         if parts[0] != "image_sets":
             raise ValueError
         UUID(parts[1])
-        if len(parts) == 3 and parts[2] in {"update", "assets", "analyses", "plans", "planning"}:
+        if len(parts) == 3 and parts[2] in {"update", "assets", "analyses", "plans", "planning", "plan-selection"}:
             return
         if len(parts) == 4 and parts[3] in {"cancel", "retry", "close-wait", "resume-local", "end-local"}:
             UUID(parts[2])

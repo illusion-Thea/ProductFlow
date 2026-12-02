@@ -35,7 +35,7 @@ export function visiblePlans(draft: Draft, version: ImageSetPlanVersion | null, 
       const original = entry?.[field] ?? emptyField();
       const text = edit?.[field] ?? original.text;
       const changed = text !== original.text;
-      return [field, { ...original, text, user_locked: edit?.release_fields.includes(field) ? false : changed || original.user_locked,
+      return [field, { ...original, text, user_locked: false,
         origin: changed ? "manual" : original.origin, sources: changed ? [] : original.sources }];
     })) as PlanView["fields"];
     return { ...position, purpose: fields.purpose.text, copy: fields.copy.text, prompt: fields.prompt.text, fields };
@@ -44,12 +44,10 @@ export function visiblePlans(draft: Draft, version: ImageSetPlanVersion | null, 
 
 export function editPlanField(
   editor: PlanEditor | null, version: ImageSetPlanVersion | null, plan: PlanView,
-  field: ImageSetPlanFieldName, text: string, release = false,
+  field: ImageSetPlanFieldName, text: string,
 ): PlanEditor {
   const current = editor ?? { basePlanId: version?.id ?? null, base: version?.document.items ?? [], edits: {} };
   const original = current.edits[plan.id] ?? { kind: plan.kind, number: plan.number,
     purpose: plan.purpose, copy: plan.copy, prompt: plan.prompt, release_fields: [] };
-  const releaseFields = original.release_fields.filter((name) => name !== field);
-  if (release) releaseFields.push(field);
-  return { ...current, edits: { ...current.edits, [plan.id]: { ...original, [field]: text, release_fields: releaseFields } } };
+  return { ...current, edits: { ...current.edits, [plan.id]: { ...original, [field]: text, release_fields: [] } } };
 }

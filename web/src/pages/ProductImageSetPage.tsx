@@ -173,6 +173,8 @@ function ImageSetWorkbench() {
       onGenerate={() => void plan()} onCancel={() => state.action("cancel")} onReload={() => void reloadPlan()}
       onHistory={() => setPlanHistoryOpen(true)} onResolve={state.resolveWrite} />
     {planHistoryOpen && state.id && <PlanHistory id={state.id} language={draft.language} currentId={planning.version?.id}
+      disabled={planning.blocked} dirty={planning.dirty || state.dirty} onSelect={planning.select}
+      pending={state.pending} notice={planning.notice} error={planning.error || error} onResolve={state.resolveWrite}
       onClose={() => setPlanHistoryOpen(false)} />}
     <HistoryDrawer open={historyOpen} demo={demo} items={results} onClose={() => setHistoryOpen(false)} onVersion={selectVersion} />
     {associationOpen && <AssociationDialog onClose={() => setAssociationOpen(false)} />}

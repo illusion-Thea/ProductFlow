@@ -15,7 +15,7 @@ from test_image_set_postgres import image_set_client as image_set_client
 from test_image_set_postgres import wait_until
 
 from productflow_backend.application.image_sets.drafts import create_draft
-from productflow_backend.application.image_sets.plans import save_plan
+from productflow_backend.application.image_sets.plans import save_plan, select_plan
 from productflow_backend.domain.image_set_plans import PlanEdits
 from productflow_backend.domain.image_sets import ImageSetDraft
 from productflow_backend.domain.model_execution import ExecutionConflict
@@ -25,7 +25,7 @@ from productflow_backend.infrastructure.db.execution_models import (
     ModelCall,
     OutboxEvent,
 )
-from productflow_backend.infrastructure.db.image_set_models import ImageSetPlanHead, ImageSetPlanVersion
+from productflow_backend.infrastructure.db.image_set_models import ImageSet, ImageSetPlanHead, ImageSetPlanVersion
 from productflow_backend.infrastructure.db.session import get_session_factory
 from productflow_backend.infrastructure.verification import manifest
 
@@ -100,11 +100,17 @@ def test_planning_real_redis_redelivery_creates_one_plan_version(image_set_clien
     operation_id = receipt.json()["operation_id"]
 
     def complete():
-        response = client.get(f"/api/image-sets/{root['id']}/plans", params={"language": "zh"})
+        response = client.get(f"/api/image-sets/{root['id']}/plans/history", params={"language": "zh"})
         assert response.status_code == 200, response.text
-        return response.json()["version"]
+        return next((version for version in response.json() if version["operation_id"] == operation_id), None)
 
     version = wait_until(complete)
+    state = client.get(f"/api/image-sets/{root['id']}").json()
+    assert client.get(f"/api/image-sets/{root['id']}/plans", params={"language": "zh"}).json()["version"] is None
+    selected = client.post(f"/api/image-sets/{root['id']}/plan-selection", headers=key(), json={
+        "expected_row_version": state["row_version"], "expected_plan_id": None, "selected_version_id": version["id"],
+    })
+    assert selected.status_code == 200, selected.text
     with get_session_factory()() as session, session.begin():
         stage = session.scalar(select(ExecutionStage).join(ExecutionAttempt).where(
             ExecutionAttempt.operation_id == operation_id, ExecutionStage.kind == "model_text"))
@@ -129,3 +135,31 @@ def test_planning_real_redis_redelivery_creates_one_plan_version(image_set_clien
     (Path(manifest()["run_root"]) / "evidence" / f"image-set-plan-integration-{uuid4()}.json").write_text(
         json.dumps(report), encoding="utf-8",
     )
+
+
+def test_concurrent_plan_selections_cannot_replace_each_other(image_set_client):
+    with get_session_factory()() as session, session.begin():
+        root = create_draft(session, ImageSetDraft(), None)
+        first = save_plan(session, root.id, root.row_version, edits("第一稿"))
+        second = save_plan(session, root.id, root.row_version, edits("第二稿"), first.id)
+        third = save_plan(session, root.id, root.row_version, edits("第三稿"), second.id)
+        root_id, expected, head_id = root.id, root.row_version, third.id
+        versions = [first.id, second.id]
+    barrier = Barrier(2)
+
+    def choose(version_id):
+        barrier.wait(timeout=5)
+        try:
+            with get_session_factory()() as session, session.begin():
+                select_plan(session, root_id, expected, head_id, version_id)
+            return "selected"
+        except ExecutionConflict:
+            return "conflict"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(choose, versions)) == ["conflict", "selected"]
+    with get_session_factory()() as session:
+        assert session.get(ImageSet, root_id).row_version == expected + 1
+        assert session.get(ImageSetPlanHead, (root_id, "zh")).version_id in versions
+        assert session.scalar(select(func.count()).select_from(ImageSetPlanVersion).where(
+            ImageSetPlanVersion.image_set_id == root_id)) == 3

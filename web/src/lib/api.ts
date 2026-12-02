@@ -300,6 +300,11 @@ export const api = {
     return imageSetWrite(`/api/image-sets/${current.id}/planning`, `image_sets:${current.id}:planning`,
       { expected_row_version: current.row_version, acknowledge_possible_duplicate_charge: acknowledge });
   },
+  selectImageSetPlan(current: ImageSetDetail, expectedPlanId: string | null, selectedVersionId: string): Promise<ImageSetPlanResponse> {
+    return imageSetWrite(`/api/image-sets/${current.id}/plan-selection`, `image_sets:${current.id}:plan-selection`, {
+      expected_row_version: current.row_version, expected_plan_id: expectedPlanId, selected_version_id: selectedVersionId,
+    });
+  },
   imageSetAction(current: ImageSetStatus, action: ImageSetAction, acknowledge = false): Promise<ImageSetAccepted> {
     if (!current.operation) return Promise.reject(new ApiError(409, "文本操作不存在"));
     return imageSetWrite(`/api/image-sets/${current.id}/operations/${current.operation.id}/${action}`,

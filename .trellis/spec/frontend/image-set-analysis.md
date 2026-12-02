@@ -110,28 +110,40 @@ Query keys: `['image-set-plan', id, language]` and `['image-set-plan-history', i
 Only status is polled while analysis **or planning** is active. Root version changes invalidate affected
 detail/head/history records; histories load only on demand.
 
-The plan drawer explicitly saves inputs and manual plan edits before requesting AI planning. Opening it,
-switching language, saving, releasing a field or inspecting history causes zero model calls. Generation
+The plan drawer explicitly saves inputs and manual plan edits before requesting AI planning. A completed
+request creates a full candidate without replacing the current editor, including the first request.
+`PlanHistory` offers explicit selection; save pending manual edits before selecting another version.
+Opening the drawer, switching language, saving, selecting or inspecting history causes zero model calls. Generation
 remains disabled until the image-generation phase is implemented. Chinese UI/purpose/prompt and the four
 independent copy languages remain distinct; language selection restores its own head without translating.
 
 Local plan backups use root ID plus language. Preserve the base plan ID and base fields with unsaved edits;
 never silently rebase these onto a background-fetched head. API saves send both expected_row_version and
 expected_plan_id, including explicit empty release_fields lists in the hashed payload. A head conflict
-retains the local editor and offers history comparison plus confirmed reload. Unknown plan saves use the
+retains the local editor and offers history comparison plus confirmed reload. Unknown plan saves/selections use the
 shared pending receipt resolver and do not replay. Resolving a historical receipt refreshes current records
 without replacing a newer local draft. Corrupt local backups block writes and require explicit reload.
 
-Stable kind-number positions retain hidden edits across reduced counts and disabled groups. Manual empty
-values remain protected. Each field shows whether AI may update it; “交回 AI” explicitly releases only that
-field. Server origin/sources/unknowns remain separate from local unsaved changes. Source details use readable
+Stable kind-number positions retain hidden edits across reduced counts and disabled groups in the current
+manuscript. New AI candidates contain only their accepted active positions; the previous manuscript keeps
+its own full history. Manual empty values remain in that version. Show manual origin without field-lock
+or “交回 AI” controls: new planning may update every field in its separate candidate. Server origin/sources/
+unknowns remain separate from local unsaved changes. Source details use readable
 field labels and authorized image thumbnails; never display database IDs as evidence labels.
 
 During accepted analysis/planning, all plan inputs lock. The drawer exposes cancel-before-edit and pending
 write resolution. Keep old results and manual edits after failure/cancellation. `PlanHistory` shows manual
-and AI versions and the original pre-merge model suggestions, without automatically adopting a historical one.
+and AI versions and original model suggestions; selection only changes the current language's head.
+Pass both expected root version and expected plan ID. Preserve stale evidence warnings after selecting
+an old plan. Failed or unknown selection cannot discard a newer local manuscript or replay a model request.
 
 Checks: `planDraft.test.ts`, the plan-write case in `imageSetIntent.test.ts`, and
 `scripts/verify_image_sets.py ui-planning` against isolated mock API/PG/Redis. Cover direct planning,
-empty-value preservation/release, reload, restored positions, language isolation, cancellation, lost saves,
+complete candidates, retained empty/old manuscripts, save-before-selection, reload, restored positions,
+language isolation, cancellation, lost saves and selections,
 cross-window conflict and desktop light/dark display. These do not prove actual model or translation quality.
+
+Freeze frontend source for each browser run. A Vite hot update during an in-flight mutation can preserve
+an obsolete busy snapshot across Fast Refresh; such a run is not release evidence. The planning harness
+records Vite websocket updates/full reloads and rejects affected runs. Keep failed screenshots/results,
+then rerun stable source; do not add application state resets to conceal a development hot-refresh artifact.

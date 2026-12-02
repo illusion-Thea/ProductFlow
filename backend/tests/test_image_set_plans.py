@@ -51,6 +51,21 @@ def test_manual_clear_survives_replanning_while_other_fields_update():
     assert edited.items[0].purpose.text == entry.purpose.text
 
 
+def test_complete_candidate_replaces_all_manual_fields_without_mutating_old_document():
+    draft = ImageSetDraft()
+    previous = apply_plan_edits(PlanDocument(language="zh"), PlanEdits.model_validate({"language": "zh", "items": [{
+        "kind": "selling", "number": 1, "purpose": "旧人工用途", "copy": "旧人工文案", "prompt": "旧人工提示",
+    }, {"kind": "detail", "number": 4, "purpose": "暂时不显示的旧稿", "copy": "旧稿", "prompt": "旧提示"}]}))
+    before = previous.model_dump()
+    draft.groups.detail = False
+    result = merge_plan_suggestions(previous, suggestions(draft, "完整新建议"), draft, asset_ids={"original"},
+                                    input_info={}, info_provenance={}, preserve_manual=False)
+    assert len(result.items) == 6 and "detail-4" not in result.by_key()
+    assert result.items[0].purpose.text == result.items[0].copy_text.text == result.items[0].prompt.text == "完整新建议"
+    assert not result.items[0].copy_text.user_locked and result.items[0].copy_text.origin == "ai"
+    assert previous.model_dump() == before
+
+
 def test_explicit_field_release_allows_next_ai_update_and_retains_manual_provenance_until_then():
     draft = ImageSetDraft()
     previous = apply_plan_edits(PlanDocument(language="zh"), PlanEdits.model_validate({"language": "zh", "items": [{

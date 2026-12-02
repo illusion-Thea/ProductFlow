@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 export async function verifyPlanning({ evaluate, cdp, waitFor, click, delivery, reload, screenshot, api,
   detail, status, rootId, cases, writes, errors }) {
   const drawer = "[...document.querySelectorAll('.ant-drawer')].find(e=>e.querySelector('.ant-drawer-title')?.textContent==='逐图方案确认')";
+  const historyDrawer = "[...document.querySelectorAll('.ant-drawer')].find(e=>e.querySelector('.ant-drawer-title')?.textContent==='方案版本与依据')";
   const plans = (language = "zh") => api(`/api/image-sets/${rootId}/plans?language=${language}`);
+  const history = (language = "zh") => api(`/api/image-sets/${rootId}/plans/history?language=${language}`);
   const planningPosts = () => writes.filter(row => row.method === "POST" && row.url.endsWith(`/image-sets/${rootId}/planning`)).length;
   const planSaves = () => writes.filter(row => row.method === "POST" && row.url.endsWith(`/image-sets/${rootId}/plans`)).length;
+  const selections = () => writes.filter(row => row.method === "POST" && row.url.endsWith(`/image-sets/${rootId}/plan-selection`)).length;
   async function open(editable = true) {
     await click("预览生成方案");
     await waitFor(() => evaluate(`!!document.querySelector('#plan-purpose-selling-1')&&(${!editable}||!document.querySelector('#plan-purpose-selling-1').disabled)`), "plan editor ready");
@@ -26,11 +29,36 @@ export async function verifyPlanning({ evaluate, cdp, waitFor, click, delivery, 
   }
   async function generate(first = false, language = "zh") {
     const previous = (await plans(language)).version?.id;
+    const known = new Set((await history(language)).map(version => version.id));
     const count = planningPosts();
-    await click(first ? "AI 策划套图" : "重新策划（保留手改）", drawer);
-    await waitFor(async () => { const value = (await plans(language)).version; return value && value.id !== previous; }, "new plan head", 45000);
+    await click(first ? "AI 策划套图" : "重新策划新版本", drawer);
+    const candidate = await waitFor(async () => (await history(language)).find(version =>
+      version.source === "ai" && !known.has(version.id)), "new unselected plan candidate", 45000);
     await waitFor(() => evaluate("!document.querySelector('#plan-purpose-selling-1').disabled"), "planning unlock");
     assert.equal(planningPosts(), count + 1);
+    assert.equal((await plans(language)).version?.id, previous);
+    return candidate;
+  }
+  async function openVersion(versionId) {
+    await click("方案版本与依据", drawer);
+    await waitFor(() => evaluate(`(() => {const label=document.querySelector('[data-plan-version-label="${versionId}"]');
+      if(!label)return false;const header=label.closest('.ant-collapse-header');
+      if(header.getAttribute('aria-expanded')!=='true')header.click();return true;})()`), "history version visible");
+    await waitFor(() => evaluate(`!!document.querySelector('[data-plan-version="${versionId}"]')`), "history version expanded");
+  }
+  async function closeHistory() {
+    await evaluate(`(${historyDrawer}).querySelector('.ant-drawer-close').click()`);
+    await waitFor(() => evaluate(`!(${historyDrawer})?.classList.contains('ant-drawer-open')`), "history closed");
+  }
+  async function choose(versionId, { dirty = false, language = "zh" } = {}) {
+    const count = selections(), models = planningPosts(), saves = planSaves();
+    await openVersion(versionId);
+    await click(dirty ? "保存当前稿并采用此版" : "采用此方案", `document.querySelector('[data-plan-version="${versionId}"]')`);
+    await waitFor(async () => (await plans(language)).version?.id === versionId, "explicitly selected plan");
+    await waitFor(() => evaluate(`document.querySelector('[data-plan-version-label="${versionId}"]').innerText.includes('当前保存版本')`), "selection reflected in UI");
+    assert.equal(selections(), count + 1); assert.equal(planningPosts(), models);
+    assert.equal(planSaves(), saves + (dirty ? 1 : 0));
+    await closeHistory();
   }
   async function save() {
     const count = planSaves();
@@ -60,27 +88,40 @@ export async function verifyPlanning({ evaluate, cdp, waitFor, click, delivery, 
 
   assert.equal((await detail()).latest_analysis_id, null);
   await open(); assert.equal(planningPosts(), 0);
-  await generate(true);
+  const firstCandidate = await generate(true);
+  assert.equal((await plans()).version, null);
+  assert.equal(await evaluate("document.querySelector('#plan-copy-selling-1').value"), "");
+  await choose(firstCandidate.id);
   const initial = (await plans()).version;
   assert.equal(initial.document.items.length, 10);
   assert.equal((await detail()).latest_analysis_id, null);
   assert.equal((await status()).operation.text_task, "planning");
-  cases.push("original-and-manual-info-direct-plan-without-analysis");
+  cases.push("direct-planning-first-candidate-needs-explicit-selection");
 
   await fill("#plan-purpose-selling-1", "浏览器保留的人工用途");
   await fill("#plan-copy-selling-1", "");
   await save();
-  await generate();
+  const manual = (await plans()).version;
+  const candidate = await generate();
   let version = (await plans()).version;
   assert.equal(version.document.items[0].purpose.text, "浏览器保留的人工用途");
   assert.equal(version.document.items[0].copy.text, "");
-  assert.equal(version.document.items[0].copy.user_locked, true);
-  assert.notEqual(version.suggestions.items[0].copy.text, "");
-  await evaluate(`document.querySelector('button[aria-label="允许 AI 更新卖点图 1 的产品文案"]').click()`);
-  await generate();
+  assert.equal(version.document.items[0].copy.origin, "manual");
+  assert.notEqual(candidate.document.items[0].copy.text, "");
+  assert.notEqual(candidate.document.items[0].purpose.text, "浏览器保留的人工用途");
+  assert.equal(candidate.document.items[0].purpose.user_locked, false);
+  assert.equal(await evaluate("document.querySelector('#plan-copy-selling-1').value"), "");
+  cases.push("complete-candidate-leaves-manual-head-and-empty-copy-unchanged");
+
+  await fill("#plan-copy-selling-1", "选用前尚未保存的手稿");
+  await choose(candidate.id, { dirty: true });
   assert.notEqual((await plans()).version.document.items[0].copy.text, "");
+  const savedBeforeChoice = (await history()).find(item => item.document.items[0].copy.text === "选用前尚未保存的手稿");
+  assert(savedBeforeChoice); assert.equal(savedBeforeChoice.parent_version_id, manual.id);
+  await choose(manual.id);
+  assert.equal((await plans()).version.document.items[0].copy.text, "");
   assert.equal((await plans()).version.document.items[0].purpose.text, "浏览器保留的人工用途");
-  cases.push("manual-empty-protection-and-explicit-single-field-release");
+  cases.push("save-unsaved-manuscript-before-selection-and-return-to-old-version-without-model");
 
   await fill("#plan-copy-detail-4", "详情第四张保留稿");
   await close(); await reload(); await open();
@@ -102,7 +143,8 @@ export async function verifyPlanning({ evaluate, cdp, waitFor, click, delivery, 
   await language("马来语"); await open();
   assert.equal(await evaluate("document.querySelector('#plan-copy-selling-1').value"), "");
   assert.equal(planningPosts(), beforeLanguage);
-  await generate(true, "ms");
+  const malay = await generate(true, "ms");
+  await choose(malay.id, { language: "ms" });
   assert.match((await plans("ms")).version.document.items[0].copy.text, /simulasi/);
   await close(); await language("中文"); await open();
   assert.equal(await evaluate("document.querySelector('#plan-purpose-selling-1').value"), "浏览器保留的人工用途");
@@ -114,14 +156,14 @@ export async function verifyPlanning({ evaluate, cdp, waitFor, click, delivery, 
   cases.push("language-specific-heads-no-automatic-translation");
 
   await delivery("pause"); await open();
-  await click("重新策划（保留手改）", drawer);
+  await click("重新策划新版本", drawer);
   await waitFor(async () => (await status()).operation.state === "queued", "queued planning");
   assert.equal(await evaluate("document.querySelector('#plan-purpose-selling-1').disabled"), true);
   assert.equal(await evaluate("document.querySelector('.set-upload input[type=file]').disabled"), true);
   await click("取消策划后修改", drawer);
   await waitFor(() => evaluate("!document.querySelector('#plan-purpose-selling-1').disabled"), "cancel planning unlock");
   await fill("#plan-purpose-selling-1", "取消策划后手改用途");
-  await click("重新策划（保留手改）", drawer);
+  await click("重新策划新版本", drawer);
   await waitFor(async () => (await status()).operation.state === "queued", "second queued planning");
   await delivery("resume");
   await waitFor(async () => (await status()).operation.state === "succeeded", "planning worker result", 45000);
@@ -147,6 +189,27 @@ export async function verifyPlanning({ evaluate, cdp, waitFor, click, delivery, 
   assert.equal(planSaves(), beforeLostSave + 1); assert.equal(planningPosts(), beforeLostModel);
   cases.push("lost-plan-save-reload-resolve-one-post-no-model");
 
+  const selectionRoute = `/api/image-sets/${rootId}/plan-selection`;
+  const beforeLostSelection = selections(), beforeSelectionModels = planningPosts();
+  const retainedVersion = (await plans()).version.id;
+  await openVersion(candidate.id);
+  await evaluate(`(() => {window.__selectionOriginalFetch=window.fetch.bind(window);let lost=false;window.fetch=async(url,init={})=>{
+    const response=await window.__selectionOriginalFetch(url,init);
+    if(!lost&&String(url)===${JSON.stringify(selectionRoute)}&&init.method==='POST'&&response.ok){lost=true;throw new TypeError('fixture lost selection receipt');}
+    return response;};})()`);
+  await click("采用此方案", `document.querySelector('[data-plan-version="${candidate.id}"]')`);
+  await waitFor(() => evaluate(`(${historyDrawer}).innerText.includes('核验上次提交')`), "pending selection receipt");
+  assert.equal((await plans()).version.id, candidate.id);
+  assert.equal(await evaluate(`document.querySelector('[data-plan-version="${candidate.id}"] button').disabled`), true);
+  await closeHistory(); await close(); await reload(); await open(false);
+  await click("核验上次提交", drawer);
+  await waitFor(() => evaluate("!sessionStorage.getItem('productflow.image-set.pending')&&!document.querySelector('#plan-purpose-selling-1').disabled"), "selection receipt resolved");
+  assert.equal(await evaluate("document.querySelector('#plan-copy-selling-1').value"), candidate.document.items[0].copy.text);
+  assert.equal(selections(), beforeLostSelection + 1); assert.equal(planningPosts(), beforeSelectionModels);
+  assert((await history()).some(item => item.id === retainedVersion));
+  await choose(retainedVersion);
+  cases.push("lost-selection-reload-resolve-one-post-retains-history-and-zero-model");
+
   await fill("#plan-copy-selling-1", "跨窗口冲突时保留的本地文案");
   const remoteRoot = await detail(); version = (await plans()).version;
   const entry = version.document.items[0];
@@ -169,7 +232,7 @@ export async function verifyPlanning({ evaluate, cdp, waitFor, click, delivery, 
   await waitFor(() => evaluate(`(() => {const e=[...document.querySelectorAll('.ant-drawer')].find(e=>e.querySelector('.ant-drawer-title')?.textContent==='方案版本与依据')?.querySelector('.ant-collapse-header');if(!e)return false;e.click();return true;})()`), "loaded plan history entry");
   await waitFor(() => evaluate("document.body.innerText.includes('人工保存版本')"), "plan version provenance");
   await screenshot("planning-history");
-  await evaluate("[...document.querySelectorAll('.ant-drawer')].find(e=>e.querySelector('.ant-drawer-title')?.textContent==='方案版本与依据').querySelector('.ant-drawer-close').click()");
+  await closeHistory();
   await close();
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
   await evaluate("localStorage.setItem('productflow.theme','dark')"); await reload(); await open();

@@ -8,7 +8,7 @@ import { PlanSources } from "./PlanSources";
 interface Props {
   open: boolean; id: string | null; draft: Draft; plans: PlanView[]; loaded: boolean; disabled: boolean; blocked: boolean;
   dirty: boolean; stale: boolean; conflict: boolean; hasVersion: boolean; error: string; notice: string; busy: boolean; pending: boolean;
-  active: boolean; status?: ImageSetStatus; onChange: (plan: PlanView, field: ImageSetPlanFieldName, text: string, release?: boolean) => void;
+  active: boolean; status?: ImageSetStatus; onChange: (plan: PlanView, field: ImageSetPlanFieldName, text: string) => void;
   onClose: () => void; onSave: () => void; onGenerate: () => void; onCancel: () => void; onReload: () => void; onHistory: () => void; onResolve: () => void;
 }
 export function PlanDrawer({ open, id, draft, plans, loaded, disabled, blocked, dirty, stale, conflict, hasVersion,
@@ -38,7 +38,10 @@ export function PlanDrawer({ open, id, draft, plans, loaded, disabled, blocked, 
       {stale && <Alert type="warning" title={t("sets.planStale")} showIcon />}
       {status?.operation?.text_task === "planning" && <Alert showIcon type={status.operation.error ? "warning" : "info"}
         title={t(`sets.planning.${status.operation.cancel_requested ? "cancelled" : status.operation.state}`)}
-        description={status.operation.error || (status.operation.is_mock ? t("sets.planningMock") : undefined)} />}
+        description={<Flex vertical gap="small">
+          {status.operation.error || (status.operation.is_mock ? t("sets.planningMock") : null)}
+          {status.operation.state === "succeeded" && <Button onClick={onHistory}>{t("sets.choosePlan")}</Button>}
+        </Flex>} />}
       {active && <Alert type="info" showIcon title={t(status?.active_planning_operation_id ? "sets.planningLocked" : "sets.analysisLocked")}
         description={<Button disabled={busy || pending} onClick={onCancel}>
           {t(status?.active_planning_operation_id ? "sets.cancelPlanning" : "sets.cancelAnalysis")}</Button>} />}
@@ -62,10 +65,7 @@ export function PlanDrawer({ open, id, draft, plans, loaded, disabled, blocked, 
           <Flex vertical gap="small" style={{ marginTop: 12 }}>
             {PLAN_FIELDS.map((field) => <Flex key={field} gap="small" align="center" wrap>
               <Typography.Text type="secondary">{t(`sets.${field}`)}</Typography.Text>
-              <Tag>{t(plan.fields[field].user_locked ? "sets.manualPreserved" : "sets.aiMayUpdate")}</Tag>
-              {plan.fields[field].user_locked && <Button size="small" disabled={disabled}
-                aria-label={t("sets.releaseFieldLabel", { kind: t(`sets.kind.${plan.kind}`), number: plan.number, field: t(`sets.${field}`) })}
-                onClick={() => onChange(plan, field, plan[field], true)}>{t("sets.releaseField")}</Button>}
+              <Tag>{t(plan.fields[field].origin === "manual" ? "sets.manualEdited" : "sets.planFieldAI")}</Tag>
             </Flex>)}
             {id && <Collapse items={[{ key: "sources", label: t("sets.planSources"), children:
               <Flex vertical gap="middle">{PLAN_FIELDS.map((field) => <section key={field}>

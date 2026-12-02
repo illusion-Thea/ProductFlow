@@ -39,24 +39,32 @@ export function useImageSetPlans(state: ReturnType<typeof useImageSet>) {
       setCacheError("");
     } catch { setCacheError(t("sets.planCacheFailed")); }
   }
-  function change(plan: PlanView, field: ImageSetPlanFieldName, text: string, release = false) {
+  function change(plan: PlanView, field: ImageSetPlanFieldName, text: string) {
     if (disabled) return;
-    store(editPlanField(editor, version, plan, field, text, release));
+    store(editPlanField(editor, version, plan, field, text));
     setNotice("");
   }
-  function persist(generate: boolean, acknowledge = false) {
+  function persist(generate: boolean, acknowledge = false, selectedVersionId?: string) {
     if (blocked || !state.id || (generate && (!state.images.length || !totalCount(state.draft)))) return;
     state.planActions.perform(async () => {
       let record = await state.planActions.saveDraft();
+      let expectedPlanId = version?.id ?? null;
       if (editor) {
         const saved = await api.saveImageSetPlan(record, editor.basePlanId, Object.values(editor.edits));
         queryClient.setQueryData(["image-set-plan", record.id, language], saved);
+        expectedPlanId = saved.version?.id ?? null;
         store(null);
         record = { ...record, row_version: saved.row_version };
         state.planActions.adopt(record);
         void queryClient.invalidateQueries({ queryKey: ["image-set-plan-history", record.id, language] });
       }
-      if (generate) {
+      if (selectedVersionId) {
+        const selected = await api.selectImageSetPlan(record, expectedPlanId, selectedVersionId);
+        queryClient.setQueryData(["image-set-plan", record.id, language], selected);
+        state.planActions.adopt({ ...record, row_version: selected.row_version });
+        void queryClient.invalidateQueries({ queryKey: ["image-set-plan-history", record.id, language] });
+        setNotice(t("sets.planSelected"));
+      } else if (generate) {
         state.planActions.applyStatus((await api.planImageSet(record, acknowledge)).status);
         setNotice("");
       } else setNotice(t("sets.planSaved"));
@@ -67,6 +75,7 @@ export function useImageSetPlans(state: ReturnType<typeof useImageSet>) {
     stale: Boolean(query.data?.stale || (version && state.dirty)),
     error: cacheError || (damaged ? t("sets.planCacheDamaged") : query.error ? t("sets.planLoadFailed") : ""),
     change, save: () => persist(false), generate: (acknowledge = false) => persist(true, acknowledge),
+    select: (selectedVersionId: string) => persist(false, false, selectedVersionId),
     reload: () => { if (!state.busy && !state.pending) { store(null); void query.refetch(); setNotice(""); } },
     discard: () => store(null),
   };

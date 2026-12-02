@@ -125,9 +125,9 @@ Wrong: HTTP route calls the provider, then overwrites current draft fields when 
 Correct: HTTP accepts immutable work and returns 202; worker stores evidence and materializes under
 the root lock only when the accepted operation/revision is still current. Cancelled results remain history.
 
-## 8. Language-specific planning and manual fields
+## 8. Language-specific candidates and explicit selection
 
-`domain/image_set_plans.py` owns active kind/number/dimension matching and field-level preservation.
+`domain/image_set_plans.py` owns active kind/number/dimension matching and snapshot-specific merge rules.
 `application/image_sets/plans.py` owns immutable saves/heads; `planning.py` accepts and materializes AI plans.
 Migration `20261202_0039` adds `image_set_plan_versions`, `image_set_plan_heads` and
 `image_sets.active_planning_operation_id`. Parent/head composite foreign keys require the same root and
@@ -139,6 +139,10 @@ simultaneous analysis/planning pointers. Existing 0038 records remain unchanged.
   `edits: {language, items:[{kind,number,purpose,copy,prompt,release_fields:[]}]}`.
   Both root CAS and expected head must match. A newer root read cannot authorize overwriting an old plan.
 - `GET /{id}/plans/history?language=...` is paginated; `GET /{id}/plans/{version_id}` checks ownership.
+- `POST /{id}/plan-selection` takes `selected_version_id`, `expected_row_version`, and required nullable
+  `expected_plan_id`. Under the root lock, require editable state, same root/language and matching current
+  head, then only advance the head and root row_version. UUID receipts retain the actor and selected ID.
+  Selection never calls a model, rewrites a version, changes product inputs, or refreshes old evidence.
 - `POST /{id}/planning` accepts `expected_row_version` and duplicate-charge acknowledgement, returns 202.
   These writes use the existing UUID intent/receipt and digest-only resolution protocol.
 
@@ -146,24 +150,33 @@ Each plan stores up to 40 retained positions (four kinds × ten), while AI outpu
 current 1–10 active positions, accepted dimensions and language. Reducing/disabling positions retains drafts.
 Each purpose/copy/prompt field stores text, manual lock, origin, sources and unknowns. Python uses the
 `copy_text` attribute with JSON alias `copy` to avoid shadowing Pydantic's inherited method.
-Changed text, including a cleared string, becomes manually protected. An explicit `release_fields`
-entry allows a later AI update. Unchanged AI text never becomes manual merely by saving.
-The server enforces accepted manual locks even if a model ignores them; raw suggestions and merged
-documents are retained separately. Purpose and prompt cannot be blank in an unlocked AI result;
-copy may be empty (for example, a white-background view).
+The latest Q10 decision supersedes field protection for new work: every newly accepted plan uses
+`planning_mode=candidate`, prompt version 3, and produces a complete new candidate containing exactly
+the active positions. Existing fields are context, not locks. Materialization appends the version and
+`image_set_plan_candidate_created` event without advancing the head, including the first AI result.
+The user explicitly selects a candidate or an older version. Manual saves keep provenance and empty
+values, clear legacy lock flags only in the new immutable document, and never rewrite old versions.
+Unchanged AI text never becomes manual merely by saving. Purpose/prompt must be nonempty in a new
+AI candidate; copy may be empty (for example, a white-background view).
+
+Keep `user_locked` and `release_fields` in the schemas for old records/clients. Frozen snapshots without
+`planning_mode`, or explicitly using `preserve_manual`, retain the old merge/manual-lock/conditional
+head-advance behavior; unknown modes fail closed. New saves send empty release lists. Never reinterpret
+accepted work or bulk-edit history to implement a changed user decision. Raw suggestions remain separate.
 
 Planning sources include `info_fields` and `plan_fields` references. A `user_input` source must identify
-actual manual fields in the accepted input. A manually locked empty field may reference itself only when
+actual manual fields in the accepted input. An empty manual field may reference itself only when
 the suggested value for that same position/field is also empty; it records an editing decision, not a fact.
-Empty references from another position/field, released empty values, and nonempty claims based on empty
-inputs are rejected. Regression coverage must include a provider echoing the empty field's manual source,
-not only a mock that returns different AI text for every field. Planning prompt version 2 states this rule;
-accepted version 1 snapshots and responses remain unchanged. The presence of an unrelated manual product name
+Empty references from another position/field and nonempty claims based on empty inputs are rejected.
+Legacy `preserve_manual` additionally requires its original manual lock; released empty legacy fields
+cannot supply evidence. Regression coverage must include a provider echoing the empty field's manual source,
+not only a mock that returns different AI text for every field. Prompt version 3 states the candidate rule;
+accepted earlier snapshots and responses remain unchanged. The presence of an unrelated manual product name
 does not permit relabelling an untouched AI material/performance suggestion as user evidence. Image sources
 must reference accepted assets; edits still do not confirm facts. Schema language validation only checks
 the language identifier; it does not prove translation accuracy or factual correctness.
 
-Freeze `text_task=planning`, literal planning prompt/schema, positions, existing plan/manual locks, parent
+Freeze `text_task=planning`, `planning_mode`, literal planning prompt/schema, positions, existing plan, parent
 plan ID, product evidence/provenance, and the configured text binding's **copy_model**. Analysis continues
 using **brief_model**. Missing task markers in old snapshots mean analysis; unknown markers fail closed.
 Dispatch, local result materialization, cancellation, retry and lightweight status discriminate the task.
@@ -177,8 +190,10 @@ Plan acceptance locks product inputs, assets and plan edits until cancellation i
 after cancellation or wait closure stay historical. Retrying an old operation after the plan head changes
 conflicts; explicit replanning snapshots the current manual fields. Local recovery adds zero model calls.
 
-Required checks: `test_image_set_plans.py` (sets, empty locks, release, provenance, input hashes),
+Required checks: `test_image_set_plans.py` (complete candidates, legacy empty locks/release, provenance, input hashes),
 `test_image_set_planning.py` (HTTP/CAS/receipts, direct planning, language heads, cancel/late, unknown,
-local recovery and mocked HTTP SDK accounting), and `integration_tests/test_image_set_planning_postgres.py`
-(concurrent writers, immutable/same-root-language constraints and real Redis duplicate delivery).
+local recovery and mocked HTTP SDK accounting), `test_image_set_plan_selection.py` (selection receipts,
+ownership/language/stale input, duplicate materialization and legacy accepted snapshot compatibility),
+and `integration_tests/test_image_set_planning_postgres.py` (concurrent saves/selections,
+immutable/same-root-language constraints and real Redis duplicate delivery without auto-selection).
 The migration fixture also compares every existing 0038 column across the 0039 upgrade.

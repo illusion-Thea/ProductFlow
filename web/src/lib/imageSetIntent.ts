@@ -29,7 +29,7 @@ export async function beginImageSetIntent(storage: IntentStorage, environment: s
 export function isImageSetWriteResponse(value: unknown, route?: string): boolean {
   if (!value || typeof value !== "object") return false;
   const item = value as Record<string, unknown>;
-  if (route?.endsWith(":plans") || "image_set_id" in item) {
+  if (route?.endsWith(":plans") || route?.endsWith(":plan-selection") || "image_set_id" in item) {
     if (typeof item.image_set_id !== "string" || typeof item.row_version !== "number" || !Number.isInteger(item.row_version)
       || item.row_version < 1 || typeof item.language !== "string" || !["zh", "ms", "id", "fil"].includes(item.language)
       || typeof item.stale !== "boolean" || typeof item.current_input_hash !== "string") return false;

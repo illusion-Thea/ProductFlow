@@ -159,7 +159,7 @@ def field_attribute(name: str) -> str:
     return "copy_text" if name == "copy" else name
 
 
-def apply_plan_edits(previous: PlanDocument, edits: PlanEdits) -> PlanDocument:
+def apply_plan_edits(previous: PlanDocument, edits: PlanEdits, *, protect_manual: bool = True) -> PlanDocument:
     if previous.language != edits.language:
         raise BusinessValidationError("不能将另一语言的方案保存到当前语言")
     items = {key: value.model_copy(deep=True) for key, value in previous.by_key().items()}
@@ -173,7 +173,7 @@ def apply_plan_edits(previous: PlanDocument, edits: PlanEdits) -> PlanDocument:
                 # Empty text is still a manual edit. Retain known unknowns; editing confirms no new facts.
                 setattr(entry, attribute, PlanField(
                     text=value,
-                    user_locked=name not in edit.release_fields,
+                    user_locked=protect_manual and name not in edit.release_fields,
                     origin="manual",
                     sources=[PlanSource(
                         kind="user_input", asset_ids=[], explanation="用户编辑的方案内容，未自动核实商品事实。",
@@ -184,6 +184,10 @@ def apply_plan_edits(previous: PlanDocument, edits: PlanEdits) -> PlanDocument:
                 ))
             elif name in edit.release_fields:
                 old.user_locked = False
+    if not protect_manual:
+        for entry in items.values():
+            for name in PLAN_FIELDS:
+                getattr(entry, field_attribute(name)).user_locked = False
     return ordered_plan(previous.language, items)
 
 
@@ -195,6 +199,7 @@ def merge_plan_suggestions(
     asset_ids: set[str],
     input_info: dict[str, str],
     info_provenance: dict,
+    preserve_manual: bool = True,
 ) -> PlanDocument:
     if previous.language != draft.language or suggestions.language != draft.language:
         raise BusinessValidationError("策划结果与本次文案语言不一致")
@@ -209,7 +214,7 @@ def merge_plan_suggestions(
             or any(item["kind"] == "user_input" for item in origin.get("previous_sources", []))
         )
     }
-    items = {key: value.model_copy(deep=True) for key, value in saved.items()}
+    items = {key: value.model_copy(deep=True) for key, value in saved.items()} if preserve_manual else {}
     for suggestion in suggestions.items:
         position = expected[suggestion.key]
         if (suggestion.width, suggestion.height) != (position["width"], position["height"]):
@@ -232,15 +237,16 @@ def merge_plan_suggestions(
                     for reference in source.plan_fields:
                         prior = saved.get(reference.key)
                         value = getattr(prior, field_attribute(reference.field)) if prior else None
-                        # An explicitly cleared, protected field can describe its own empty decision;
+                        # A cleared manual field can describe its own empty decision;
                         # it must never become evidence for nonempty content or another field.
                         preserved_empty = (
-                            value is not None and value.user_locked and value.text == section.text == ""
+                            value is not None and (value.user_locked or not preserve_manual)
+                            and value.text == section.text == ""
                             and reference.key == suggestion.key and reference.field == name
                         )
                         if value is None or value.origin != "manual" or (not value.text and not preserved_empty):
                             raise BusinessValidationError("策划引用的人工方案字段不存在或并非人工内容")
-            if not previous_field.user_locked:
+            if not preserve_manual or not previous_field.user_locked:
                 if name != "copy" and not section.text.strip():
                     raise BusinessValidationError("策划用途和提示词不能为空")
                 setattr(entry, attribute, PlanField(**section.model_dump(), origin="ai", user_locked=False))

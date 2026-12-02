@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from productflow_backend.application.image_sets.analysis import asset_snapshot, info_provenance
 from productflow_backend.application.image_sets.drafts import active_assets, lock_image_set, require_editable
+from productflow_backend.domain.errors import NotFoundError
 from productflow_backend.domain.image_set_plans import PlanDocument, PlanEdits, apply_plan_edits, planning_input_hash
 from productflow_backend.domain.image_sets import ImageSetDraft, ImageSetLanguage
 from productflow_backend.domain.model_execution import ExecutionConflict
@@ -53,7 +54,7 @@ def save_plan(
     if (previous.id if previous else None) != expected_plan_id:
         raise ExecutionConflict("方案已被其他窗口修改，请保留本地编辑并核对最新方案")
     before = plan_document(previous, edits.language)
-    document = apply_plan_edits(before, edits)
+    document = apply_plan_edits(before, edits, protect_manual=False)
     if document == before:
         return previous
     version = ImageSetPlanVersion(
@@ -65,6 +66,28 @@ def save_plan(
         document_json=document.model_dump(), suggestions_json=None,
     )
     session.add(version)
+    advance_head(session, version)
+    root.row_version += 1
+    root.updated_at = utcnow()
+    session.flush()
+    return version
+
+
+def select_plan(
+    session: Session, root_id: str, expected_version: int, expected_plan_id: str | None, selected_version_id: str,
+) -> ImageSetPlanVersion:
+    root = lock_image_set(session, root_id)
+    require_editable(root, expected_version)
+    version = session.get(ImageSetPlanVersion, selected_version_id)
+    if version is None or version.image_set_id != root.id:
+        raise NotFoundError("套图策划版本不存在")
+    if version.language != root.draft_json["language"]:
+        raise ExecutionConflict("请切回对应文案语言后选用方案")
+    previous = current_plan(session, root.id, version.language)
+    if (previous.id if previous else None) != expected_plan_id:
+        raise ExecutionConflict("当前方案已被其他窗口修改，请保留本地编辑并核对最新方案")
+    if previous and previous.id == version.id:
+        return version
     advance_head(session, version)
     root.row_version += 1
     root.updated_at = utcnow()

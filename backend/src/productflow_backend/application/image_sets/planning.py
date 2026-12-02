@@ -55,7 +55,7 @@ def prepare_planning(session: Session, root_id: str, expected_version: int) -> d
     assets = [asset_snapshot(asset) for asset in active_assets(session, root.id)]
     provenance = info_provenance(session, root)
     snapshot = {
-        "schema_version": 1, "text_task": "planning", "planning_prompt_version": 2,
+        "schema_version": 1, "text_task": "planning", "planning_prompt_version": 3, "planning_mode": "candidate",
         "planning_instructions": PLANNING_INSTRUCTIONS, "response_schema": PlanSuggestions.model_json_schema(),
         "source_kind": "image_set", "image_set_id": root.id, "source_draft_revision": root.draft_revision,
         "draft": draft.model_dump(), "info": draft.info.model_dump(), "info_provenance": provenance,
@@ -105,12 +105,16 @@ def materialize_planning(
     if session.scalar(select(ImageSetPlanVersion.id).where(ImageSetPlanVersion.operation_id == operation.id)):
         return
     snapshot = operation.input_snapshot_json
+    mode = snapshot.get("planning_mode", "preserve_manual")
+    if mode not in {"preserve_manual", "candidate"}:
+        raise BusinessValidationError("未知的策划版本处理方式")
     suggestions = PlanSuggestions.model_validate(response_document(payload))
     document = merge_plan_suggestions(
         PlanDocument.model_validate(snapshot["existing_plan"]), suggestions,
         ImageSetDraft.model_validate(snapshot["draft"]),
         asset_ids={asset["id"] for asset in snapshot["assets"]},
         input_info=snapshot["info"], info_provenance=snapshot["info_provenance"],
+        preserve_manual=mode == "preserve_manual",
     )
     version = ImageSetPlanVersion(
         image_set_id=operation.image_set_id, language=snapshot["language"], source="ai",
@@ -120,6 +124,10 @@ def materialize_planning(
     )
     session.add(version)
     session.flush()
+    if mode == "candidate":
+        append_event(session, "image_set_plan_candidate_created", f"image-set-plan-candidate:{operation.id}",
+                     operation_id=operation.id, payload={"plan_id": version.id, "late": late})
+        return
     root = session.get(ImageSet, operation.image_set_id)
     if (not late and not is_cancelled(session, operation)
             and root.active_planning_operation_id == operation.id

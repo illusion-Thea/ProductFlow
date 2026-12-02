@@ -6,8 +6,10 @@ import type { ImageSetDraft } from "../../lib/types";
 import { PLAN_FIELDS, planKey } from "./planDraft";
 import { PlanSources } from "./PlanSources";
 
-export function PlanHistory({ id, language, currentId, onClose }: {
-  id: string; language: ImageSetDraft["language"]; currentId?: string; onClose: () => void;
+export function PlanHistory({ id, language, currentId, disabled, dirty, pending, notice, error, onResolve, onSelect, onClose }: {
+  id: string; language: ImageSetDraft["language"]; currentId?: string; disabled: boolean; dirty: boolean;
+  pending: boolean; notice: string; error: string; onResolve: () => void;
+  onSelect: (versionId: string) => void; onClose: () => void;
 }) {
   const { t } = useI18n();
   const query = useInfiniteQuery({ queryKey: ["image-set-plan-history", id, language],
@@ -17,18 +19,24 @@ export function PlanHistory({ id, language, currentId, onClose }: {
   const versions = query.data?.pages.flat() ?? [];
   return <Drawer open title={t("sets.planHistory")} size={680} onClose={onClose}>
     <Typography.Paragraph type="secondary">{t("sets.unknown")}</Typography.Paragraph>
+    {error && <Alert type="error" title={error} showIcon role="alert" />}
+    {notice && <Alert type="success" title={notice} showIcon />}
+    {pending && <Alert type="warning" title={t("sets.pendingWrite")} showIcon
+      description={<Button onClick={onResolve}>{t("sets.resolveWrite")}</Button>} />}
     {query.isPending && <Spin />}
     {query.error && <Alert type="error" title={t("sets.planLoadFailed")} />}
     {query.data && !versions.length && <Empty description={t("sets.emptyPlanHistory")} />}
     <Collapse items={versions.map((version) => ({ key: version.id,
-      label: `${new Date(version.created_at).toLocaleString("zh-CN")} · ${t(version.id === currentId ? "sets.currentPlan" : "sets.oldPlan")}`,
-      children: <Flex vertical gap="middle">
+      label: <span data-plan-version-label={version.id}>{new Date(version.created_at).toLocaleString("zh-CN")} · {t(version.id === currentId ? "sets.currentPlan" : "sets.oldPlan")}</span>,
+      children: <Flex vertical gap="middle" data-plan-version={version.id}>
+        <Button type="primary" disabled={disabled || version.id === currentId}
+          onClick={() => onSelect(version.id)}>{t(version.id === currentId ? "sets.currentPlan" : dirty ? "sets.saveAndSelectPlan" : "sets.selectPlan")}</Button>
         <Tag>{t(version.source === "ai" ? "sets.aiPlanVersion" : "sets.manualPlanVersion")}</Tag>
         {version.document.items.map((entry) => <section key={planKey(entry)}>
           <Typography.Title level={5}>{t(`sets.kind.${entry.kind}`)} {entry.number}</Typography.Title>
           {PLAN_FIELDS.map((field) => <div key={field}>
             <Typography.Text strong>{t(`sets.${field}`)}</Typography.Text>
-            {entry[field].user_locked && <Tag>{t("sets.manualPreserved")}</Tag>}
+            {entry[field].origin === "manual" && <Tag>{t("sets.manualEdited")}</Tag>}
             <Typography.Paragraph style={{ whiteSpace: "pre-wrap" }}>{entry[field].text || t("sets.emptyPlanField")}</Typography.Paragraph>
             <PlanSources id={id} section={entry[field]} />
           </div>)}

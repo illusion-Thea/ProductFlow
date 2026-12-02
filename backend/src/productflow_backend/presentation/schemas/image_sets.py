@@ -113,6 +113,11 @@ class ImageSetPlanSaveRequest(ImageSetVersionRequest):
     edits: PlanEdits
 
 
+class ImageSetPlanSelectionRequest(ImageSetVersionRequest):
+    expected_plan_id: UUID | None
+    selected_version_id: UUID
+
+
 class ImageSetPlanVersionResponse(BaseModel):
     id: str
     language: ImageSetLanguage

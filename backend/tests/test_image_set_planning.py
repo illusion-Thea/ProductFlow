@@ -69,13 +69,26 @@ def update(client, root, **changes):
     return result.json()
 
 
+def choose(client, root, version_id, **kwargs):
+    previous = plan(client, root, root["draft"]["language"])["version"]
+    return client.post(f"/api/image-sets/{root['id']}/plan-selection", headers=kwargs.pop("headers", headers()), json={
+        "expected_row_version": root["row_version"], "expected_plan_id": previous["id"] if previous else None,
+        "selected_version_id": version_id, **kwargs,
+    })
+
+
 def complete(client, root):
+    previous = plan(client, root, root["draft"]["language"])["version"]
     response = submit(client, root)
     assert response.status_code == 202, response.text
     operation_id = response.json()["operation_id"]
     run_model(operation_id)
     run_local(operation_id)
     assert status(client, root)["operation"]["state"] == "succeeded"
+    assert plan(client, root, root["draft"]["language"])["version"] == previous
+    candidate = next(version for version in history(client, root, root["draft"]["language"])
+                     if version["operation_id"] == operation_id)
+    assert choose(client, current(client, root), candidate["id"]).status_code == 200
     return operation_id
 
 
@@ -105,6 +118,10 @@ def test_direct_planning_uses_copy_model_one_request_and_preserves_analysis_inpu
     assert saved["draft_revision"] == root["draft_revision"]
     assert saved["active_planning_operation_id"] is None
     result = plan(client, root)
+    assert result["version"] is None
+    candidate = history(client, root)[0]
+    assert choose(client, saved, candidate["id"]).status_code == 200
+    result = plan(client, root)
     assert result["stale"] is False
     assert len(result["version"]["document"]["items"]) == 10
     assert len(history(client, root)) == 1
@@ -114,7 +131,7 @@ def test_direct_planning_uses_copy_model_one_request_and_preserves_analysis_inpu
         assert accepted["info_provenance"]["name"]["origin"] == "user_input"
 
 
-def test_save_empty_manual_field_and_explicit_release_are_idempotent_versions(client):
+def test_replanning_creates_full_candidate_without_changing_saved_manual_head(client):
     root = ready(client)
     complete(client, root)
     first = plan(client, root)["version"]
@@ -126,20 +143,21 @@ def test_save_empty_manual_field_and_explicit_release_are_idempotent_versions(cl
     assert save(client, before, [edited], headers=key, expected_plan_id=first["id"]).json() == response.json()
     assert save(client, before, [edited]).status_code == 409
     locked = response.json()["version"]
-    assert locked["document"]["items"][0]["copy"]["user_locked"] is True
+    assert locked["document"]["items"][0]["copy"]["user_locked"] is False
     assert locked["parent_version_id"] == first["id"]
     assert current(client, root)["draft_revision"] == before["draft_revision"]
     assert count_calls() == 1
     assert save(client, current(client, root), [edited], expected_plan_id=first["id"]).status_code == 409
-    complete(client, current(client, root))
-    replanned = plan(client, root)["version"]
-    assert replanned["document"]["items"][0]["copy"]["text"] == ""
-    assert replanned["suggestions"]["items"][0]["copy"]["text"] != ""
-    released = edit_entry(replanned["document"]["items"][0], release_fields=["copy"])
-    assert save(client, current(client, root), [released]).status_code == 200
-    complete(client, current(client, root))
-    assert plan(client, root)["version"]["document"]["items"][0]["copy"]["origin"] == "ai"
-    assert len(history(client, root)) == 5 and count_calls() == 3
+    operation_id = submit(client, current(client, root)).json()["operation_id"]
+    run_model(operation_id)
+    run_local(operation_id)
+    replanned = next(version for version in history(client, root) if version["operation_id"] == operation_id)
+    assert plan(client, root)["version"] == locked
+    assert locked["document"]["items"][0]["copy"]["text"] == ""
+    assert replanned["document"]["items"][0]["copy"]["text"] != ""
+    assert choose(client, current(client, root), replanned["id"]).status_code == 200
+    assert plan(client, root)["version"] == replanned
+    assert len(history(client, root)) == 3 and count_calls() == 2
     assert client.get(f"/api/image-sets/{root['id']}/plans/{first['id']}").json() == first
 
 
@@ -167,9 +185,11 @@ def test_provider_preserving_manual_empty_field_with_its_source_materializes_suc
     run_local(operation_id)
     run_local(operation_id)
     assert status(client, root)["operation"]["state"] == "succeeded" and count_calls() == 1
-    version = plan(client, root)["version"]
+    assert plan(client, root)["version"] == manual
+    version = next(version for version in history(client, root) if version["operation_id"] == operation_id)
     assert version["source"] == "ai" and len(version["document"]["items"]) == 10
-    assert version["document"]["items"][0]["copy"] == manual["document"]["items"][0]["copy"]
+    assert version["document"]["items"][0]["copy"]["text"] == ""
+    assert version["document"]["items"][0]["copy"]["sources"] == manual["document"]["items"][0]["copy"]["sources"]
     assert version["suggestions"]["items"][0]["copy"]["text"] == ""
     assert current(client, root)["active_planning_operation_id"] is None
     assert len(history(client, root)) == 3

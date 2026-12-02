@@ -14,7 +14,7 @@ const version: ImageSetPlanVersion = {
 };
 
 describe("plan draft preservation", () => {
-  it("keeps an explicitly cleared value protected across reload and count changes", () => {
+  it("keeps an explicitly cleared manual draft across reload and count changes", () => {
     const draft = createDraft();
     const target = visiblePlans(draft, version, null).at(-1)!;
     const edited = editPlanField(null, version, target, "copy", "");
@@ -24,22 +24,24 @@ describe("plan draft preservation", () => {
     draft.groups.detail = true;
     const item = visiblePlans(draft, version, restored).at(-1)!;
     expect(item.copy).toBe("");
-    expect(item.fields.copy.user_locked).toBe(true);
+    expect(item.fields.copy.user_locked).toBe(false);
+    expect(item.fields.copy.origin).toBe("manual");
     expect(item.fields.copy.unknowns).toEqual(["背部未知"]);
     expect(version.document.items[1].copy.text).toBe("细节文案");
   });
-  it("releases only the requested field and preserves the base version through newer server data", () => {
+  it("preserves unsaved manual fields and their base version through newer server candidates", () => {
     const draft = createDraft();
     const first = visiblePlans(draft, version, null)[0];
     const local = editPlanField(null, version, first, "purpose", "我的用途");
     const next = editPlanField(local, version, visiblePlans(draft, version, local)[0], "copy", "我的文案");
-    const released = editPlanField(next, version, visiblePlans(draft, version, next)[0], "copy", "我的文案", true);
     const changedServer = { ...version, id: "newer-plan" };
-    const visible = visiblePlans(draft, changedServer, released)[0];
-    expect(visible.fields.purpose.user_locked).toBe(true);
+    const visible = visiblePlans(draft, changedServer, next)[0];
+    expect(visible.purpose).toBe("我的用途");
+    expect(visible.copy).toBe("我的文案");
+    expect(visible.fields.purpose.user_locked).toBe(false);
     expect(visible.fields.copy.user_locked).toBe(false);
-    expect(released.basePlanId).toBe("old-plan");
-    expect(released.edits["selling-1"].release_fields).toEqual(["copy"]);
+    expect(next.basePlanId).toBe("old-plan");
+    expect(next.edits["selling-1"].release_fields).toEqual([]);
   });
   it("keeps root/language drafts separate and rejects malformed local data", () => {
     expect(new Set([planCacheKey("one", "zh"), planCacheKey("one", "ms"), planCacheKey("two", "zh")]).size).toBe(3);
