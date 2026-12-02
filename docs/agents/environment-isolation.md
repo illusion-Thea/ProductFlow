@@ -60,7 +60,7 @@ $tools = Get-Content -LiteralPath "$runtime/tools.json" -Raw | ConvertFrom-Json
   --source-stopped-evidence C:/Private/legacy-dev-stopped.json
 ```
 
-源 JSON 字段：`kind: "develop"`、`source_sha`、`cluster_id`、`revision`、`database: {host, port, name, user, password}`、`storage_root`、`ports: {api, web}`；可用 `credentials: {admin_access, settings_access, session}` 保留开发凭据。停止证据字段：相同的 `source_sha/cluster_id`、`processes: [{pid, birth}]`（Windows FILETIME 创建时间）、`ports: [数字]`。实现会重新检查实际进程、连接和数据，不只相信文件中的描述。
+源 JSON 字段：`kind: "develop"`、`source_sha`、`cluster_id`、`revision`、`database: {host, port, name, user, password}`、`storage_root`、`ports: {api, web}`；可用 `credentials: {admin_access, settings_access, session}` 保留开发凭据。`settings` 保留显式应用配置，允许 `POSTER_FONT_PATH`、`LOG_LEVEL`、`GENERATION_MAX_CONCURRENT_TASKS`、`IMAGE_SESSION_PROMPT_MAX_LENGTH`、`DELETION_ENABLED`；新任务也在自己的 `environment.json` 中登记这些配置，Windows 字体路径需指向本机可用字体。停止证据字段：相同的 `source_sha/cluster_id`、`processes: [{pid, birth}]`（Windows FILETIME 创建时间）、`ports: [数字]`。实现会重新检查实际进程、连接和数据，不只相信文件中的描述。
 
 如果新旧 schema 不同，另传 `--migration-evidence`；其规则同下文。恢复只允许空库，失败保留目标与证据供排查，不用备份覆盖业务库。成功接管后，将本机未跟踪的旧 Start/Stop 脚本备份并转接到统一入口；历史 `.env.dev` 留作恢复资料，不再由新服务读取。
 

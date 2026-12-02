@@ -11,6 +11,7 @@ from git_governance.policy import Refused, allowed_remote
 
 from . import resources, services
 from .cleanup import file_inventory
+from .configuration import local_settings
 from .state import Registry, digest, git, lock, read_json, system_environment, write_json
 
 
@@ -66,6 +67,7 @@ def adopt_develop(registry: Registry, source_path: Path, code: Path, stopped_pat
 
     from .updates import auto_cleanup, migration_approval, record_deployment, verify_receipt
     source, stopped = read_json(source_path), read_json(stopped_path)
+    settings = local_settings(source.get("settings", {}))
     with lock(registry.root / "adoption.lock"):
         if registry.manifest_path("dev").exists():
             raise Refused("Public dev is already registered; use controlled updates")
@@ -104,6 +106,7 @@ def adopt_develop(registry: Registry, source_path: Path, code: Path, stopped_pat
                                              "storage": storage_hashes, "dump_sha256": digest(dump), "stop": stopped})
         value = resources.register(registry, "dev", code, kind="develop", branch="develop")
         try:
+            value["settings"] = settings
             value["ports"].update({key: source["ports"][key] for key in ("api", "web")})
             value["image_sets"] = (code / "backend/src/productflow_backend/image_set_worker.py").is_file()
             registry.save(value)

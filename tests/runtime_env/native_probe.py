@@ -12,7 +12,9 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 from http.cookiejar import CookieJar
+from io import BytesIO
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, Request, build_opener
@@ -41,6 +43,38 @@ def source_fixture(source: Path, target: Path, branch: str) -> None:
             after.unlink()
     git(target, "add", ".")
     git(target, "commit", "--allow-empty", "-m", "test: isolated runtime source fixture")
+
+
+def exercise_image_sets(registry: Registry, value: dict) -> None:
+    import requests
+    from PIL import Image
+    base = f"http://127.0.0.1:{value['ports']['api']}/api"
+    with requests.Session() as client:
+        client.trust_env = False
+
+        def post(path: str, **kwargs) -> dict:
+            response = client.post(base + path, headers={"Idempotency-Key": str(uuid.uuid4())}, timeout=10, **kwargs)
+            response.raise_for_status()
+            return response.json()
+
+        post("/auth/verified-session", json={"admin_key": registry.secrets(value)["admin_access"]})
+        root = post("/image-sets", json={"draft": {"info": {"name": "Synthetic runtime acceptance"}}})
+        picture = BytesIO()
+        Image.new("RGB", (32, 48), "red").save(picture, format="PNG")
+        root = post(f"/image-sets/{root['id']}/assets", data={"expected_row_version": root["row_version"]},
+                    files={"images": ("synthetic.png", picture.getvalue(), "image/png")})
+        post(f"/image-sets/{root['id']}/analyses", json={"expected_row_version": root["row_version"]})
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            response = client.get(base + f"/image-sets/{root['id']}/status", timeout=10)
+            response.raise_for_status()
+            operation = response.json()["operation"]
+            if operation["state"] == "succeeded":
+                assert operation["is_mock"] is True and operation["cost_state"] == "not_applicable"
+                return
+            assert operation["state"] not in {"failed", "unknown", "cancelled"}, "Image-set execution failed"
+            time.sleep(0.2)
+        raise AssertionError("Image-set outbox/worker did not complete its mock analysis")
 
 
 def main() -> None:
@@ -151,6 +185,10 @@ def main() -> None:
                 raise AssertionError("Other environment business record was visible")
         report["checks"] += ["two_concurrent_stacks", "redis_acl_namespace_denied", "real_queue_mock_completion",
                              "other_environment_records_invisible"]
+        if all(value.get("image_sets") for value in values):
+            for value in values:
+                exercise_image_sets(registry, value)
+            report["checks"].append("image_set_outbox_mock_completion")
         for value in values:
             with resources.connect(registry, value, role="migrator") as conn:
                 conn.execute("CREATE TABLE runtime_busy_probe (status text)")

@@ -67,6 +67,15 @@ class Contracts(unittest.TestCase):
         with self.assertRaises(Refused):
             child_environment(self.registry, self.value, "worker", self.registry.root / "run")
 
+    def test_explicit_local_font_and_limits_only_reach_backend(self):
+        self.value["settings"] = {"POSTER_FONT_PATH": "C:/Fonts/selected.ttc", "GENERATION_MAX_CONCURRENT_TASKS": 3}
+        app = child_environment(self.registry, self.value, "api", self.registry.root / "run")
+        web = child_environment(self.registry, self.value, "web", self.registry.root / "run")
+        self.assertEqual(app["POSTER_FONT_PATH"], "C:/Fonts/selected.ttc")
+        self.assertEqual(app["GENERATION_MAX_CONCURRENT_TASKS"], "3")
+        self.assertNotIn("POSTER_FONT_PATH", web)
+        self.assertNotIn("GENERATION_MAX_CONCURRENT_TASKS", web)
+
     def test_code_movement_requires_explicit_rebind(self):
         (self.code / "new.txt").write_text("new")
         git(self.code, "add", ".")

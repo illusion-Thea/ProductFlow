@@ -18,6 +18,14 @@ ALLOWED_OVERRIDES = {
 }
 
 
+def local_settings(overrides: dict) -> dict[str, str]:
+    if not isinstance(overrides, dict) or set(overrides) - ALLOWED_OVERRIDES:
+        raise Refused("Unregistered application configuration")
+    if any(not isinstance(value, (str, int, bool)) for value in overrides.values()):
+        raise Refused("Invalid application configuration value")
+    return {key: str(value).lower() if isinstance(value, bool) else str(value) for key, value in overrides.items()}
+
+
 def database_url(value: dict, secrets: dict, port: int, *, migration: bool = False) -> str:
     role = "migrator" if migration else "app"
     return (f"postgresql+psycopg://{value['database'][role]}:{quote(secrets[role], safe='')}"
@@ -51,10 +59,7 @@ def child_environment(registry: Registry, value: dict, role: str, run: Path) -> 
                    PF_RUNTIME_WEB_CACHE=str(run / "vite-cache"))
         return env
     secrets = registry.secrets(value)
-    overrides = value.get("settings", {})
-    if set(overrides) - ALLOWED_OVERRIDES:
-        raise Refused("Unregistered application configuration")
-    env.update({key: str(val) for key, val in overrides.items()})
+    env.update(local_settings(value.get("settings", {})))
     env.update(
         DATABASE_URL=database_url(value, secrets, tools["postgres_port"], migration=role == "migrate"),
         REDIS_URL=(f"redis://pf_app:{quote(secrets['redis_app'], safe='')}"
