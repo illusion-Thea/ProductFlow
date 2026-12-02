@@ -61,7 +61,12 @@ class CompositeResponse(Contract):
     is_late: bool
     preview_url: str
     download_url: str
-    feedback: Literal["undecided"] = "undecided"
+    feedback: Literal["undecided", "adopted", "discarded"] = "undecided"
+    feedback_version: int = 0
+    feedback_actor: str | None = None
+    feedback_updated_at: datetime | None = None
+    prompt: str
+    base_artifact_id: str
 
 
 class GenerationItemResponse(Contract):
@@ -78,6 +83,8 @@ class GenerationItemResponse(Contract):
     layout: OverlayLayout
     operation: ImageOperationResponse
     composite: CompositeResponse | None
+    current_composite: CompositeResponse | None = None
+    selection_version: int = 0
 
 
 class GenerationSummary(Contract):
@@ -90,6 +97,8 @@ class GenerationSummary(Contract):
     row_version: int
     status_version: int
     cancel_requested: bool
+    kind: Literal["whole", "single_revision"] = "whole"
+    source_composite_id: str | None = None
 
 
 class GenerationResponse(GenerationSummary):
@@ -100,6 +109,10 @@ class GenerationItemStatus(Contract):
     id: str
     operation: ImageOperationResponse
     latest_composite_id: str | None
+    current_composite_id: str | None = None
+    selection_version: int = 0
+    latest_feedback_version: int = 0
+    current_feedback_version: int = 0
 
 
 class GenerationStatusResponse(GenerationSummary):

@@ -21,9 +21,9 @@ class NormalizedEvidence:
     resized: bool
 
 
-def normalize_evidence(content: bytes, *, max_pixels: int, max_input_bytes: int) -> NormalizedEvidence:
+def normalize_evidence(content: bytes, *, max_pixels: int) -> NormalizedEvidence:
     try:
-        processed = process_upload_image(content, max_pixels=max_pixels, max_input_bytes=max_input_bytes)
+        processed = process_upload_image(content, max_pixels=max_pixels)
         # Dimensions describe the retained encoded original; working dimensions include EXIF orientation.
         with Image.open(BytesIO(content)) as source:
             return NormalizedEvidence(processed.content, processed.width, processed.height,

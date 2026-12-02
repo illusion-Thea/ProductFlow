@@ -28,6 +28,7 @@ from productflow_backend.infrastructure.db.execution_models import (
     ModelCall,
 )
 from productflow_backend.infrastructure.db.session import get_session_factory
+from productflow_backend.infrastructure.storage import LocalStorage
 
 
 def act(client, root, generation, index, action, **extra):
@@ -159,11 +160,13 @@ def test_received_rejection_keeps_request_id_failed_ledger_and_no_composite(clie
         assert call.outcome == "failed" and call.provider_request_id == "definite-rejection"
 
 
-def test_missing_original_before_dispatch_never_reserves_a_call(client, generation_ready, monkeypatch):
+def test_missing_original_before_dispatch_never_reserves_a_call(client, generation_ready):
     root = generation_ready
     generation = start(client, root).json()
-    monkeypatch.setattr("productflow_backend.infrastructure.image.image_set_provider.read_generation_images",
-                        lambda _: (_ for _ in ()).throw(ValueError("synthetic missing input")))
+    with get_session_factory()() as session:
+        operation = session.get(ExecutionOperation, generation["items"][0]["operation"]["id"])
+        original = operation.input_snapshot_json["assets"][0]
+    LocalStorage().resolve(original["normalized_path"]).unlink()
     stage = stages(generation["items"][0]["operation"]["id"], "model_image")[0]
     settings = get_settings()
     execute_stage(stage.id, stage.schedule_generation, settings.execution_environment_id, settings.execution_release_id)

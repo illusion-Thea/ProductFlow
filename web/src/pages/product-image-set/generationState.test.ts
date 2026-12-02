@@ -7,17 +7,22 @@ import { layoutFits, manualLayout, moveLayout } from "./overlayLayout";
 const operation: ImageSetImageOperation = { id: "op", row_version: 1, state: "queued", kind: "image", phase: "model_image",
   wait_closed: false, error: null, is_mock: true, model: "mock", request_id: null, cost_state: null, cost_actual: null, usage: null };
 const round: ImageSetGeneration = { id: "round", image_set_id: "root", plan_version_id: "plan", language: "zh", created_at: "2026-12-02",
-  state: "active", row_version: 1, status_version: 1, cancel_requested: false, items: [{ id: "position", item_id: "item",
+  state: "active", row_version: 1, status_version: 1, cancel_requested: false, kind: "whole", source_composite_id: null,
+  items: [{ id: "position", item_id: "item", current_composite: null, selection_version: 0,
     kind: "selling", number: 1, width: 800, height: 800, purpose: "用途", copy: "", prompt: "原图", layout: manualLayout(800, 800),
     operation, composite: null }] };
 
 describe("image-set generation state", () => {
   it("merges progress without replacing accepted inputs or a newer revision", () => {
     const status: ImageSetGenerationStatus = { ...round, status_version: 2, items: [{ id: "position",
-      operation: { ...operation, row_version: 2, state: "running" }, latest_composite_id: null }] };
+      operation: { ...operation, row_version: 2, state: "running" }, latest_composite_id: null,
+      current_composite_id: null, selection_version: 0, latest_feedback_version: 0, current_feedback_version: 0 }] };
     expect(mergeGenerationStatus(round, status)?.items[0]).toMatchObject({ copy: "", prompt: "原图", operation: { state: "running" } });
     expect(mergeGenerationStatus({ ...round, status_version: 3 }, status)?.status_version).toBe(3);
     expect(generationArtifactsChanged(round, status)).toBe(false);
+    status.items[0].latest_feedback_version = 1;
+    expect(generationArtifactsChanged(round, status)).toBe(true);
+    status.items[0].latest_feedback_version = 0;
     status.items[0].latest_composite_id = "new-result";
     expect(generationArtifactsChanged(round, status)).toBe(true);
     expect(mergeGenerationStatus(round, { ...status, id: "another-round" })).toBe(round);

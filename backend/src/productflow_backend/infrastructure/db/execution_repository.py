@@ -101,8 +101,8 @@ def lock_stage(session: Session, stage_id: str) -> tuple[ExecutionOperation, Exe
 def has_blocking_item_operation(session: Session, operation: ExecutionOperation) -> bool:
     """Check siblings under the root/item lock, excluding acknowledged retry history.
 
-    Only closed unknown ancestors are exempt. A newer or separate unknown still
-    requires its own decision; retrying an old failure must not bypass it.
+    Closed unknown ancestors and explicitly acknowledged image-set revision inputs
+    are exempt. A newer or open unknown still requires its own decision.
     """
     if not operation.item_id and not operation.image_set_item_id:
         return False
@@ -115,6 +115,9 @@ def has_blocking_item_operation(session: Session, operation: ExecutionOperation)
         select(ExecutionAttempt.id, ExecutionAttempt.previous_attempt_id, ExecutionAttempt.operation_id)
         .join(ancestors, ExecutionAttempt.id == ancestors.c.previous_attempt_id)
     )
+    acknowledged = (operation.authorization_snapshot_json.get("image_set_acknowledged_unknowns", [])
+                    if operation.image_set_item_id
+                    and operation.authorization_snapshot_json.get("acknowledge_possible_duplicate_charge") else [])
     return session.scalar(
         select(ExecutionOperation.id)
         .where(
@@ -127,7 +130,8 @@ def has_blocking_item_operation(session: Session, operation: ExecutionOperation)
             or_(
                 ExecutionOperation.state != "unknown",
                 ExecutionOperation.wait_closed_at.is_(None),
-                ExecutionOperation.id.not_in(select(ancestors.c.operation_id)),
+                (ExecutionOperation.id.not_in(select(ancestors.c.operation_id))
+                 & ExecutionOperation.id.not_in(acknowledged)),
             ),
         )
         .limit(1)

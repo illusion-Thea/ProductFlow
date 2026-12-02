@@ -75,6 +75,16 @@ def list_generations(
                   .options(defer(ImageSetGeneration.snapshot_json)))]
 
 
+@router.get("/{image_set_id}/generations/active", response_model=GenerationStatusResponse | None)
+def active_generation(image_set_id: UUID, session: Session = Depends(get_session)) -> dict | None:
+    root_id = str(image_set_id)
+    get_image_set(session, root_id)
+    active_id = session.scalar(select(ImageSetGeneration.id).where(
+        ImageSetGeneration.image_set_id == root_id, ImageSetGeneration.state == "active",
+    ))
+    return generation_response(session, root_id, active_id, status_only=True) if active_id else None
+
+
 @router.get("/{image_set_id}/generations/{generation_id}", response_model=GenerationResponse)
 def get_generation(
     image_set_id: UUID, generation_id: UUID, session: Session = Depends(get_session),

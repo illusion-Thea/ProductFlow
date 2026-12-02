@@ -79,12 +79,16 @@ def snapshot_image_set_provider(session: Session) -> dict:
     }
 
 
-def read_generation_images(snapshot: dict) -> list[bytes]:
+def read_generation_references(snapshot: dict) -> list[ImagesReferenceImage]:
     limits, assets = snapshot["provider"]["limits"], snapshot["assets"]
-    if not 1 <= len(assets) <= limits["image_input_max_count"]:
-        raise ExecutionConflict("商品原图数量超出图片供应商限制")
+    base = snapshot.get("source_base")
+    if not assets or len(assets) + bool(base) > limits["image_input_max_count"]:
+        raise ExecutionConflict("底图和商品原图的总数量超出图片供应商限制，请明确选择补充原图")
     result = []
-    for asset in assets:
+    inputs = ([{"normalized_path": base["storage_path"], "normalized_sha256": base["sha256"],
+                "mime_type": base["mime_type"], "width": base["width"], "height": base["height"]}] if base else [])
+    inputs += assets
+    for index, asset in enumerate(inputs):
         try:
             content = LocalStorage().resolve(asset["normalized_path"]).read_bytes()
         except OSError:
@@ -93,17 +97,36 @@ def read_generation_images(snapshot: dict) -> list[bytes]:
             raise ExecutionConflict("已确认的商品原图校验失败")
         if len(content) > limits["image_input_max_bytes"]:
             raise ExecutionConflict("商品原图工作副本超过当前模型的单图字节限制")
-        result.append(content)
-    if sum(map(len, result)) + len(json.dumps(snapshot).encode()) + 64 * 1024 > limits["image_request_max_bytes"]:
+        try:
+            with Image.open(io.BytesIO(content)) as image:
+                mime = Image.MIME.get(image.format)
+                extension = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}.get(mime)
+                if (extension is None or image.size != (asset["width"], asset["height"])
+                        or getattr(image, "is_animated", False)
+                        or (base and index == 0 and mime != base["mime_type"])):
+                    raise ValueError("input_format")
+                image.verify()
+        except (OSError, ValueError, Image.DecompressionBombError):
+            raise ExecutionConflict("底图或商品原图格式与已确认记录不一致") from None
+        name = "source-base" if base and index == 0 else f"original-{index + 1 - bool(base)}"
+        result.append(ImagesReferenceImage(bytes_data=content, mime_type=mime, filename=f"{name}.{extension}"))
+    if sum(len(image.bytes_data) for image in result) + len(json.dumps(snapshot).encode()) + 64 * 1024 > (
+        limits["image_request_max_bytes"]
+    ):
         raise ExecutionConflict("商品原图总大小超过当前图片供应商的请求限制")
     return result
+
+
+def read_generation_images(snapshot: dict) -> list[bytes]:
+    return [image.bytes_data for image in read_generation_references(snapshot)]
 
 
 class ImageSetImageTransport:
     def __init__(self, snapshot: dict) -> None:
         self.snapshot_hash = canonical_hash(snapshot)
         self.provider = provider = snapshot["provider"]
-        self.images = read_generation_images(snapshot)
+        self.references = read_generation_references(snapshot)
+        self.images = [image.bytes_data for image in self.references]
         self.api_key = None
         if provider["transport_kind"] == "real":
             if get_settings().prototype_execution_enabled or get_settings().execution_stub_only:
@@ -140,9 +163,7 @@ class ImageSetImageTransport:
         ))
         try:
             results = client.edit(
-                image=[ImagesReferenceImage(bytes_data=data, mime_type="image/png",
-                                            filename=f"original-{index + 1}.png")
-                       for index, data in enumerate(self.images)],
+                image=self.references,
                 prompt=permit.snapshot["base_prompt"], size=permit.snapshot["size"], n=1,
             )
         except RuntimeError as error:

@@ -14,6 +14,7 @@ from sqlalchemy import select
 from productflow_backend.application.image_sets.analysis import asset_snapshot
 from productflow_backend.domain.image_sets import ImageSetDraft
 from productflow_backend.infrastructure.db.image_set_models import ImageSetAsset
+from productflow_backend.infrastructure.db.models import AppSetting
 from productflow_backend.infrastructure.db.session import get_session_factory
 from productflow_backend.infrastructure.storage import LocalStorage
 from productflow_backend.infrastructure.text.image_set_analysis import read_analysis_images
@@ -158,7 +159,7 @@ def test_assets_replacement_removal_cross_root_and_replay(client: TestClient):
     assert upload(client, root, [("x.png", png(), "image/png")] * 5).status_code == 400
 
 
-def test_upload_actual_format_limit_animation_and_exif(client: TestClient, monkeypatch):
+def test_upload_actual_format_animation_and_exif(client: TestClient):
     root = create(client)
     assert upload(client, root, [("wrong.jpg", png(), "image/jpeg")]).status_code == 400
     assert upload(client, root, [("empty.png", b"", "image/png")]).status_code == 400
@@ -184,13 +185,66 @@ def test_upload_actual_format_limit_animation_and_exif(client: TestClient, monke
         assert asset["processed_byte_size"] == len(LocalStorage().resolve(record.normalized_path).read_bytes())
     with Image.open(BytesIO(client.get(asset["preview_url"]).content)) as preview:
         assert preview.size == (48, 32) and not preview.getexif()
-    runtime = client.get("/api/settings/runtime").json()
-    assert runtime["image_set_upload_max_bytes"] == 25 * 1024 * 1024
-    monkeypatch.setenv("IMAGE_SET_UPLOAD_MAX_BYTES", "10")
+
+
+def test_retired_raw_byte_setting_is_ignored_and_other_upload_limits_still_apply(client: TestClient, monkeypatch):
     from productflow_backend.config import get_settings
 
+    monkeypatch.setenv("IMAGE_SET_UPLOAD_MAX_BYTES", "10")
+    monkeypatch.setenv("UPLOAD_MAX_IMAGE_BYTES", "10")
     get_settings.cache_clear()
-    assert upload(client, result.json()).status_code == 413
+    with get_session_factory()() as session:
+        session.add(AppSetting(key="image_set_upload_max_bytes", value="10"))
+        session.commit()
+    assert "image_set_upload_max_bytes" not in client.get("/api/settings/runtime").json()
+    assert upload(client, create(client)).status_code == 200
+    result = client.post("/api/products", data={"name": "其他模块"},
+                         files={"image": ("photo.png", png(), "image/png")})
+    assert result.status_code == 413
+    with get_session_factory()() as session:
+        assert session.get(AppSetting, "image_set_upload_max_bytes").value == "10"
+
+
+@pytest.mark.parametrize("size", [(4188, 4096), (10000, 8000)])
+def test_high_resolution_original_keeps_all_pixels_when_png_fits(client: TestClient, size: tuple[int, int]):
+    content = png(*size)
+    assert len(content) < 10 * 1024 * 1024 and size[0] * size[1] > 16_000_000
+    result = upload(client, create(client), [("high-resolution.png", content, "image/png")])
+    assert result.status_code == 200, result.text
+    asset = result.json()["assets"][0]
+    assert (asset["width"], asset["height"]) == (asset["original_width"], asset["original_height"]) == size
+    assert asset["resized"] is False and asset["processed_byte_size"] <= 10 * 1024 * 1024
+    with get_session_factory()() as session:
+        row = session.get(ImageSetAsset, asset["id"])
+        storage = LocalStorage()
+        assert storage.resolve(row.original_path).read_bytes() == content
+        assert row.original_sha256 == sha256(content).hexdigest()
+        working = storage.resolve(row.normalized_path).read_bytes()
+    assert client.get(asset["preview_url"]).content == working
+    with Image.open(BytesIO(working)) as processed:
+        assert processed.size == size and processed.format == "PNG"
+        assert processed.getpixel((size[0] - 1, size[1] - 1)) == (255, 0, 0)
+
+
+def test_image_set_pixel_limit_is_independent_and_enforced(client: TestClient, monkeypatch):
+    from productflow_backend.config import get_settings
+
+    monkeypatch.setenv("UPLOAD_MAX_PIXELS", "100")
+    monkeypatch.setenv("IMAGE_SET_UPLOAD_MAX_PIXELS", "200")
+    get_settings.cache_clear()
+    runtime = client.get("/api/settings/runtime").json()
+    assert runtime["upload_max_pixels"] == 100
+    assert runtime["image_set_upload_max_pixels"] == 200
+    accepted = png(20, 10)
+    assert upload(client, create(client), [("exact.png", accepted, "image/png")]).status_code == 200
+    root = create(client)
+    rejected = upload(client, root, [("over.png", png(20, 11), "image/png")])
+    assert rejected.status_code == 400
+    assert "20 × 11" in rejected.json()["detail"]
+    assert client.get(f"/api/image-sets/{root['id']}").json()["assets"] == []
+    unrelated = client.post("/api/products", data={"name": "其他模块"},
+                            files={"image": ("photo.png", accepted, "image/png")})
+    assert unrelated.status_code == 400 and "像素" in unrelated.json()["detail"]
 
 
 def test_storage_failure_does_not_commit_assets(client: TestClient, monkeypatch):
@@ -206,26 +260,35 @@ def test_storage_failure_does_not_commit_assets(client: TestClient, monkeypatch)
     assert saved["row_version"] == 1 and saved["assets"] == []
 
 
-def test_final_working_png_is_bounded_and_shared_by_preview_and_analysis(client: TestClient):
+@pytest.mark.parametrize("image_format,size", [("JPEG", (2400, 1800)), ("PNG", (3200, 2800))])
+def test_final_working_png_is_bounded_and_shared_by_preview_and_analysis(
+    client: TestClient, image_format: str, size: tuple[int, int],
+):
     original = BytesIO()
-    with Image.frombytes("RGB", (2400, 1800), Random(18).randbytes(2400 * 1800 * 3)) as image:
-        image.save(original, format="JPEG", quality=90, subsampling=0)
+    with Image.frombytes("RGB", size, Random(18).randbytes(size[0] * size[1] * 3)) as image:
+        image.save(original, format=image_format, quality=90, subsampling=0, compress_level=0)
     content = original.getvalue()
-    assert len(content) < 10 * 1024 * 1024
+    if image_format == "JPEG":
+        assert len(content) < 10 * 1024 * 1024
+    else:
+        assert len(content) > 25 * 1024 * 1024
     expanded = BytesIO()
     with Image.open(BytesIO(content)) as image:
         image.save(expanded, format="PNG", optimize=True)
     assert len(expanded.getvalue()) > 10 * 1024 * 1024
-    result = upload(client, create(client), [("large-photo.jpg", content, "image/jpeg")])
+    result = upload(client, create(client), [("large-photo." + image_format.lower(), content,
+                                            "image/" + image_format.lower())])
     assert result.status_code == 200, result.text
     asset = result.json()["assets"][0]
     assert asset["resized"] is True and asset["processed_byte_size"] <= 10 * 1024 * 1024
-    assert (asset["original_width"], asset["original_height"]) == (2400, 1800)
-    assert abs(asset["width"] / asset["height"] - 4 / 3) < 0.002
+    assert asset["byte_size"] == len(content)
+    assert (asset["original_width"], asset["original_height"]) == size
+    assert abs(asset["width"] / asset["height"] - size[0] / size[1]) < 0.002
     with get_session_factory()() as session:
         row = session.get(ImageSetAsset, asset["id"])
         storage = LocalStorage()
         assert storage.resolve(row.original_path).read_bytes() == content
+        assert row.original_sha256 == sha256(content).hexdigest()
         working = storage.resolve(row.normalized_path).read_bytes()
         assert len(working) == asset["processed_byte_size"]
         assert sha256(working).hexdigest() == row.normalized_sha256

@@ -33,7 +33,7 @@ React Router URL updates can lag an accepted create response. Track route transi
 from editor identity and use the accepted cached record for subsequent writes. Do not reset a
 just-created editor while its URL is committing, or a rapid upload can create a second root.
 
-Runtime limits drive upload count/bytes/pixels, seven-field length and dimensions. Keep failed
+Runtime limits drive upload count, displayed original-pixel ceiling, seven-field length and dimensions. Keep failed
 uploads for explicit retry. Metadata changes, save and upload add zero model calls. Mock status
 is explicit. Image generation/results remain labelled as later-stage/interaction examples.
 
@@ -53,6 +53,14 @@ never transfer API or object-URL ownership into it. Key it by `state.id ?? 'draf
 roots drops unconfirmed large-file selections. Files over 10 MiB require its explicit quality
 confirmation before `onFiles`; cancellation performs no write. The processing dialog follows
 the request state until the real receipt arrives. The backend owns the final PNG size cap.
+Do not impose an original-file byte cap in the selection helper, component props or controller;
+supported nonempty files above 25 MiB follow the same confirmation flow. Show the image count and
+final 10 MiB cap. The retired `image_set_upload_max_bytes` runtime field is no longer consumed.
+Display `image_set_upload_max_pixels` (80 MP by default) through the optional `maxPixels` component prop.
+Do not decode a full-size `createImageBitmap` solely for upload validation or apply the legacy
+`upload_max_pixels` field to this workflow. The backend owns static-format, decode and pixel validation;
+definite server-side failures remain individually retryable and do not discard valid files.
+High-resolution originals keep all pixels if their normalized PNG fits the final byte cap.
 Expose per-file retry/discard indices, unknown-only resolution, and serialized `onClear`/`clearing`.
 Derive processing from an active upload, not a shared mutation's pending state. A retained failed
 file does not turn a concurrent save/clear into an upload; unknown upload status requires that

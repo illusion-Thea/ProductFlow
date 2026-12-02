@@ -9,56 +9,63 @@ export function useImageSetGeneration(state: ReturnType<typeof useImageSet>) {
   const queryClient = useQueryClient();
   const id = state.id;
   const [selections, setSelections] = useState<Record<string, string>>({});
+  const active = useQuery({ queryKey: ["image-set-active-generation", id], enabled: Boolean(id), retry: false,
+    queryFn: () => api.getActiveImageSetGeneration(id!), refetchOnWindowFocus: true,
+    refetchInterval: (entry) => entry.state.error ? false : 2000 });
   const list = useInfiniteQuery({ queryKey: ["image-set-generations", id], enabled: Boolean(id), retry: false,
+    refetchOnWindowFocus: true,
     initialPageParam: 0, queryFn: ({ pageParam }) => api.listImageSetGenerations(id!, pageParam),
     getNextPageParam: (page, pages) => page.length === 20 ? pages.length * 20 : undefined });
-  const rounds = list.data?.pages.flat() ?? [];
+  const listed = list.data?.pages.flat() ?? [];
+  const rounds = active.data && !listed.some((entry) => entry.id === active.data?.id) ? [...listed, active.data] : listed;
   const latestId = rounds[0]?.id;
   const roundId = id ? selections[id] ?? latestId : undefined;
   const query = useQuery({ queryKey: ["image-set-generation", id, roundId], retry: false,
+    refetchOnWindowFocus: true,
     enabled: Boolean(id && roundId), queryFn: () => api.getImageSetGeneration(id!, roundId!) });
-  const status = useQuery({ queryKey: ["image-set-generation-status", id, roundId], retry: false,
-    enabled: Boolean(id && roundId), queryFn: () => api.getImageSetGenerationStatus(id!, roundId!),
+  const status = useQuery({ queryKey: ["image-set-generation-status", id, roundId], retry: false, refetchOnWindowFocus: true,
+    enabled: Boolean(id && roundId && active.data?.id !== roundId), queryFn: () => api.getImageSetGenerationStatus(id!, roundId!),
     refetchInterval: (entry) => entry.state.error ? false : roundNeedsPolling(entry.state.data) ? 1500 : false });
-  // Keep watching the latest round even while the user inspects an older round.
-  const latestStatus = useQuery({ queryKey: ["image-set-generation-status", id, latestId], retry: false,
-    enabled: Boolean(id && latestId), queryFn: () => api.getImageSetGenerationStatus(id!, latestId!),
-    refetchInterval: (entry) => entry.state.error ? false : roundNeedsPolling(entry.state.data) ? 1500 : false });
+  const progress = active.data && active.data.id === roundId ? active.data : status.data;
   const lastRefresh = useRef("");
   useEffect(() => {
-    if (!generationArtifactsChanged(query.data, status.data)) return;
-    const key = `${id}:${roundId}:${status.data?.status_version}`;
+    if (!generationArtifactsChanged(query.data, progress)) return;
+    const key = `${id}:${roundId}:${progress?.status_version}`;
     if (lastRefresh.current === key) return;
     lastRefresh.current = key;
     void queryClient.invalidateQueries({ queryKey: ["image-set-generation", id, roundId] });
     void queryClient.invalidateQueries({ queryKey: ["image-set-composites", id] });
-  }, [id, roundId, query.data, status.data, queryClient]);
-  const latestState = latestStatus.data?.state;
-  const listedState = rounds[0]?.state;
+  }, [id, roundId, query.data, progress, queryClient]);
+  const activeIdentity = active.data?.id ?? null;
+  const observedActive = useRef<string | null>(null);
   useEffect(() => {
-    if (latestState && listedState && latestState !== listedState) {
+    if (active.data !== undefined && observedActive.current !== activeIdentity) {
+      observedActive.current = activeIdentity;
       void queryClient.invalidateQueries({ queryKey: ["image-set-generations", id] });
+      void queryClient.invalidateQueries({ queryKey: ["image-set-generation", id] });
+      void queryClient.invalidateQueries({ queryKey: ["image-set-generation-status", id] });
     }
-  }, [latestState, listedState, queryClient, id]);
+  }, [activeIdentity, active.data, queryClient, id]);
 
   function accept(round: ImageSetGeneration) {
     queryClient.setQueryData(["image-set-generation", round.image_set_id, round.id], round);
     void queryClient.invalidateQueries({ queryKey: ["image-set-generation-status", round.image_set_id, round.id] });
     void queryClient.invalidateQueries({ queryKey: ["image-set-generations", round.image_set_id] });
     void queryClient.invalidateQueries({ queryKey: ["image-set-composites", round.image_set_id] });
+    void queryClient.invalidateQueries({ queryKey: ["image-set-active-generation", round.image_set_id] });
   }
   function refresh() {
     lastRefresh.current = "";
-    for (const key of ["image-set-generation", "image-set-generation-status", "image-set-generations", "image-set-composites"]) {
+    for (const key of ["image-set-generation", "image-set-generation-status", "image-set-generations", "image-set-composites",
+      "image-set-active-generation", "image-set-composite", "image-set-feedback-history", "image-set-selection-history"]) {
       void queryClient.invalidateQueries({ queryKey: [key, id] });
     }
   }
-  const round = mergeGenerationStatus(query.data, status.data);
+  const round = mergeGenerationStatus(query.data, progress);
   return {
     rounds, round, roundId, latestId, loading: list.isLoading || query.isLoading,
-    error: list.error || query.error || status.error || latestStatus.error,
-    canStart: Boolean(id && list.data && !list.error && (!latestId || latestStatus.data)
-      && !rounds.some((entry) => entry.state === "active") && !roundNeedsPolling(latestStatus.data)),
+    error: list.error || query.error || status.error || active.error,
+    canStart: Boolean(id && list.data && !list.error && !active.error && active.data === null),
     hasMore: list.hasNextPage, more: () => void list.fetchNextPage(), fetchingMore: list.isFetchingNextPage,
     select: (selected: string) => { if (id) setSelections((current) => ({ ...current, [id]: selected })); },
     refresh,

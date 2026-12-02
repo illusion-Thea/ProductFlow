@@ -1,4 +1,5 @@
 import { verifyGeneration } from "./image_set_generation_ui_cases.mjs";
+import { verifyResults } from "./image_set_result_ui_cases.mjs";
 // Real desktop React UI, PostgreSQL and Redis; all model requests are synthetic.
 // The parent verifier owns a Windows Job and controls worker pause/resume.
 import assert from "node:assert/strict";
@@ -153,6 +154,8 @@ try {
 
   await verifyGeneration({ evaluate, cdp, waitFor, click, delivery, reload, screenshot, api,
     detail, status, rootId, cases, writes, errors });
+  await verifyResults({ evaluate, cdp, waitFor, click, delivery, reload, screenshot, api,
+    detail, rootId, cases, writes, errors, webBase });
   assert.deepEqual(hotUpdates, [], "source changed during browser acceptance; freeze source and rerun");
   console.log(JSON.stringify({ passed: cases, evidence, rootId }));
 } catch (error) {

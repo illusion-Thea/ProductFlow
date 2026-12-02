@@ -245,7 +245,11 @@ middleware.
 `presentation/upload_validation.py` raises `HTTPException` directly because it owns HTTP-specific upload status codes:
 
 - `415` for unsupported declared or detected MIME types.
-- `413` when the uploaded image exceeds `upload_max_image_bytes`.
+- `413` when the uploaded image exceeds `upload_max_image_bytes`, except image-set originals whose byte cap is
+  explicitly disabled with `enforce_byte_limit=False`. That route passes its independent
+  `image_set_upload_max_pixels` (default/max 80 MP) to the reader's optional `max_pixels` parameter,
+  validates header dimensions before decoding, and uses Pillow to
+  enforce the final PNG cap; see [Image-Set Analysis](image-set-analysis.md).
 - `400` for empty files, undecodable images, pixel count overflow, or declared/detected MIME mismatch.
 
 Routes call `read_validated_image_upload(...)` before delegating to application use cases. Do not duplicate image decoding

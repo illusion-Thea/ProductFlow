@@ -45,6 +45,9 @@ class ImageSetGeneration(Base, Record):
             name="fk_image_set_generation_plan", ondelete="RESTRICT",
         ),
         CheckConstraint("state IN ('active','finished','cancelled')", name="ck_image_set_generation_state"),
+        CheckConstraint("(kind = 'whole' AND source_composite_id IS NULL) OR "
+                        "(kind = 'single_revision' AND source_composite_id IS NOT NULL)",
+                        name="ck_image_set_generation_kind"),
         CheckConstraint("row_version > 0 AND status_version > 0", name="ck_image_set_generation_versions"),
         Index("uq_image_set_active_generation", "image_set_id", unique=True,
               postgresql_where=text("state = 'active'"), sqlite_where=text("state = 'active'")),
@@ -52,6 +55,10 @@ class ImageSetGeneration(Base, Record):
     image_set_id: Mapped[str] = mapped_column(ForeignKey("image_sets.id", ondelete="RESTRICT"), index=True)
     plan_version_id: Mapped[str] = mapped_column(String(36))
     language: Mapped[str] = mapped_column(String(8))
+    kind: Mapped[str] = mapped_column(String(16), default="whole", server_default="whole")
+    source_composite_id: Mapped[str | None] = mapped_column(ForeignKey(
+        "composite_versions.id", ondelete="RESTRICT", name="fk_image_set_generation_source", use_alter=True,
+    ))
     snapshot_json: Mapped[dict[str, Any]] = mapped_column(JSON)
     input_hash: Mapped[str] = mapped_column(String(64))
     accepted_by_label: Mapped[str] = mapped_column(String(160))

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, defer
 
 from productflow_backend.application.image_sets.generation import get_generation
 from productflow_backend.application.image_sets.rendering import COPY_LANGUAGES
+from productflow_backend.application.image_sets.revision_sources import editable_prompt, image_operation
 from productflow_backend.application.image_sets.status import ERROR_MESSAGES
 from productflow_backend.domain.composition import CompositionError
 from productflow_backend.domain.errors import NotFoundError
@@ -20,12 +21,14 @@ from productflow_backend.infrastructure.db.execution_models import (
     ModelCall,
 )
 from productflow_backend.infrastructure.db.image_set_generation_models import ImageSetGenerationItem, ImageSetItem
+from productflow_backend.infrastructure.db.image_set_result_models import ImageSetFeedbackState, ImageSetSelectionState
 from productflow_backend.infrastructure.storage import LocalStorage
 
 
 def generation_summary(row) -> dict:
     return {key: getattr(row, key) for key in (
         "id", "image_set_id", "plan_version_id", "language", "created_at", "state", "row_version", "status_version",
+        "kind", "source_composite_id",
     )} | {"cancel_requested": row.cancel_requested_at is not None}
 
 
@@ -77,6 +80,8 @@ def composite_response(session: Session, row: CompositeVersion) -> dict:
     artifact = session.get(ExecutionArtifact, row.artifact_id)
     text = session.get(TextLayerVersion, row.text_layer_version_id)
     layout = session.get(LayoutVersion, row.layout_version_id)
+    feedback = session.get(ImageSetFeedbackState, row.id)
+    base, image_request = image_operation(session, row)
     prefix = f"/api/image-sets/{row.image_set_id}/composites/{row.id}"
     return {
         "id": row.id, "item_id": row.image_set_item_id, "generation_id": row.image_set_generation_id,
@@ -86,7 +91,22 @@ def composite_response(session: Session, row: CompositeVersion) -> dict:
             language for language, value in COPY_LANGUAGES.items() if value == text.content_language),
         "width": artifact.width, "height": artifact.height, "byte_size": artifact.byte_size,
         "sha256": row.output_sha256, "is_late": artifact.is_late,
-        "preview_url": prefix + "/content", "download_url": prefix + "/download", "feedback": "undecided",
+        "preview_url": prefix + "/content", "download_url": prefix + "/download",
+        "feedback": feedback.feedback if feedback else "undecided",
+        "feedback_version": feedback.row_version if feedback else 0,
+        "feedback_actor": feedback.actor_label if feedback else None,
+        "feedback_updated_at": feedback.updated_at if feedback else None,
+        "prompt": editable_prompt(image_request.input_snapshot_json), "base_artifact_id": base.id,
+    }
+
+
+def selection_response(session: Session, position: ImageSetGenerationItem) -> dict:
+    state = session.get(ImageSetSelectionState, position.id)
+    return {
+        "image_set_id": position.image_set_id, "generation_id": position.generation_id,
+        "generation_item_id": position.id, "composite_id": state.composite_id if state else None,
+        "row_version": state.row_version if state else 0,
+        "actor_label": state.actor_label if state else None, "updated_at": state.updated_at if state else None,
     }
 
 
@@ -102,18 +122,28 @@ def generation_response(session: Session, root_id: str, generation_id: str, *, s
         query = query.options(defer(ImageSetGenerationItem.snapshot_json))
     result = []
     for position, item, operation in session.execute(query):
+        selection = session.get(ImageSetSelectionState, position.id)
+        current_id = selection.composite_id if selection else None
         composite = session.scalar(select(CompositeVersion).where(
             CompositeVersion.image_set_generation_item_id == position.id,
         ).order_by(CompositeVersion.version_no.desc()).limit(1))
-        value = {"id": position.id, "operation": operation_response(session, operation)}
+        value = {"id": position.id, "operation": operation_response(session, operation),
+                 "selection_version": selection.row_version if selection else 0}
         if status_only:
             value["latest_composite_id"] = composite.id if composite else None
+            value["current_composite_id"] = current_id
+            latest_feedback = session.get(ImageSetFeedbackState, composite.id) if composite else None
+            current_feedback = session.get(ImageSetFeedbackState, current_id) if current_id else None
+            value["latest_feedback_version"] = latest_feedback.row_version if latest_feedback else 0
+            value["current_feedback_version"] = current_feedback.row_version if current_feedback else 0
         else:
             snapshot = position.snapshot_json
             value.update(item_id=item.id, kind=item.kind, number=item.number, width=snapshot["width"],
                          height=snapshot["height"], purpose=snapshot["purpose"], copy=snapshot["composition"]["copy"],
                          prompt=snapshot["base_prompt"], layout=snapshot["composition"]["parameters"],
-                         composite=composite_response(session, composite) if composite else None)
+                         composite=composite_response(session, composite) if composite else None,
+                         current_composite=composite_response(session, session.get(CompositeVersion, current_id))
+                         if current_id else None)
         result.append(value)
     return {**generation_summary(generation), "items": result}
 

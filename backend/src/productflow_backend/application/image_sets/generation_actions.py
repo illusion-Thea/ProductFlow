@@ -9,7 +9,7 @@ from productflow_backend.application.execution.recovery import act_on_operation
 from productflow_backend.application.execution.submission import accept_operation
 from productflow_backend.application.image_sets.analysis import require_execution_enabled, validate_real_budget
 from productflow_backend.application.image_sets.drafts import lock_image_set
-from productflow_backend.application.image_sets.generation import get_generation
+from productflow_backend.application.image_sets.generation import activate_generation, get_generation
 from productflow_backend.application.image_sets.generation_execution import project_generation
 from productflow_backend.domain.errors import NotFoundError
 from productflow_backend.domain.model_execution import ExecutionConflict, require_retry, require_version
@@ -94,6 +94,7 @@ def generation_operation_action(
             require_execution_enabled()
             if root.archived_at or generation.cancel_requested_at:
                 raise ExecutionConflict("已归档套图或已取消轮次不能继续执行，请恢复套图并开始新轮")
+            activate_generation(session, generation)
         if action == "retry":
             attempt = session.scalar(select(ExecutionAttempt).where(ExecutionAttempt.operation_id == operation.id))
             require_retry(operation.state, operation.wait_closed_at is not None,

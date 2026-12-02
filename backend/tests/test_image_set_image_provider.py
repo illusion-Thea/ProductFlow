@@ -12,6 +12,7 @@ from test_image_set_analysis import client as client
 from test_image_set_analysis import count_calls
 from test_image_set_generation import finish_image, round_detail, start
 from test_image_set_generation import generation_ready as generation_ready
+from test_image_set_image_revisions import confirm, revision
 
 from productflow_backend.config import get_settings
 from productflow_backend.infrastructure.db.execution_models import ModelCall
@@ -93,3 +94,44 @@ def test_rejects_unsupported_style_before_acceptance_without_silent_parameter_dr
     images_binding(monkeypatch, style="vivid")
     response = start(client, generation_ready)
     assert response.status_code == 409 and "images_style" in response.text and count_calls() == 0
+
+
+@pytest.mark.parametrize("revision_status", [200, 500])
+def test_revision_sdk_uses_selected_jpeg_base_first_and_original_second_without_resend(
+    client, generation_ready, monkeypatch, revision_status,
+):
+    images_binding(monkeypatch)
+    monkeypatch.setattr(get_settings(), "image_set_real_request_limit", 2)
+    original_output = io.BytesIO()
+    Image.new("RGB", (64, 96), (170, 40, 80)).save(original_output, format="JPEG")
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        if len(requests) == 2 and revision_status != 200:
+            return httpx.Response(revision_status, json={"error": {"message": "synthetic unknown"}})
+        return httpx.Response(200, json={"created": 1, "data": [
+            {"b64_json": base64.b64encode(original_output.getvalue()).decode()}]},
+            headers={"x-request-id": f"req-revision-fixture-{len(requests)}"})
+
+    monkeypatch.setattr("productflow_backend.infrastructure.image.images_provider.single_request_http_client",
+                        lambda: httpx.Client(transport=httpx.MockTransport(respond)))
+    root = generation_ready
+    generation = start(client, root).json()
+    finish_image(generation["items"][0]["operation"]["id"])
+    source = round_detail(client, root, generation)["items"][0]["composite"]
+    prefix, draft = revision(client, root, source)
+    assert client.get(draft["source_base_url"]).headers["content-type"] == "image/jpeg"
+    accepted = confirm(client, prefix, draft)
+    assert accepted.status_code == 202, accepted.text
+    finish_image(accepted.json()["operation_id"])
+    finish_image(accepted.json()["operation_id"])
+    assert len(requests) == count_calls() == 2
+    content = requests[1].content
+    assert content.index(b'filename="source-base.jpg"') < content.index(b'filename="original-1.png"')
+    assert b"Content-Type: image/jpeg" in content and original_output.getvalue() in content
+    assert content.count(b"filename=") == 2 and b'name="n"\r\n\r\n1\r\n' in content
+    assert "商品事实只依据第二张".encode() in content and b"Hello" not in content
+    result = round_detail(client, root, generation)["items"][0]
+    assert result["operation"]["state"] == ("succeeded" if revision_status == 200 else "unknown")
+    assert result["current_composite"] is None

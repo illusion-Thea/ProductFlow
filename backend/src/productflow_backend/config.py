@@ -199,8 +199,8 @@ class Settings(BaseSettings):
     image_session_prompt_max_length: int = Field(default=16_000, ge=1, le=100_000)
 
     upload_max_image_bytes: int = 10 * 1024 * 1024
-    image_set_upload_max_bytes: int = Field(default=25 * 1024 * 1024, ge=1, le=25 * 1024 * 1024)
     image_set_max_assets: int = Field(default=6, ge=1, le=6)
+    image_set_upload_max_pixels: int = Field(default=80_000_000, ge=1, le=80_000_000)
     image_set_info_max_length: int = Field(default=16_000, ge=1, le=100_000)
     upload_max_reference_images: int = 6
     upload_max_pixels: int = 16_000_000
@@ -524,16 +524,17 @@ CONFIG_DEFINITIONS: tuple[ConfigDefinition, ...] = (
         minimum=1,
     ),
     ConfigDefinition(
-        key="image_set_upload_max_bytes", label="套图单张上传字节上限", category="海报与上传",
-        input_type="number", minimum=1, maximum=25 * 1024 * 1024,
-    ),
-    ConfigDefinition(
         key="image_set_max_assets", label="套图素材数量上限", category="海报与上传",
         input_type="number", minimum=1, maximum=6,
     ),
     ConfigDefinition(
         key="image_set_info_max_length", label="套图七段信息字符上限", category="海报与上传",
         input_type="number", minimum=1, maximum=100_000,
+    ),
+    ConfigDefinition(
+        key="image_set_upload_max_pixels", label="套图原图最大像素数", category="海报与上传",
+        input_type="number", minimum=1, maximum=80_000_000,
+        description="默认 8000 万像素。优先保留原分辨率，仅在最终 PNG 超过 10 MiB 时等比例缩小；原文件完整保留。",
     ),
     ConfigDefinition(
         key="upload_max_reference_images",

@@ -23,6 +23,15 @@ Related contracts: [image-set-analysis.md](image-set-analysis.md), [local-compos
 - All state-changing routes use the existing UUID receipt/environment protocol. Preview is a read-like POST.
 - Migration 0040 adds `image_set_items`, `image_set_generations`, `image_set_generation_items`,
   `composite_download_events` and `composite_download_states`, and extends execution/composition ownership.
+- `GET /{id}/generations/active` returns a lightweight active round or null, including an older reactivated round.
+- `POST /{id}/composites/{composite}/image-revisions` creates a persistent changed-prompt draft. Its
+  `GET/PATCH /{id}/image-revisions/{draft}` saves prompt/selected_asset_ids with `expected_draft_version`;
+  `/preflight` freezes its hash, and `/confirm` accepts one image operation with optional duplicate-charge acknowledgement.
+- `PUT /{id}/composites/{composite}/feedback` uses `expected_feedback_version`, feedback and optional reason.
+  `PUT /{id}/generations/{round}/items/{position}/selection` uses `expected_selection_version` and composite_id or null.
+  Their `/feedback-history` and `/selection-history` reads are paginated. No root draft CAS is consumed.
+- Migration 0041 adds image revision drafts, feedback/selection states and immutable events; generations gain
+  whole/single_revision kind and a source_composite_id. It preserves previous rows and prototype trigger definitions.
 
 ## 3. Contracts
 
@@ -71,6 +80,38 @@ Preview and download read the same stored PNG and verify its hash/size. Only the
 callback appends a download event and first-completion marker. Preview and failed sends do not count; server transmission
 completion does not prove browser disk persistence. The system retains independent layers while the downloaded PNG is flat.
 
+Changed-prompt revisions resolve composite → base artifact → image attempt → image operation. Never read originals
+from a later local-composition snapshot or today's root draft. Freeze the historical original pool separately from
+selected_asset_ids; its first entry remains mandatory even after current uploads are removed/reordered. The selected
+composite supplies actual copy, language, font, layout and canvas. Future revisions replace one source_base, without
+accumulating earlier generated bases as evidence. Only known schema-1 prompt prefixes/suffixes may be removed for editing.
+
+Revision preflight reads hashes, actual image formats/dimensions and byte limits outside T1. Send source_base first,
+primary original second, then explicitly selected supplemental originals in historical order, with real MIME/filenames.
+The provider capacity includes the base; fewer than two inputs is unsupported. Six originals require an explicit subset.
+Confirmation rechecks the draft, provider snapshot and source under the root lock. Never silently drop references.
+The prompt distinguishes generated composition from product evidence. Each confirmation adds one accounted image request;
+preflight, feedback, selection and local overlay editing add none.
+
+Ready positions may revise while other initial positions run. Finished rounds reactivate on image revision, local edit,
+retry or local resume; any other active round blocks that admission. A cancelled source instead creates one new
+single_revision round, preserving original cancellation and using an empty current selection. The stable position remains
+exclusive across rounds. Closed unknown operations require explicit duplicate-charge acknowledgement; preserve their IDs
+in acceptance authorization, including later local edits, and never exempt an open unknown operation.
+A valid late composite from a cancelled source operation can also seed an explicit new single_revision round. Do not
+require that cancelled operation to become succeeded: validate the composite and source lineage, retain cancellation,
+and enforce the same stable-position/active-round guards. A late base alone cannot start cancelled-round composition.
+
+Feedback defaults to undecided/version 0 when no state exists; do not backfill fictional human events. Multiple versions
+may be adopted. A current selection must be an adopted composite in exactly the same root/round/position. Revoke selected
+adoption by clearing its selection/event first, then updating feedback, in one root-locked transaction. New, local and late
+results never choose a current composite. Cancelled rounds still permit feedback and selection. These records do not count
+as downloads, formal R0 results, deletion or model requests. SQL guards require ordered audit events and matching states.
+
+Cross-base composite parents are allowed only for image/revision inputs naming the exact source composite and source base.
+Cross-round text/layout parents additionally require an explicit cancelled-source single_revision relationship. Ordinary
+local composition retains the same-base rule; prototype `m102_composition_guard` is unchanged.
+
 ## 4. Validation & Error Matrix
 
 | Condition | Result |
@@ -84,6 +125,10 @@ completion does not prove browser disk persistence. The system retains independe
 | Local rendering/storage failure | Finite local recovery then explicit resume/end; no model fallback |
 | Cancelled round | No new generation/composition; old and late artifacts retain original provenance |
 | Missing/changed composite bytes | Reject content/download; do not create a download marker |
+| Stale feedback/selection/draft revision | 409; keep editor and original receipt identity |
+| Foreign original, missing primary, over-capacity or changed provider after preflight | Reject before dispatch |
+| Unadopted or cross-round current selection | Reject without changing existing choice |
+| Selected adoption revoked concurrently with selection | Serialize; no selected non-adopted result can commit |
 
 ## 5. Good / Base / Bad Cases
 
@@ -103,6 +148,13 @@ ownership/immutable guards and download markers. The populated migration fixture
 pre-existing composition trigger definition across 0040. Existing prototype composition/lineage tests remain required.
 The desktop browser regression is `scripts/verify_image_sets.py ui-generation`; it complements upload and planning runs.
 Mock evidence does not establish real model fidelity, translation quality, R0 or capacity acceptance.
+
+`test_image_set_image_revisions.py`, `test_image_set_results.py` and the HTTP SDK fixtures cover inherited input lineage,
+reference subsets, one-position admission, unknown acknowledgement, JPEG base-first transport and feedback/choice CAS.
+PG result tests cover concurrent revoke/select, protected audits, owner guards and cross-base/cross-round lineage.
+The cancelled-source unit case covers a valid late composite whose original operation remains cancelled.
+The registered `_result_actions` fixture verifies a fresh chain plus populated 0040 rounds; the retained `_image_sets`
+fixture separately verifies all earlier business/accounting rows through 0041. Neither fixture is reset on reruns.
 
 ## 7. Wrong vs Correct
 

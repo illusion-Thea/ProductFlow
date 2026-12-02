@@ -15,7 +15,13 @@ export function mergeGenerationStatus(round: ImageSetGeneration | undefined, sta
 }
 export function generationArtifactsChanged(round: ImageSetGeneration | undefined, status: ImageSetGenerationStatus | undefined) {
   if (!round || !status || round.id !== status.id) return false;
-  return status.items.some((item) => item.latest_composite_id !== (round.items.find((old) => old.id === item.id)?.composite?.id ?? null));
+  return status.items.some((item) => {
+    const old = round.items.find((entry) => entry.id === item.id);
+    return item.latest_composite_id !== (old?.composite?.id ?? null)
+      || item.current_composite_id !== (old?.current_composite?.id ?? null) || item.selection_version !== old?.selection_version
+      || item.latest_feedback_version !== (old?.composite?.feedback_version ?? 0)
+      || item.current_feedback_version !== (old?.current_composite?.feedback_version ?? 0);
+  }) || (round.status_version < status.status_version && !roundNeedsPolling(status));
 }
 export function operationLabel(operation: ImageSetImageOperation) {
   switch (operation.state) {

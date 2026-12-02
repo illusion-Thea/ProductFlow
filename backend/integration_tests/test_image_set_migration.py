@@ -255,3 +255,42 @@ def test_generation_migration_preserves_populated_0039_and_original_guards(monke
         engine.dispose()
         monkeypatch.setenv("DATABASE_URL", original_url)
         get_settings.cache_clear()
+
+
+def test_result_migration_preserves_all_preexisting_history(monkeypatch):
+    data = manifest()
+    original_url = get_settings().database_url
+    database = next(name for name in data["databases"] if name.endswith("_image_sets"))
+    target = make_url(original_url).set(database=database)
+    engine = sa.create_engine(target)
+    evidence = Path(data["run_root"]) / "evidence/image-set-result-legacy-migration.json"
+    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+    monkeypatch.setenv("DATABASE_URL", target.render_as_string(hide_password=False))
+    get_settings.cache_clear()
+    try:
+        if evidence.exists():
+            report = json.loads(evidence.read_text(encoding="utf-8"))
+            assert history_hashes(engine, report["columns"]) == report["after"]
+            return
+        with engine.connect() as connection:
+            assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == "20261202_0040"
+            guard = connection.scalar(sa.text(
+                "SELECT pg_get_functiondef(oid) FROM pg_proc WHERE proname='m102_composition_guard'",
+            ))
+        columns = {name: [column["name"] for column in sa.inspect(engine).get_columns(name)]
+                   for name in sa.inspect(engine).get_table_names() if name != "alembic_version"}
+        before = history_hashes(engine, columns)
+        command.upgrade(config, "20261202_0041")
+        after = history_hashes(engine, columns)
+        assert before == after
+        with engine.connect() as connection:
+            assert connection.scalar(sa.text(
+                "SELECT pg_get_functiondef(oid) FROM pg_proc WHERE proname='m102_composition_guard'",
+            )) == guard
+        evidence.write_text(json.dumps({"columns": columns, "before": before, "after": after,
+                                       "from": "20261202_0040", "to": "20261202_0041"}, indent=2), encoding="utf-8")
+    finally:
+        engine.dispose()
+        monkeypatch.setenv("DATABASE_URL", original_url)
+        get_settings.cache_clear()

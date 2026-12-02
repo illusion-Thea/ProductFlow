@@ -8,7 +8,7 @@ from productflow_backend.application.composition.resources import read_base, rea
 from productflow_backend.application.execution.submission import accept_operation
 from productflow_backend.application.image_sets.analysis import require_execution_enabled
 from productflow_backend.application.image_sets.drafts import lock_image_set
-from productflow_backend.application.image_sets.generation import get_generation
+from productflow_backend.application.image_sets.generation import activate_generation, get_generation
 from productflow_backend.application.image_sets.generation_queries import get_composite
 from productflow_backend.application.image_sets.rendering import COPY_LANGUAGES, create_overlay_layers, image_set_owner
 from productflow_backend.domain.composition import CompositionError
@@ -168,12 +168,13 @@ def confirm_draft(
         raise ExecutionConflict("所选成品来源尚未结束，请先处理当前操作")
     if has_blocking_item_operation(session, source_operation):
         raise ExecutionConflict("此图片位置仍有未处理操作，请先核对")
+    activate_generation(session, get_generation(session, root_id, draft.image_set_generation_id))
     text_id, layout_id = create_overlay_layers(session, source_operation, snapshot, actor)
     snapshot.update(text_layer_version_id=text_id, layout_version_id=layout_id)
     operation, _ = accept_operation(
         session, kind="local_composition", purpose="revision", source_kind="image_set", **image_set_owner(draft),
         snapshot={"composition": snapshot, "provider": source_operation.input_snapshot_json.get("provider", {})},
-        authorization={"actor_kind": "shared_admin", "actor_label": actor, "access": "shared_verified_login"},
+        authorization={**source_operation.authorization_snapshot_json, "actor_label": actor},
         retry_of=source_attempt, parent_operation_id=source_operation.id, stage_kinds=[("compose", "local_compose")],
     )
     position = session.get(ImageSetGenerationItem, draft.image_set_generation_item_id)

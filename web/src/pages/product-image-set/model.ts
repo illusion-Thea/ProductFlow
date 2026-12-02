@@ -64,8 +64,8 @@ export function linkedDimension(value: string, numerator: number, denominator: n
   if (!/^\d+$/.test(value) || denominator <= 0) return "";
   return String(Math.round(Number(value) * numerator / denominator));
 }
-export function validImage(file: Pick<File, "type" | "size">, maxBytes = 25 * 1024 * 1024) {
-  return ["image/png", "image/jpeg", "image/webp"].includes(file.type) && file.size > 0 && file.size <= maxBytes;
+export function validImage(file: Pick<File, "type" | "size">) {
+  return ["image/png", "image/jpeg", "image/webp"].includes(file.type) && Number.isFinite(file.size) && file.size > 0;
 }
 export function updateFeedback(item: ResultItem, feedback: Feedback): ResultItem {
   return { ...item, versions: item.versions.map((version) => version.id === item.selected ? { ...version, feedback } : version) };

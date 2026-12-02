@@ -125,8 +125,7 @@ def prepare_assets(image_set_id: str, key: str, uploads: list[EvidenceUpload]) -
     storage = LocalStorage()
     records = []
     for index, upload in enumerate(uploads):
-        normalized = normalize_evidence(upload.content, max_pixels=settings.upload_max_pixels,
-                                        max_input_bytes=settings.image_set_upload_max_bytes)
+        normalized = normalize_evidence(upload.content, max_pixels=settings.image_set_upload_max_pixels)
         asset_id = str(uuid5(NAMESPACE_URL, f"image-set:{image_set_id}:{key}:{index}"))
         base = f"artifacts/image-sets/{image_set_id}/inputs/{asset_id}"
         suffix = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}[upload.mime_type]

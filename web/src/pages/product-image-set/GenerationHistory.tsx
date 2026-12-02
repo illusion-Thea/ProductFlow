@@ -2,10 +2,14 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { Alert, Button, Card, Drawer, Empty, Flex, Image, Spin, Tag, Typography } from "antd";
 import { api } from "../../lib/api";
 import { useI18n } from "../../lib/preferences";
-import type { ImageSetComposite } from "../../lib/types";
+import type { ImageSetComposite, ImageSetFeedback } from "../../lib/types";
+import { ResultFeedbackActions } from "./ResultFeedbackActions";
 
-interface Props { id: string; itemId: string; onClose: () => void; onSelect: (composite: ImageSetComposite) => void }
-export function GenerationHistory({ id, itemId, onClose, onSelect }: Props) {
+interface Props { id: string; itemId: string; roundId?: string; onClose: () => void; onSelect: (composite: ImageSetComposite) => void;
+  onSelectRound: (composite: ImageSetComposite) => void;
+  disabled: boolean; onFeedback: (composite: ImageSetComposite, feedback: ImageSetFeedback) => void;
+  onAudit: (composite: ImageSetComposite) => void }
+export function GenerationHistory({ id, itemId, roundId, onClose, onSelect, onSelectRound, disabled, onFeedback, onAudit }: Props) {
   const { t } = useI18n();
   const query = useInfiniteQuery({ queryKey: ["image-set-composites", id, itemId], initialPageParam: 0, retry: false,
     queryFn: ({ pageParam }) => api.listImageSetComposites(id, itemId, pageParam),
@@ -22,9 +26,13 @@ export function GenerationHistory({ id, itemId, onClose, onSelect }: Props) {
         <Image src={api.toApiUrl(version.preview_url)} width={140} alt={t("sets.generation.preview")} preview={false} />
         <Flex vertical gap="small" style={{ minWidth: 0 }}>
           <Typography.Text>{new Date(version.created_at).toLocaleString("zh-CN")}</Typography.Text>
+          <Tag>{version.width} × {version.height}</Tag>
+          <Tag>{t(version.generation_id === roundId ? "sets.result.thisRound" : "sets.result.anotherRound")}</Tag>
           <Typography.Paragraph style={{ whiteSpace: "pre-wrap" }}>{version.copy || t("sets.generation.copyEmpty")}</Typography.Paragraph>
           {version.is_late && <Tag>{t("sets.generation.late")}</Tag>}
+          <ResultFeedbackActions composite={version} disabled={disabled} onFeedback={onFeedback} onHistory={onAudit} />
           <Button onClick={() => onSelect(version)}>{t("sets.generation.preview")}</Button>
+          {version.generation_id !== roundId && <Button onClick={() => onSelectRound(version)}>{t("sets.result.openRound")}</Button>}
           <Button href={api.toApiUrl(version.download_url)} download>{t("sets.generation.download")}</Button>
         </Flex>
       </Flex>

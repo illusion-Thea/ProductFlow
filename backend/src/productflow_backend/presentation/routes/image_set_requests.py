@@ -52,10 +52,14 @@ def check_route(route: str) -> None:
         if len(parts) == 5 and parts[2] == "generations" and parts[4] == "cancel":
             UUID(parts[3])
             return
-        if len(parts) == 5 and ((parts[2] == "composites" and parts[4] == "edit") or (
-            parts[2] == "compositions" and parts[4] in {"update", "preflight", "confirm"}
+        if len(parts) == 5 and ((parts[2] == "composites" and parts[4] in {"edit", "feedback", "image-revisions"}) or (
+            parts[2] in {"compositions", "image-revisions"} and parts[4] in {"update", "preflight", "confirm"}
         )):
             UUID(parts[3])
+            return
+        if len(parts) == 7 and parts[2] == "generations" and parts[4] == "items" and parts[6] == "selection":
+            UUID(parts[3])
+            UUID(parts[5])
             return
         if len(parts) == 6 and parts[2] == "generations" and parts[5] in {
             "cancel", "retry", "close-wait", "resume-local", "end-local",

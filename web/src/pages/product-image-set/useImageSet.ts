@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../../lib/api";
 import { executionErrorMessage } from "../../lib/executionErrors";
-import { compositionPointerKey, isCompositionDraft } from "../../lib/imageSetGenerationContracts";
+import { compositionPointerKey, isCompositionDraft, isRevisionDraft, revisionPointerKey } from "../../lib/imageSetGenerationContracts";
 import { useI18n } from "../../lib/preferences";
 import type { ImageSetAction, ImageSetDetail, ImageSetDraft, ImageSetStatus } from "../../lib/types";
 import { createDraft, INFO_FIELDS, validCounts, validImage } from "./model";
@@ -141,7 +141,6 @@ export function useImageSet() {
     perform(async () => {
       setUploading(true);
       try {
-        const maximum = runtime.data?.image_set_upload_max_bytes ?? 25 * 1024 * 1024;
         const maxAssets = runtime.data?.image_set_max_assets ?? 6;
         const selected = replace ? files.slice(0, 1) : files;
         if (!selected.length) return;
@@ -151,15 +150,9 @@ export function useImageSet() {
         await uploadOneByOne(record, selection, {
           validate: async (file, current) => {
             if (!replace && current.assets.length >= maxAssets) throw new Error(t("sets.runtimeFileLimit", { count: maxAssets }));
-            if (!validImage(file, maximum)) throw new Error(t("sets.runtimeFileInvalid", { name: file.name, mb: maximum / 1024 / 1024 }));
-            let bitmap: ImageBitmap;
-            try { bitmap = await createImageBitmap(file); }
-            catch { throw new Error(t("sets.imageDecodeFailed")); }
-            const pixels = bitmap.width * bitmap.height;
-            bitmap.close();
-            if (pixels > (runtime.data?.upload_max_pixels ?? 16000000)) throw new Error(t("sets.pixelLimit", {
-              max: runtime.data?.upload_max_pixels ?? 16000000,
-            }));
+            if (!validImage(file)) throw new Error(t("sets.runtimeFileInvalid", { name: file.name }));
+            // The backend checks decoded content and the image-set-specific pixel ceiling.
+            // Avoid allocating a full-size browser bitmap just to upload a high-resolution original.
           },
           submit: (current, file, replaceId) => api.uploadImageSetAssets(current, [file], replaceId),
           isUncertain: hasPendingWrite,
@@ -199,6 +192,8 @@ export function useImageSet() {
       const outcome = await api.resolveImageSetWrite();
       if (outcome.status === "committed" && outcome.response) {
         const record = outcome.response;
+        const revisionDraft = isRevisionDraft(record) ? record : "draft" in record && isRevisionDraft(record.draft) ? record.draft : null;
+        const compositionDraft = isCompositionDraft(record) ? record : "draft" in record && isCompositionDraft(record.draft) ? record.draft : null;
         if ("assets" in record && "draft" in record) {
           const cached = queryClient.getQueryData<ImageSetDetail>(["image-set", record.id]);
           const current = cached && cached.row_version > record.row_version ? cached : record;
@@ -207,8 +202,12 @@ export function useImageSet() {
           else if (!editor.dirty) adopt(current);
           void queryClient.invalidateQueries({ queryKey: ["image-set", record.id] });
           void queryClient.invalidateQueries({ queryKey: ["image-set-status", record.id] });
-        } else if (isCompositionDraft(record) || ("draft" in record && isCompositionDraft(record.draft))) {
-          const draft = isCompositionDraft(record) ? record : record.draft;
+        } else if (revisionDraft) {
+          const draft = revisionDraft;
+          queryClient.setQueryData(["image-set-revision", draft.image_set_id, draft.id], draft);
+          sessionStorage.setItem(revisionPointerKey(draft.image_set_id, draft.source_composite.id), draft.id);
+        } else if (compositionDraft) {
+          const draft = compositionDraft;
           queryClient.setQueryData(["image-set-composition", draft.image_set_id, draft.id], draft);
           sessionStorage.setItem(compositionPointerKey(draft.image_set_id, draft.source_composite_id), draft.id);
         } else if ("image_set_id" in record) {
@@ -221,7 +220,8 @@ export function useImageSet() {
       }
       const rootId = intent?.route.split(":")[1];
       if (rootId && rootId !== "create") {
-        for (const key of ["image-set-generations", "image-set-generation", "image-set-generation-status", "image-set-composites", "image-set-composition"]) {
+        for (const key of ["image-set-generations", "image-set-generation", "image-set-generation-status", "image-set-composites", "image-set-composition",
+          "image-set-active-generation", "image-set-composite", "image-set-feedback-history", "image-set-selection-history", "image-set-revision"]) {
           void queryClient.invalidateQueries({ queryKey: [key, rootId] });
         }
       }

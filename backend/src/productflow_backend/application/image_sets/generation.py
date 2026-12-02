@@ -61,6 +61,19 @@ def require_round_available(session: Session, root_id: str) -> None:
         raise ExecutionConflict("请先等待本轮结束、处理待恢复操作或取消本轮，再开始整套新一轮")
 
 
+def activate_generation(session: Session, generation: ImageSetGeneration) -> None:
+    """Caller holds the root lock; accepting more work reactivates exactly this round."""
+    if generation.cancel_requested_at:
+        raise ExecutionConflict("已取消的轮次不能恢复，请从成功图创建单张新修订轮")
+    if session.scalar(select(ImageSetGeneration.id).where(
+        ImageSetGeneration.image_set_id == generation.image_set_id, ImageSetGeneration.state == "active",
+        ImageSetGeneration.id != generation.id,
+    )):
+        raise ExecutionConflict("另一轮仍在执行，请等待结束后再继续此轮")
+    generation.state = "active"
+    generation.status_version += 1
+
+
 def prepare_generation(session: Session, root_id: str, expected_version: int, plan_id: str, language: str) -> dict:
     require_execution_enabled()
     root = get_image_set(session, root_id)

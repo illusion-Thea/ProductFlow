@@ -46,7 +46,7 @@ export const imageSetGenerationMessages = {
   "sets.generation.closeWaitBody": "请求仍记为未知，费用不会归零。迟到结果保留在历史中，不会自动继续排版。",
   "sets.generation.costUnknown": "费用未确认",
   "sets.generation.request": "请求编号",
-  "sets.generation.readOnly": "已取消轮次保留为历史，可预览和下载。",
+  "sets.generation.readOnly": "已取消轮次保留为历史，可下载、反馈或选择当前成品；继续修改画面会创建单张新修订轮。",
   "sets.layout.title": "文字布局",
   "sets.layout.missing": "此旧方案尚无文字布局。可手动设置，或重新策划并选用包含布局的新方案。",
   "sets.layout.add": "设置此图布局",

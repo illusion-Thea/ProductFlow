@@ -600,8 +600,8 @@ export interface ConfigResponse {
 }
 
 export interface RuntimeConfig {
-  image_set_upload_max_bytes: number;
   image_set_max_assets: number;
+  image_set_upload_max_pixels: number;
   image_set_info_max_length: number;
   upload_max_pixels: number;
   image_session_prompt_max_length: number;

@@ -71,6 +71,12 @@ def main() -> int:
     if args.action in {"ui", "ui-planning", "ui-generation"}:
         script = {"ui": "image_set_ui_regression.mjs", "ui-planning": "image_set_plan_ui_regression.mjs",
                   "ui-generation": "image_set_generation_ui_regression.mjs"}[args.action]
+        if args.action == "ui":
+            from PIL import Image
+
+            # Actual pixels above the legacy 16 MP ceiling, with no file-size padding.
+            with Image.new("RGB", (6000, 4000), (120, 60, 150)) as image:
+                image.save(root / "tmp/high-resolution.png", format="PNG")
         command = [str(verification.binary_root() / "node-v22.23.5-win-x64/node.exe"),
                    str(verification.WORKSPACE / "scripts" / script)]
         result = verification.run_supervised_browser(data, command, verification.WORKSPACE,

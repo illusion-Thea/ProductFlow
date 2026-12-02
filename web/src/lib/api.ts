@@ -2,6 +2,8 @@ import { normalizeApiErrorDetail } from "./apiErrors";
 import { beginImageSetIntent, clearImageSetIntent, isImageSetWriteResponse, readImageSetIntent } from "./imageSetIntent";
 import type { ImageSetDraft, ImageSetDetail, ImageSetSummary, ImageSetStatus, ImageSetAccepted, ImageSetAction, ImageSetAnalysis } from "./types";
 import type { ImageSetPlanEdit, ImageSetPlanResponse, ImageSetPlanVersion } from "./types";
+import type { ImageSetFeedback, ImageSetFeedbackEvent, ImageSetFeedbackResponse, ImageSetSelection,
+  ImageSetSelectionEvent, ImageSetRevisionDraft, ImageSetRevisionInput, ImageSetRevisionAccepted } from "./types";
 import type { ImageSetGeneration, ImageSetGenerationSummary, ImageSetGenerationStatus, ImageSetImageOperation,
   ImageSetGenerationAction, ImageSetComposite, ImageSetCompositionDraft, ImageSetCompositionInput, ImageSetCompositionAccepted } from "./types";
 import { clearExecutionIntent, executionIntent, executionPayloadHash, readExecutionIntent } from "./executionIntent";
@@ -56,7 +58,8 @@ import type {
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") ?? "";
 type ImageSetWriteResult = ImageSetDetail | ImageSetAccepted | ImageSetPlanResponse | ImageSetGeneration
-  | ImageSetCompositionDraft | ImageSetCompositionAccepted;
+  | ImageSetCompositionDraft | ImageSetCompositionAccepted | ImageSetFeedbackResponse | ImageSetSelection
+  | ImageSetRevisionDraft | ImageSetRevisionAccepted;
 export const verificationEnvironment = import.meta.env.VITE_VERIFICATION_ENVIRONMENT_ID as string | undefined;
 
 export class ApiError extends Error {
@@ -326,6 +329,9 @@ export const api = {
   getImageSetGenerationStatus(id: string, round: string): Promise<ImageSetGenerationStatus> {
     return request(`/api/image-sets/${id}/generations/${round}/status`);
   },
+  getActiveImageSetGeneration(id: string): Promise<ImageSetGenerationStatus | null> {
+    return request(`/api/image-sets/${id}/generations/active`);
+  },
   generateImageSet(current: ImageSetDetail, planId: string, acknowledge = false): Promise<ImageSetGeneration> {
     return imageSetWrite(`/api/image-sets/${current.id}/generations`, `image_sets:${current.id}:generations`, {
       expected_row_version: current.row_version, plan_version_id: planId, language: current.draft.language,
@@ -348,6 +354,40 @@ export const api = {
   },
   getImageSetComposite(id: string, compositeId: string): Promise<ImageSetComposite> {
     return request(`/api/image-sets/${id}/composites/${compositeId}`);
+  },
+  setImageSetFeedback(id: string, composite: ImageSetComposite, feedback: ImageSetFeedback): Promise<ImageSetFeedbackResponse> {
+    return imageSetWrite(`/api/image-sets/${id}/composites/${composite.id}/feedback`,
+      `image_sets:${id}:composites:${composite.id}:feedback`, { expected_feedback_version: composite.feedback_version, feedback }, "PUT");
+  },
+  selectImageSetComposite(id: string, roundId: string, positionId: string, version: number, compositeId: string | null): Promise<ImageSetSelection> {
+    return imageSetWrite(`/api/image-sets/${id}/generations/${roundId}/items/${positionId}/selection`,
+      `image_sets:${id}:generations:${roundId}:items:${positionId}:selection`, { expected_selection_version: version, composite_id: compositeId }, "PUT");
+  },
+  imageSetFeedbackHistory(id: string, compositeId: string, offset = 0): Promise<ImageSetFeedbackEvent[]> {
+    return request(`/api/image-sets/${id}/composites/${compositeId}/feedback-history?offset=${offset}&limit=20`);
+  },
+  imageSetSelectionHistory(id: string, roundId: string, positionId: string, offset = 0): Promise<ImageSetSelectionEvent[]> {
+    return request(`/api/image-sets/${id}/generations/${roundId}/items/${positionId}/selection-history?offset=${offset}&limit=20`);
+  },
+  createImageSetRevision(id: string, compositeId: string): Promise<ImageSetRevisionDraft> {
+    return imageSetWrite(`/api/image-sets/${id}/composites/${compositeId}/image-revisions`,
+      `image_sets:${id}:composites:${compositeId}:image-revisions`, {});
+  },
+  getImageSetRevision(id: string, draftId: string): Promise<ImageSetRevisionDraft> {
+    return request(`/api/image-sets/${id}/image-revisions/${draftId}`);
+  },
+  saveImageSetRevision(draft: ImageSetRevisionDraft, input: ImageSetRevisionInput): Promise<ImageSetRevisionDraft> {
+    return imageSetWrite(`/api/image-sets/${draft.image_set_id}/image-revisions/${draft.id}`,
+      `image_sets:${draft.image_set_id}:image-revisions:${draft.id}:update`, { ...input, expected_draft_version: draft.row_version }, "PATCH");
+  },
+  preflightImageSetRevision(draft: ImageSetRevisionDraft): Promise<ImageSetRevisionDraft> {
+    return imageSetWrite(`/api/image-sets/${draft.image_set_id}/image-revisions/${draft.id}/preflight`,
+      `image_sets:${draft.image_set_id}:image-revisions:${draft.id}:preflight`, { expected_draft_version: draft.row_version });
+  },
+  confirmImageSetRevision(draft: ImageSetRevisionDraft, acknowledge: boolean): Promise<ImageSetRevisionAccepted> {
+    return imageSetWrite(`/api/image-sets/${draft.image_set_id}/image-revisions/${draft.id}/confirm`,
+      `image_sets:${draft.image_set_id}:image-revisions:${draft.id}:confirm`, { expected_draft_version: draft.row_version,
+        input_sha256: draft.input_sha256, acknowledge_possible_duplicate_charge: acknowledge });
   },
   editImageSetComposite(id: string, compositeId: string): Promise<ImageSetCompositionDraft> {
     return imageSetWrite(`/api/image-sets/${id}/composites/${compositeId}/edit`, `image_sets:${id}:composites:${compositeId}:edit`, {});
