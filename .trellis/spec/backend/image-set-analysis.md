@@ -42,11 +42,23 @@ Languages: `zh/ms/id/fil`; analysis and UI are Chinese. Changing metadata does n
 Effective count can be zero while drafting and cannot exceed ten. Main/detail dimensions are
 separate, integer multiples of 16, minimum 512 and within the runtime maximum. No silent resizing.
 
-`image_set_upload_max_bytes` defaults to 25 MiB, `image_set_max_assets` to 6,
-`image_set_info_max_length` to 16000. Runtime DTOs expose these and `upload_max_pixels`.
+`image_set_max_assets` defaults to 6 and `image_set_info_max_length` to 16000. Runtime DTOs expose
+these and `image_set_upload_max_pixels` (default and maximum 80,000,000). The legacy
+`upload_max_pixels` remains independent for other upload paths. Original image-set files have no byte-size ceiling (user update,
+2026-12-02). Retired `image_set_upload_max_bytes` environment/DB values are ignored; settings imports
+accept and omit that legacy key. It is absent from current settings/runtime/export DTOs.
+Only the image-set asset route calls `read_validated_image_upload(..., enforce_byte_limit=False,
+max_pixels=settings.image_set_upload_max_pixels)`;
+all other callers retain their raw-byte limits. `process_upload_image(content, max_pixels=...,
+max_output_bytes=...)` has no raw-byte limit argument. The Compose Nginx exception is scoped to
+`/api/image-sets/{id}/assets`; other paths retain the existing 20m request cap.
 PNG/JPEG/WebP must match actual format, be single-frame, and satisfy pixel limits. Keep immutable
 original bytes and EXIF-normalized PNG bytes/hashes. The upload processor limits the final PNG to
-10 MiB, preserving alpha and proportionally downscaling when necessary, without cropping. Persist
+10 MiB. Encode at original dimensions first; do not downscale merely for exceeding the old 16 MP
+ceiling. Preserve alpha; proportionally downscale only when PNG bytes exceed the cap, without cropping.
+Within the eight-encode work bound, refine toward the cap and keep the largest passing dimensions found;
+every resize samples the original pixels. Avoid redundant full-resolution copies when normalizing.
+Old settings exports without the new pixel key preserve its current effective value on import. Persist
 actual original/processed byte sizes, dimensions and resized flag. Do not re-encode processor output:
 preview, hash and analysis must use these exact final bytes. Replacing/removing an active input retains its
 historical record and bytes. Provider limits also apply to the normalized input and total request.
@@ -88,7 +100,8 @@ Local recovery uses the original raw bytes/attempt and a finite deadline; it add
 | Anonymous/public-only cookie | 401, no record/image access |
 | Same key + changed payload, stale row version, active analysis edit | 409; preserve UI draft |
 | Invalid structure/dimensions/count/source | 400/422; no implicit normalization |
-| Upload exceeds dedicated byte limit | 413; other modules retain their limits |
+| Valid original exceeds 25 MiB | Accept and process to PNG <=10 MiB; retain original bytes |
+| Invalid format, animation, empty or excessive pixels | Reject; the raw-byte exemption does not bypass image validation |
 | Missing/changed provider, image hash mismatch, quota exhausted before dispatch | No model call; actionable blocked status |
 | 429 / 401–403 / other received rejection | Retained response, failed operation, safe Chinese explanation |
 | Possible dispatch followed by timeout/5xx | Unknown, no automatic paid retry/refund |
@@ -106,7 +119,11 @@ Local recovery uses the original raw bytes/attempt and a finite deadline; it add
 ## 6. Tests Required
 
 - `tests/test_image_sets.py`: verified auth, contracts, idempotency/version conflicts, uploads/EXIF/history;
-  JPEG expansion past 10 MiB must yield a bounded PNG shared byte-for-byte by storage, preview and analysis.
+  JPEG expansion past 10 MiB and real encoded PNG input above 25 MiB must yield a bounded PNG shared
+  byte-for-byte by storage, preview and analysis. Retired env/DB caps must not affect uploads;
+  unrelated product uploads still return 413 at their configured byte limit.
+  Actual 17 MP and exact 80 MP inputs whose PNG fits retain full dimensions; a smaller independent
+  image-set pixel setting is enforced without changing other paths. Above-limit headers fail before decoding.
 - `tests/test_upload_processing.py`: pure processor formats, metadata/alpha/orientation, bounded resizing
   and concurrent global-setting invariants; synchronize this upload-owned module by its published hash.
 - `tests/test_image_set_analysis.py`: single dispatch, cancel races, provenance, raw/usage retention,
@@ -124,3 +141,6 @@ Wrong: HTTP route calls the provider, then overwrites current draft fields when 
 
 Correct: HTTP accepts immutable work and returns 202; worker stores evidence and materializes under
 the root lock only when the accepted operation/revision is still current. Cancelled results remain history.
+
+Wrong: remove only the uploader's 25 MiB label while the controller, HTTP reader, processor or proxy rejects it.
+Correct: admit originals end-to-end and apply the size cap to the final normalized PNG before preview/model use.

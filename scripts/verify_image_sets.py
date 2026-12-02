@@ -69,6 +69,11 @@ def main() -> int:
     if args.action == "test":
         return verification.run_command(data, ["python", "-m", "pytest", "-q", *args.tests, *extra])
     if args.action == "ui":
+        from PIL import Image
+
+        # Actual pixels above the legacy 16 MP ceiling, with no file-size padding.
+        with Image.new("RGB", (6000, 4000), (120, 60, 150)) as image:
+            image.save(root / "tmp/high-resolution.png", format="PNG")
         command = [str(verification.binary_root() / "node-v22.23.5-win-x64/node.exe"),
                    str(verification.WORKSPACE / "scripts/image_set_ui_regression.mjs")]
         result = verification.run_supervised_browser(data, command, verification.WORKSPACE,

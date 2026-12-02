@@ -4,7 +4,7 @@
 
 上传分支基于 `develop` 的 `416609413a989a307a64e32000192d977eda12f8`。本次交付包含上传模块及与 AI 基础实现的集成验证；实际长期分支晋级另行绑定 PR/source/base SHA 确认。
 
-用户确认的规则：最多 6 张；原文件上限 25 MiB；服务端将预览和分析工作副本处理为不超过 10 MiB 的 PNG，保留透明和正确方向，必要时等比例缩小、不裁剪。原始文件由 AI 的存储流程保留。
+当前规则（2026-12-02 用户更新）：最多 6 张，原图默认最高 8000 万像素；原文件不设字节上限，超过 25 MiB 也由服务端处理；预览和分析工作副本为不超过 10 MiB 的 PNG，保留透明和正确方向，必要时等比例缩小、不裁剪。原始文件由 AI 的存储流程保留。以下首阶段验收数字对应当时版本，本次限制修复另行验证。
 
 空态为虚线框内的本地上传主按钮、并排作品库/商品库入口及容量说明。有图后显示约 80 px 的紧凑缩略图，每行最多三张并自然换行，下方提供继续上传和清空。第一张下方标“主图”，其余为补充图。悬浮和键盘聚焦显示预览、删除；预览打开暗色遮罩大图，删除直接执行。删除首张后，剩余第一张为主图。作品库和商品库仅展示示例、搜索和空态，不导入真实素材。
 
@@ -21,9 +21,9 @@
 
 ### 图片处理接线
 
-`process_upload_image(content, max_pixels=..., max_input_bytes=..., max_output_bytes=...)` 返回 `ProcessedUploadImage`：`content`、`width`、`height`、`original_size`、`resized`、`mime_type="image/png"`，以及由实际内容计算的 `processed_size` 属性。
+`process_upload_image(content, max_pixels=..., max_output_bytes=...)` 返回 `ProcessedUploadImage`：`content`、`width`、`height`、`original_size`、`resized`、`mime_type="image/png"`，以及由实际内容计算的 `processed_size` 属性。
 
-`UploadProcessingError(ValueError)` 提供稳定分类：`empty_image`、`input_too_large`、`invalid_image`、`unsupported_format`、`animated_image`、`pixel_limit`、`output_too_large`。调用方负责 HTTP 映射和运行时限额。直接保存返回的 PNG；再次编码会改变容量和哈希。原图、工作副本各自的元数据必须与真实字节一致。
+`UploadProcessingError(ValueError)` 分类为：`empty_image`、`invalid_image`、`unsupported_format`、`animated_image`、`pixel_limit`、`output_too_large`。原图字节上限取消后不再产生 `input_too_large`。调用方负责 HTTP 映射和运行时限额。直接保存返回的 PNG；再次编码会改变容量和哈希。原图、工作副本各自的元数据必须与真实字节一致。
 
 Python 3.12 的 `warnings.catch_warnings` 会修改进程全局过滤器；处理函数使用显式像素检查，不在并发请求中临时修改警告策略或 Pillow 全局配置。
 

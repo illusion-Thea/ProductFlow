@@ -121,7 +121,7 @@ function ImageSetWorkbench() {
               disabled: disabled || state.pending || state.conflict, disabledReason: state.uploadDisabledReason,
               busy: state.busy, request: state.uploadRequest, onRetry: state.retryUpload, onDiscard: state.discardUpload,
               onResolve: state.resolveWrite, onClear: state.clearAssets, clearing: state.clearing,
-              maxAssets: state.runtime?.image_set_max_assets, maxBytes: state.runtime?.image_set_upload_max_bytes }}
+              maxAssets: state.runtime?.image_set_max_assets, maxPixels: state.runtime?.image_set_upload_max_pixels }}
             infoMaxLength={state.runtime?.image_set_info_max_length}
             onSize={setSizeGroup} onExpand={() => setInfoDraft({ ...draft.info })} />
         </div>

@@ -36,7 +36,7 @@ export interface ProductImageUploadPanelProps {
   busy?: boolean;
   disabledReason?: string;
   maxAssets?: number;
-  maxBytes?: number;
+  maxPixels?: number;
   request?: UploadRequestState;
   /** Retry/continue a definite failed queue item; omit index to retry all through the page. */
   onRetry?: (index?: number) => void;

@@ -132,7 +132,8 @@ async def upload_assets(
     uploads = []
     for image in images:
         upload = await read_validated_image_upload(
-            image, fallback_filename="image.png", max_bytes=settings.image_set_upload_max_bytes
+            image, fallback_filename="image.png", enforce_byte_limit=False,
+            max_pixels=settings.image_set_upload_max_pixels,
         )
         if len(upload.filename) > 255:
             raise HTTPException(400, "素材文件名最多 255 个字符")

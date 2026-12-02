@@ -14,7 +14,10 @@
 悬浮或键盘聚焦缩略图可预览和删除；“清空”逐张移除当前素材引用，遇到未知结果即暂停。
 核验清空结果后不会自动继续删除，原始文件和历史引用保留。
 
-原文件超过 10 MiB 时，确认画质风险后才上传原始文件；取消不提交。
+原文件不设单张字节上限，超过 25 MiB 也可上传。超过 10 MiB 时，确认画质风险后才上传原始文件；取消不提交。
+套图原图默认最高 8000 万像素（例如 10000 × 8000），通过独立配置 `image_set_upload_max_pixels` 管理。
+优先保持原分辨率；只有最终 PNG 超过 10 MiB 时才等比例缩小。原始 JPEG 小于 10 MiB 并不保证转成 PNG 后仍小于上限。
+原文件完整保留，其他上传入口的 `upload_max_pixels` 不受此项调整影响。
 服务器处理期间显示等待状态，完成后展示真实原始/处理后大小。切换套图会清除尚未确认的本地选图。
 作品库和商品库入口当前为明确标注的来源示例，导入功能尚未接通。
 
@@ -42,7 +45,6 @@ API、worker、publisher、scanner 必须使用同一数据库、存储、Redis 
 | `EXECUTION_RELEASE_ID` | 本轮软件执行版本 |
 | `EXECUTION_QUEUE_NAME` | 套图队列使用其 `.image_sets` 后缀 |
 | `EXECUTION_REDIS_NAMESPACE` | 与其他运行环境隔离 |
-| `IMAGE_SET_UPLOAD_MAX_BYTES` | `26214400`，25 MiB，套图专用 |
 | `IMAGE_SET_MAX_ASSETS` | `6` |
 | `IMAGE_SET_INFO_MAX_LENGTH` | `16000`，七段信息总长度 |
 
@@ -50,9 +52,14 @@ API、worker、publisher、scanner 必须使用同一数据库、存储、Redis 
 结构化 Responses 输出。profile 可用 `image_input_max_bytes`、`image_input_max_count`、
 `image_request_max_bytes` 表达更低的网关限制。受理分析后，代码不会二次压缩或换图绕过供应商限制。
 
-服务端保留原始文件（默认上限25MiB），工作PNG必须≤10MiB；保留透明背景和EXIF方向，必要时等比例缩小，
+服务端保留原始文件，使用 Pillow 将工作PNG处理到≤10MiB；保留透明背景和EXIF方向，必要时等比例缩小，
 不裁剪。预览和分析使用同一份最终PNG。上传窗口的独立缩略图组件通过控制器接入，
 其 API 调用、幂等收据、逐项失败队列和清空顺序仍由套图控制器管理。
+
+`IMAGE_SET_UPLOAD_MAX_BYTES` 已退役，已有环境变量和数据库设置不再生效，旧导出配置中的该键在导入时忽略。
+套图仍校验格式、静态帧和 `UPLOAD_MAX_PIXELS`；其他模块继续使用各自上传限制。
+Compose 的 Nginx 仅对 `/api/image-sets/{id}/assets` 取消请求体大小限制，其他路径保持 20m；
+外部另有反向代理时也需允许此路径传入原文件。模型请求继续校验最终工作副本和供应商限制。
 
 在已配置 Python 导入路径和环境的后端进程中分别运行：
 
