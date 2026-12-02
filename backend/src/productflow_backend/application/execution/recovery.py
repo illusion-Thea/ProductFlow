@@ -229,10 +229,10 @@ def settle_cancel(session, task: ProductionTask) -> None:
         task.cancelled_at = task.cancelled_at or utcnow()
 
 
-def scan_deadlines(now=None) -> int:
+def scan_deadlines(now=None, *, source_kind: str | None = None) -> int:
     from productflow_backend.application.execution.result_store import reconcile_spooled_results
 
-    reconciled = reconcile_spooled_results()
+    reconciled = reconcile_spooled_results(source_kind=source_kind)
     now = now or utcnow()
     factory = get_session_factory()
     # Unlocked candidate discovery; every mutation reacquires canonical root locks.
@@ -243,6 +243,8 @@ def scan_deadlines(now=None) -> int:
                 .join(ExecutionAttempt, ExecutionAttempt.id == ExecutionStage.attempt_id)
                 .join(ExecutionOperation, ExecutionOperation.id == ExecutionAttempt.operation_id)
                 .where(ExecutionStage.state.in_(["queued", "claimed", "dispatch_intent", "running", "unknown"]))
+                .where(ExecutionOperation.source_kind == source_kind if source_kind
+                       else ExecutionOperation.source_kind != "image_set")
                 .where(~((ExecutionStage.state == "unknown") & select(ModelCall.id).where(
                     ModelCall.stage_id == ExecutionStage.id, ModelCall.wait_closed_at.is_not(None),
                 ).exists()))
@@ -307,7 +309,9 @@ def scan_deadlines(now=None) -> int:
             project_task(session, operation)
     with factory() as session:
         cancelling = list(
-            session.scalars(select(ProductionTask.id).where(ProductionTask.business_state == "cancelling"))
+            session.scalars(select(ProductionTask.id).where(
+                ProductionTask.business_state == "cancelling", source_kind != "image_set",
+            ))
         )
     for identifier in cancelling:
         with factory() as session, session.begin():

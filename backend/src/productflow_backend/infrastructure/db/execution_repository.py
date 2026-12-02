@@ -27,6 +27,7 @@ from productflow_backend.infrastructure.db.execution_models import (
     ExecutionStage,
     RequestIdempotency,
 )
+from productflow_backend.infrastructure.db.image_set_models import ImageSet
 from productflow_backend.infrastructure.db.models import (
     ImageSession,
     ImageSessionGenerationTask,
@@ -70,6 +71,8 @@ def lock_operation(session: Session, operation_id: str) -> ExecutionOperation:
     capacity_lock(session)
     if operation.prototype_task_id:
         lock_task(session, operation.prototype_task_id)
+    elif operation.image_set_id:
+        locked(session, ImageSet, operation.image_set_id)
     elif operation.image_session_task_id:
         task = session.get(ImageSessionGenerationTask, operation.image_session_task_id)
         locked(session, ImageSession, task.session_id)

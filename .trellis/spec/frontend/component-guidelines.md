@@ -301,7 +301,8 @@ Pages provide data and mutations; the shared picker owns only presentational siz
 - Theme selection uses the shared preferences. UI is Chinese only and has no language selector.
 - `AntdProvider` uses the default light/dark algorithms. Test computed colors after transitions, as root theme attributes
   can change before the component animations finish.
-- Product image sets currently show `FeatureUnavailable`; opening that route makes no generation or business writes.
+- Product image sets use `ImageSetAccess` for verified shared login and the saved-draft/analysis contract in
+  [Image-Set Analysis](image-set-analysis.md). Opening the page does not submit analysis or generation.
 - On desktop resize, keep navigation reachable and let existing page scroll containers handle content below the fold.
 
 ## Scenario: Global gallery display page

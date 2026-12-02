@@ -1,0 +1,19 @@
+.product-image-upload-local,
+.product-image-upload-local .ant-upload {
+  display: block;
+  width: 100%;
+}
+
+.product-image-upload-sources {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.product-image-upload-sources .ant-btn {
+  min-width: 0;
+  padding-inline: 4px;
+}
+
+.product-image-upload-empty .product-image-upload-thumbnails {
+  display: none;
+}
