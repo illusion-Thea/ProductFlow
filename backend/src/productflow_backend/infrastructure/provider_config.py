@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from productflow_backend.config import Settings, build_settings_with_overrides
+from productflow_backend.config import Settings, build_settings_with_overrides, get_settings
 from productflow_backend.infrastructure.db.models import AppSetting, ProviderBinding, ProviderProfile
 from productflow_backend.infrastructure.db.session import get_session_factory
 
@@ -83,6 +86,64 @@ class ResolvedTextProviderConfig:
     provider_profile_id: str | None = None
     api_key: str | None = None
     base_url: str | None = None
+
+
+def text_credential_revision(profile: ProviderProfile) -> str:
+    value = f"{profile.id}:{profile.updated_at.isoformat()}:{profile.base_url}:{profile.api_key}"
+    return hmac.new(get_settings().session_secret.encode(), value.encode(), hashlib.sha256).hexdigest()
+
+
+def snapshot_text_analysis_provider(session: Session) -> dict[str, Any]:
+    """Freeze a real-capable text binding without persisting credentials or bootstrap side effects."""
+    from productflow_backend.domain.model_execution import ExecutionConflict
+
+    binding = _require_binding(session, TEXT_PURPOSE)
+    if binding.provider_kind not in {"mock", "openai"}:
+        raise ExecutionConflict("套图分析需要支持多模态 Responses 的文本供应商")
+    profile = None
+    if binding.provider_kind == "openai":
+        profile = _require_active_profile(binding)
+        _require_capability(profile, CAPABILITY_TEXT_RESPONSES)
+        if not profile.api_key:
+            raise ExecutionConflict("套图分析的文本供应商尚未配置密钥")
+        address = urlsplit(profile.base_url or "https://api.openai.com/v1")
+        if address.username or address.password or address.query or address.fragment:
+            raise ExecutionConflict("供应商地址不能包含凭据、查询参数或片段")
+    model = _require_text_value(binding.model_settings_json, "brief_model", "文案商品理解模型未配置",
+                                fallback_values=profile.default_models_json if profile else None)
+    config = profile.config_json or {} if profile else {}
+    # Gateways may advertise stricter limits. No resizing or hidden replacement of evidence.
+    limits = {}
+    for key, default, maximum in (
+        ("image_input_max_bytes", 25 * 1024 * 1024, 25 * 1024 * 1024),
+        ("image_request_max_bytes", 50 * 1024 * 1024, 512 * 1024 * 1024),
+        ("image_input_max_count", 6, 6),
+    ):
+        value = config.get(key, default)
+        if type(value) is not int or not 1 <= value <= maximum:
+            raise ExecutionConflict(f"供应商 {key} 配置无效")
+        limits[key] = value
+    return {
+        "binding_id": binding.id, "provider_kind": binding.provider_kind, "model": model,
+        "profile_id": profile.id if profile else None, "base_url": profile.base_url if profile else None,
+        "credential_revision_ref": text_credential_revision(profile) if profile else None,
+        "transport_kind": "real" if profile else "stub", "n": 1, "limits": limits,
+        "request_timeout_seconds": get_settings().image_set_analysis_timeout_seconds,
+        "max_output_tokens": 16384,
+    }
+
+
+def resolve_analysis_credentials(snapshot: dict[str, Any]) -> str:
+    """A changed/disabled credential blocks dispatch; never substitute a new binding."""
+    from productflow_backend.domain.model_execution import ExecutionConflict
+
+    with get_session_factory()() as session:
+        profile = session.get(ProviderProfile, snapshot["profile_id"])
+        if (profile is None or not profile.enabled or profile.archived_at is not None or not profile.api_key
+                or text_credential_revision(profile) != snapshot["credential_revision_ref"]):
+            raise ExecutionConflict("分析供应商配置已变化，请取消后重新分析")
+        _require_capability(profile, CAPABILITY_TEXT_RESPONSES)
+        return profile.api_key
 
 
 @dataclass(frozen=True, slots=True)

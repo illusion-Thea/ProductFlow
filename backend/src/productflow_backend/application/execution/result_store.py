@@ -30,6 +30,11 @@ from productflow_backend.infrastructure.storage import LocalStorage
 
 
 def project_task(session, operation: ExecutionOperation) -> None:
+    if operation.source_kind == "image_set":
+        from productflow_backend.application.image_sets.analysis import project_analysis
+
+        project_analysis(session, operation)
+        return
     if not operation.prototype_task_id:
         from productflow_backend.application.execution.legacy_materialization import project_legacy
 
@@ -146,13 +151,17 @@ def spool_result(permit: DispatchPermit, result: TransportResult) -> str:
     return spool
 
 
-def reconcile_spooled_results() -> int:
+def reconcile_spooled_results(*, source_kind: str | None = None) -> int:
     """Read local receipts only. Missing/invalid evidence never permits dispatch."""
     with get_session_factory()() as session:
         rows = session.execute(
             select(ModelCall, ExecutionStage)
             .join(ExecutionStage, ModelCall.stage_id == ExecutionStage.id)
+            .join(ExecutionAttempt, ExecutionAttempt.id == ExecutionStage.attempt_id)
+            .join(ExecutionOperation, ExecutionOperation.id == ExecutionAttempt.operation_id)
             .where(ModelCall.response_hash.is_(None), ModelCall.transport_started_at.is_not(None))
+            .where(ExecutionOperation.source_kind == source_kind if source_kind
+                   else ExecutionOperation.source_kind != "image_set")
             .order_by(ModelCall.created_at, ModelCall.id)
         ).all()
         permits = [
@@ -378,6 +387,11 @@ def execute_local(stage_id: str, generation: int) -> None:
             )
             return
         recovery.state, stage.state = "succeeded", "succeeded"
+        if operation.source_kind == "image_set":
+            from productflow_backend.application.image_sets.analysis import settle_analysis
+
+            settle_analysis(session, operation, attempt, stage, artifact, payload, late=late)
+            return
         if not late and artifact.asset_kind == "base_image" and operation.source_kind == "prototype":
             from productflow_backend.application.composition.execution import attach_to_base
 

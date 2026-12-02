@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Alert, Button, Drawer, Flex, Modal, Tag, Tooltip, Typography, theme } from "antd";
 import { ArrowRight, Plus } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
@@ -9,17 +9,27 @@ import { PlanDrawer } from "./product-image-set/PlanDrawer";
 import { ResultsPanel } from "./product-image-set/ResultsPanel";
 import { AssociationDialog, EditDrawer, HistoryDrawer, type EditDraft } from "./product-image-set/ResultDrawers";
 import { createDemoResults } from "./product-image-set/demo";
-import { addDemoVersion, buildPlans, createDraft, totalCount, updateFeedback, validCounts, validImage,
-  type Draft, type Group, type Info, type LocalImage, type Plan, type ResultItem } from "./product-image-set/model";
+import { addDemoVersion, buildPlans, totalCount, updateFeedback,
+  type Draft, type Group, type Info, type Plan, type ResultItem } from "./product-image-set/model";
+import { ImageSetAccess } from "./product-image-set/ImageSetAccess";
+import { useImageSet } from "./product-image-set/useImageSet";
+import { SavedSets } from "./product-image-set/SavedSets";
+import { AnalysisHistory } from "./product-image-set/AnalysisHistory";
 import "./product-image-set/productImageSet.css";
 
 export function ProductImageSetPage() {
+  return <ImageSetAccess><ImageSetWorkbench /></ImageSetAccess>;
+}
+
+function ImageSetWorkbench() {
   const { t } = useI18n();
   const { token } = theme.useToken();
-  const [draft, setDraft] = useState(createDraft);
-  const [images, setImages] = useState<LocalImage[]>([]);
-  const urls = useRef(new Set<string>());
-  const [error, setError] = useState("");
+  const state = useImageSet();
+  const { draft, images, error, setError, changeDraft } = state;
+  const disabled = state.busy || state.locked || !state.loaded;
+  const [modal, modalContext] = Modal.useModal();
+  const [savedOpen, setSavedOpen] = useState(false);
+  const [analysisHistoryOpen, setAnalysisHistoryOpen] = useState(false);
   const [sizeGroup, setSizeGroup] = useState<Group | null>(null);
   const [infoDraft, setInfoDraft] = useState<Info | null>(null);
   const [planOpen, setPlanOpen] = useState(false);
@@ -38,30 +48,15 @@ export function ProductImageSetPage() {
   const editKey = `${editId}:${editVersion?.id}`;
   const editDraft = editDrafts[editKey] ?? editVersion;
 
-  useEffect(() => {
-    const allocated = urls.current;
-    return () => { allocated.forEach((url) => URL.revokeObjectURL(url)); allocated.clear(); };
-  }, []);
-
-  function release(image: LocalImage) { URL.revokeObjectURL(image.url); urls.current.delete(image.url); }
-  function acceptFiles(files: File[], replace?: string) {
-    const invalid = files.find((file) => !validImage(file));
-    if (invalid) { setError(t("sets.fileInvalid", { name: invalid.name })); return; }
-    const capacity = replace ? 1 : 6 - images.length;
-    setError(files.length > capacity ? t("sets.fileLimit") : "");
-    const additions = files.slice(0, capacity).map((file) => {
-      const url = URL.createObjectURL(file); urls.current.add(url);
-      return { id: crypto.randomUUID(), file, url };
-    });
-    if (replace && additions[0]) {
-      const previous = images.find((image) => image.id === replace);
-      if (previous) release(previous);
-      setImages(images.map((image) => image.id === replace ? additions[0] : image));
-    } else setImages([...images, ...additions]);
+  async function confirmDiscard() {
+    return !state.dirty || await modal.confirm({ title: t("sets.discardDraftTitle"), content: t("sets.discardDraftBody"),
+      okText: t("sets.done"), cancelText: t("sets.cancel") });
   }
-  function changeDraft(next: Draft) {
-    if (!validCounts(next)) { setError(t("sets.limit")); return; }
-    setError(""); setDraft(next);
+  async function analyze() {
+    const acknowledge = Boolean(state.status?.has_uncertain_request);
+    if (acknowledge && !await modal.confirm({ title: t("sets.duplicateTitle"), content: t("sets.duplicateBody"),
+      okText: t("sets.duplicateConfirm"), cancelText: t("sets.cancel") })) return;
+    state.analyze(acknowledge);
   }
   function toggleDemo() {
     if (!demo && !results.length) setResults(createDemoResults(t, {
@@ -73,11 +68,12 @@ export function ProductImageSetPage() {
     setResults((current) => current.map((item) => item.id === id ? { ...item, selected } : item));
   }
   function reset() {
-    images.forEach(release); setImages([]); setDraft(createDraft()); setPlansByLanguage({});
+    state.selectSet(null); setPlansByLanguage({});
     setError(""); setResetOpen(false); setDemo(false); setResults([]); setEditDrafts({});
   }
 
   return <div className="set-page" style={{ background: token.colorBgLayout, color: token.colorText }}>
+    {modalContext}
     <PageHeader breadcrumbs={t("sets.title")} />
     <div className="set-workspace">
       <aside className="set-config" aria-label={t("sets.title")} style={{ background: token.colorBgContainer,
@@ -88,15 +84,52 @@ export function ProductImageSetPage() {
           </Flex>
           <Typography.Paragraph type="secondary">{t("sets.subtitle")}</Typography.Paragraph>
           <Alert type="info" showIcon title={t("sets.previewNotice")} style={{ marginBottom: token.marginLG }} />
-          <ConfigurationPanel draft={draft} images={images} onDraft={changeDraft} onFiles={acceptFiles}
-            onRemove={(id) => { const image = images.find((entry) => entry.id === id); if (image) release(image); setImages(images.filter((entry) => entry.id !== id)); }}
+          <Flex vertical gap="small" style={{ marginBottom: token.marginLG }}>
+            <Flex gap="small" wrap>
+              <Button onClick={() => setSavedOpen(true)} disabled={state.busy || state.pending}>{t("sets.savedSets")}</Button>
+              <Button onClick={state.save} loading={state.busy} disabled={state.locked || state.pending || !state.loaded}>{t("sets.save")}</Button>
+              <Button onClick={state.refresh} disabled={!state.id || state.busy}>{t("sets.refresh")}</Button>
+            </Flex>
+            {state.dirty && <Typography.Text type="secondary">{t("sets.unsaved")}</Typography.Text>}
+            {state.notice && <Alert type="success" showIcon title={state.notice} />}
+            {state.pending && <Alert type="warning" showIcon title={t("sets.pendingWrite")}
+              description={<Button loading={state.busy} onClick={state.resolveWrite}>{t("sets.resolveWrite")}</Button>} />}
+            {state.recoveredId && <Typography.Link href={`/product-images?set=${state.recoveredId}`} target="_blank" rel="noreferrer">
+              {t("sets.recoveredSet")}</Typography.Link>}
+            {state.conflict && <Alert type="warning" showIcon title={t("sets.conflict")}
+              description={<Button disabled={state.busy} onClick={async () => { if (await confirmDiscard()) state.reloadDraft(); }}>{t("sets.reloadDraft")}</Button>} />}
+            {state.status?.operation && <>
+              <Alert type={state.status.operation.error ? "warning" : "info"} showIcon
+                title={t(`sets.analysis.${state.status.operation.cancel_requested ? "cancelled" : state.status.operation.state}`)}
+                description={state.status.operation.error} />
+              {state.status.operation.is_mock && <Typography.Text type="secondary">{t("sets.analysisMock")}</Typography.Text>}
+              {state.status.operation.cost_state === "unconfirmed" && <Typography.Text type="warning">{t("sets.costUnknown")}</Typography.Text>}
+            </>}
+            {state.locked && <>
+              <Typography.Text>{t("sets.analysisLocked")}</Typography.Text>
+              <Button disabled={state.busy || state.pending} onClick={() => state.action("cancel")}>{t("sets.cancelAnalysis")}</Button>
+            </>}
+            {state.status?.operation?.state === "awaiting_local_decision" && <Flex gap="small" wrap>
+              <Button disabled={state.busy || state.pending} onClick={() => state.action("resume-local")}>{t("sets.resumeLocal")}</Button>
+              <Button disabled={state.busy || state.pending} onClick={() => state.action("end-local")}>{t("sets.endLocal")}</Button>
+            </Flex>}
+            <Button disabled={!state.id} onClick={() => setAnalysisHistoryOpen(true)}>{t("sets.analysisHistory")}</Button>
+          </Flex>
+          <ConfigurationPanel draft={draft} images={images} onDraft={changeDraft}
+            disabled={disabled} analysisDisabled={state.pending || state.conflict} onAnalyze={() => void analyze()}
+            uploadKey={state.id ?? "draft"} uploadProps={{ onFiles: state.uploadFiles, onRemove: state.removeAsset,
+              disabled: disabled || state.pending || state.conflict, disabledReason: state.uploadDisabledReason,
+              busy: state.busy, request: state.uploadRequest, onRetry: state.retryUpload, onDiscard: state.discardUpload,
+              onResolve: state.resolveWrite, onClear: state.clearAssets, clearing: state.clearing,
+              maxAssets: state.runtime?.image_set_max_assets, maxBytes: state.runtime?.image_set_upload_max_bytes }}
+            infoMaxLength={state.runtime?.image_set_info_max_length}
             onSize={setSizeGroup} onExpand={() => setInfoDraft({ ...draft.info })} />
         </div>
         <div className="set-config-footer" style={{ borderTop: `1px solid ${token.colorBorderSecondary}`, background: token.colorBgContainer }}>
           {error && <Alert type="error" showIcon title={error} role="alert" closable={{ onClose: () => setError("") }} style={{ marginBottom: token.marginSM }} />}
           <Flex justify="space-between" align="center" style={{ marginBottom: token.marginSM }}>
             <Typography.Text strong aria-live="polite">{t("sets.selected", { count })}</Typography.Text>
-            <Button type="text" size="small" icon={<Plus size={14} aria-hidden />} onClick={() => setResetOpen(true)}>{t("sets.newSet")}</Button>
+            <Button type="text" size="small" disabled={state.busy || state.pending} icon={<Plus size={14} aria-hidden />} onClick={() => setResetOpen(true)}>{t("sets.newSet")}</Button>
           </Flex>
           <Tooltip title={!count ? t("sets.noSelection") : !images.length ? t("sets.needImage") : undefined}>
             <span><Button type="primary" size="large" block disabled={!count || !images.length}
@@ -110,13 +143,14 @@ export function ProductImageSetPage() {
         onFeedback={(id, feedback) => setResults((current) => current.map((item) => item.id === id ? updateFeedback(item, feedback) : item))} />
     </div>
     {sizeGroup && <SizeDialog group={sizeGroup} value={draft.sizes[sizeGroup]} onClose={() => setSizeGroup(null)}
-      onSave={(size) => { setDraft({ ...draft, sizes: { ...draft.sizes, [sizeGroup]: size } }); setSizeGroup(null); }} />}
+      maxDimension={state.runtime?.image_generation_max_dimension} disabled={disabled}
+      onSave={(size) => { changeDraft({ ...draft, sizes: { ...draft.sizes, [sizeGroup]: size } }); setSizeGroup(null); }} />}
     <Drawer open={infoDraft !== null} title={t("sets.info")} size={620} onClose={() => setInfoDraft(null)}
       styles={{ wrapper: { maxWidth: "calc(100vw - 48px)" } }}
       footer={<Flex justify="space-between"><Button onClick={() => setInfoDraft(null)}>{t("sets.cancel")}</Button>
-        <Button type="primary" onClick={() => { if (infoDraft) setDraft({ ...draft, info: infoDraft }); setInfoDraft(null); }}>{t("sets.done")}</Button></Flex>}>
+        <Button type="primary" disabled={disabled} onClick={() => { if (infoDraft) changeDraft({ ...draft, info: infoDraft }); setInfoDraft(null); }}>{t("sets.done")}</Button></Flex>}>
       <Typography.Paragraph type="secondary">{t("sets.unknown")}</Typography.Paragraph>
-      {infoDraft && <InformationFields idPrefix="set-info-expanded" value={infoDraft} onChange={setInfoDraft} />}
+      {infoDraft && <InformationFields idPrefix="set-info-expanded" value={infoDraft} disabled={disabled} onChange={setInfoDraft} />}
     </Drawer>
     <PlanDrawer open={planOpen} draft={draft} plans={plans} onClose={() => setPlanOpen(false)} onChange={(plan) =>
       setPlansByLanguage((current) => ({ ...current, [draft.language]: { ...current[draft.language], [plan.id]: plan } }))} />
@@ -131,5 +165,10 @@ export function ProductImageSetPage() {
       onOk={reset} okText={t("sets.resetConfirm")} cancelText={t("sets.cancel")} okButtonProps={{ danger: true }}>
       <Typography.Paragraph>{t("sets.resetDescription")}</Typography.Paragraph>
     </Modal>
+    {savedOpen && <SavedSets onClose={() => setSavedOpen(false)} onSelect={async (selected) => {
+      if (await confirmDiscard()) { state.selectSet(selected); setSavedOpen(false); setPlansByLanguage({}); }
+    }} />}
+    {analysisHistoryOpen && state.id && <AnalysisHistory id={state.id} currentId={state.server?.latest_analysis_id}
+      onClose={() => setAnalysisHistoryOpen(false)} />}
   </div>;
 }

@@ -23,9 +23,12 @@ _IMAGE_FORMAT_MIME_TYPES = {
 }
 
 
-async def read_validated_image_upload(upload: UploadFile, *, fallback_filename: str) -> ValidatedUpload:
+async def read_validated_image_upload(
+    upload: UploadFile, *, fallback_filename: str, max_bytes: int | None = None,
+) -> ValidatedUpload:
     """校验上传图片：MIME 类型 / 大小 / 像素 / 内容格式一致性。"""
     settings = get_runtime_settings()
+    byte_limit = settings.upload_max_image_bytes if max_bytes is None else max_bytes
     filename = upload.filename or fallback_filename
     declared_mime = (upload.content_type or "application/octet-stream").split(";", maxsplit=1)[0].strip().lower()
     if declared_mime not in settings.allowed_image_mime_types:
@@ -34,11 +37,11 @@ async def read_validated_image_upload(upload: UploadFile, *, fallback_filename: 
             detail=f"不支持的图片类型: {declared_mime}",
         )
 
-    content = await upload.read(settings.upload_max_image_bytes + 1)
-    if len(content) > settings.upload_max_image_bytes:
+    content = await upload.read(byte_limit + 1)
+    if len(content) > byte_limit:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"图片超过大小限制: {settings.upload_max_image_bytes} bytes",
+            detail=f"图片超过大小限制: {byte_limit} bytes",
         )
     if not content:
         raise HTTPException(status_code=400, detail="图片内容不能为空")
@@ -49,7 +52,7 @@ async def read_validated_image_upload(upload: UploadFile, *, fallback_filename: 
         with Image.open(BytesIO(content)) as image:
             width, height = image.size
             detected_mime = _IMAGE_FORMAT_MIME_TYPES.get(image.format or "")
-    except (OSError, UnidentifiedImageError) as exc:
+    except (OSError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
         raise HTTPException(status_code=400, detail="上传文件不是可解码图片") from exc
 
     if width <= 0 or height <= 0 or width * height > settings.upload_max_pixels:

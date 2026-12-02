@@ -67,7 +67,7 @@ Routes are centralized in `web/src/App.tsx` inside `AppRoutes()`:
 - `/products/new` -> `ProductCreatePage`
 - `/products/:productId` -> `ProductDetailPage`
 - `/image-chat` -> standalone `ImageChatPage`
-- `/product-images` -> `ProductImageSetPage` (entry placeholder; generation is not implemented here)
+- `/product-images` -> `ProductImageSetPage` (saved drafts, uploads and asynchronous analysis; generation is a later stage)
 - `/gallery` -> `GalleryPage`
 - `/help` -> `HelpPage`
 - `/settings` -> `SettingsPage`

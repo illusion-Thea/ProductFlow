@@ -688,6 +688,12 @@ class BrowserDeliveryGate:
         write_json(temporary, value)
         temporary.replace(self.root / f"{name}.json")
 
+    def pause(self) -> None:
+        pause_delivery(self.data)
+
+    def resume(self) -> None:
+        resume_delivery(self.data)
+
     def poll(self) -> None:
         for action in ("pause", "resume"):
             path = self.root / f"{action}-request.json"
@@ -700,10 +706,10 @@ class BrowserDeliveryGate:
             if action == "resume" and self.completed != ["pause"]:
                 raise IsolationError("browser_delivery_request_out_of_order")
             if action == "pause":
-                pause_delivery(self.data)
+                self.pause()
                 self.paused = True
             else:
-                resume_delivery(self.data)
+                self.resume()
                 self.paused = False
             self.completed.append(action)
             self.publish(f"{action}-ack", {
@@ -714,15 +720,16 @@ class BrowserDeliveryGate:
 
     def restore(self) -> None:
         if self.paused:
-            resume_delivery(self.data)
+            self.resume()
             self.paused = False
             self.publish("failure-recovery", {"environment_id": self.data["environment_id"], "at": time.time()})
 
 
 def run_supervised_browser(
     data: dict, command: list[str], cwd: Path, env: dict, *, timeout_seconds: float = 300,
+    gate: BrowserDeliveryGate | None = None,
 ) -> subprocess.CompletedProcess:
-    gate = BrowserDeliveryGate(data)
+    gate = gate or BrowserDeliveryGate(data)
     errors = []
     tree = None
     process = None
