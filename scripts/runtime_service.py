@@ -58,9 +58,9 @@ def main() -> None:
             broker.close()
     else:
         import dramatiq
-        from productflow_backend.image_set_worker import execute
 
         from productflow_backend.application.execution.recovery import scan_deadlines
+        from productflow_backend.image_set_worker import execute
         from productflow_backend.infrastructure.outbox import execution_broker, publish_one
         worker = None
         if role == "image-worker":

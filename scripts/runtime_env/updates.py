@@ -113,12 +113,27 @@ def checkout_target(registry: Registry, old: dict, sha: str) -> dict:
     return new
 
 
+def record_deployment(registry: Registry, value: dict, running: dict, receipt: dict) -> Path:
+    if (running.get("state") != "running" or running.get("source_sha") != value["source_sha"]
+            or receipt["merged_sha"] != value["source_sha"]):
+        raise Refused("Healthy runtime and controlled merge must identify the same public version")
+    deployment = registry.root / "deployments" / (value["source_sha"] + ".json")
+    write_json(deployment, {
+        "format": 1, "environment": value["id"], "state": "healthy", "source_sha": value["source_sha"],
+        "receipt": receipt, "run": running["run"],
+        "database_revision": resources.verify_database(registry, value), "time": time.time(),
+    })
+    registry.audit(value, "updated", source_sha=value["source_sha"], deployment=str(deployment))
+    return deployment
+
+
 def update(registry: Registry, value: dict, receipt_path: Path, evidence_path: Path | None = None,
            *, api=None, wait_seconds: float = 600) -> dict:
     receipt = verify_receipt(registry, read_json(receipt_path), api)
     pending = enqueue(registry, value, receipt, evidence_path)
     try:
         with lock(Path(value["root"]) / "update.lock"), lock(Path(value["root"]) / "operation.lock"):
+            value = registry.load(value["id"])
             result = None
             while pending.exists():
                 deadline = time.monotonic() + wait_seconds
@@ -157,14 +172,8 @@ def update(registry: Registry, value: dict, receipt_path: Path, evidence_path: P
                     resources.migrate(registry, target, approved=True)
                     registry.save(target)
                     running = services.start(registry, target)
-                    if running["state"] != "running":
-                        raise Refused("New public runtime is not healthy")
-                    result = {"format": 1, "environment": value["id"], "state": "healthy",
-                              "source_sha": target["source_sha"], "receipt": chosen, "run": running["run"],
-                              "database_revision": resources.verify_database(registry, target), "time": time.time()}
-                    deployment = registry.root / "deployments" / (target["source_sha"] + ".json")
-                    write_json(deployment, result)
-                    registry.audit(target, "updated", source_sha=target["source_sha"], deployment=str(deployment))
+                    deployment = record_deployment(registry, target, running, chosen)
+                    result = read_json(deployment)
                     pinned.unlink()
                     value = target
                     auto_cleanup(registry, deployment, api=api)

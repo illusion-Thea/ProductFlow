@@ -27,7 +27,7 @@ from runtime_env.state import Registry, available_port, git, read_json, system_e
 
 def source_fixture(source: Path, target: Path, branch: str) -> None:
     git(source, "clone", "--no-hardlinks", "--single-branch", str(source), str(target))
-    git(target, "branch", "-m", branch)
+    git(target, "checkout", "-b", branch)
     git(target, "config", "user.name", "Runtime Acceptance")
     git(target, "config", "user.email", "runtime@example.invalid")
     paths = set(git(source, "ls-files", "--modified").splitlines())

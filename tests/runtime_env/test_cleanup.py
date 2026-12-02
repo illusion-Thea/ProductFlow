@@ -56,6 +56,7 @@ class Cleanup(unittest.TestCase):
         for name, replacement in {
             "verify_receipt": lambda *args: {}, "doctor": lambda *args: None,
             "allowed_remote": lambda *args: True,
+            "require_no_code_processes": lambda *args: None,
             "resources.busy": lambda *args: 0,
             "services.request_stop": lambda *args: None,
             "services.status": lambda _, v: {"state": "running" if v["kind"] == "develop" else "stopped",
@@ -78,6 +79,17 @@ class Cleanup(unittest.TestCase):
         self.assertEqual(archived.read_text(), "acceptance preserved")
         self.assertTrue((self.public_code / "backend/uv.lock").exists())
         self.assertEqual(read_json(self.registry.manifest_path("task"))["state"], "deleted")
+
+    def test_unverifiable_process_inventory_preserves_task_resources(self):
+        with ExitStack() as stack:
+            dropped = self.boundaries(stack)
+            stack.enter_context(patch("runtime_env.cleanup.require_no_code_processes",
+                                      side_effect=Refused("Cannot inspect a same-user process")))
+            with self.assertRaisesRegex(Refused, "Cannot inspect"):
+                cleanup(self.registry, self.value, self.deployment, api=self.api)
+        dropped.assert_not_called()
+        self.assertTrue(self.code.exists())
+        self.assertTrue((Path(self.value["root"]) / "secrets.json").exists())
 
     def test_unknown_ignored_content_stops_before_resource_deletion(self):
         draft = self.code / "ignored/draft.txt"

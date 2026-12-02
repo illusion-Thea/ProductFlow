@@ -64,7 +64,7 @@ def adopt_develop(registry: Registry, source_path: Path, code: Path, stopped_pat
                   migration_evidence: Path | None = None) -> dict:
     from psycopg import sql
 
-    from .updates import migration_approval
+    from .updates import auto_cleanup, migration_approval, record_deployment, verify_receipt
     source, stopped = read_json(source_path), read_json(stopped_path)
     with lock(registry.root / "adoption.lock"):
         if registry.manifest_path("dev").exists():
@@ -80,6 +80,10 @@ def adopt_develop(registry: Registry, source_path: Path, code: Path, stopped_pat
         config_source = (code / "backend/src/productflow_backend/config.py").read_text(encoding="utf-8")
         if "PF_RUNTIME_CONTRACT" not in config_source:
             raise Refused("Merge the reviewed runtime support before the first public cutover")
+        receipt_path = registry.root / "receipts" / (sha + ".json")
+        if not receipt_path.is_file():
+            raise Refused("First public cutover requires this version's controlled merge receipt")
+        receipt = verify_receipt(registry, read_json(receipt_path))
         counts = verify_source_stopped(source, stopped)
         storage = Path(source["storage_root"]).resolve()
         if not storage.is_dir():
@@ -136,9 +140,12 @@ def adopt_develop(registry: Registry, source_path: Path, code: Path, stopped_pat
                 value["state"] = "registered"
                 registry.save(value)
                 result = services.start(registry, value)
+            deployment = record_deployment(registry, value, result, receipt)
             write_json(evidence / "result.json", {"state": result["state"], "source_sha": sha,
-                                                  "environment": value["id"], "counts_verified": True})
+                                                  "environment": value["id"], "counts_verified": True,
+                                                  "deployment": str(deployment)})
             registry.audit(value, "legacy_dev_adopted", source_sha=sha, backup=str(evidence))
+            auto_cleanup(registry, deployment)
             return result
         except Exception:
             registry.audit(value, "adoption_needs_attention", backup=str(evidence))

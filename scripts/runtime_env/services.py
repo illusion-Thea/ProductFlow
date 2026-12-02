@@ -8,7 +8,7 @@ import subprocess
 import threading
 import time
 import uuid
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -213,9 +213,25 @@ def http_ok(url: str, *, json_health: bool = False) -> bool:
         return False
 
 
+@contextmanager
+def stop_signals():
+    """A terminal interrupt requests the same guarded stop; it must not close live worker jobs."""
+    requested = threading.Event()
+    previous = {}
+    for name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+        code = getattr(signal, name, None)
+        if code is not None:
+            previous[code] = signal.signal(code, lambda *_: requested.set())
+    try:
+        yield requested
+    finally:
+        for code, handler in previous.items():
+            signal.signal(code, handler)
+
+
 def supervise(registry: Registry, value: dict, *, startup_locked: bool = False) -> None:
     # Held for the lifetime of this supervisor, including a refused/busy stop.
-    with ExitStack() as startup, lock(Path(value["root"]) / "service.lock"):
+    with ExitStack() as startup, lock(Path(value["root"]) / "service.lock"), stop_signals() as interrupted:
         if not startup_locked:
             startup.enter_context(lock(Path(value["root"]) / "operation.lock"))
         registry.code(value)
@@ -282,6 +298,9 @@ def supervise(registry: Registry, value: dict, *, startup_locked: bool = False) 
             startup.close()
             last_prune = 0.0
             while True:
+                if interrupted.is_set():
+                    interrupted.clear()
+                    write_json(run / "stop.json", {"pid": record["pid"], "birth": record["birth"]})
                 if (run / "stop.json").exists():
                     if _graceful_stop(registry, value, run, children):
                         record["state"] = "stopped"

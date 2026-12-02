@@ -109,8 +109,9 @@ def controlled_merge(registry: Registry, environment: str, approval_path: Path, 
                 registry.save(task)
         if value is None:
             return {"state": "merged_first_cutover_required", "receipt": str(path), "source_sha": merge["sha"]}
-        return update(registry, value, path, Path(approval["migration_evidence"])
-                      if approval.get("migration_evidence") else None, api=api)
+    # The freeze is restored and the receipt persisted. Allow later approved merges while this update waits.
+    return update(registry, value, path, Path(approval["migration_evidence"])
+                  if approval.get("migration_evidence") else None, api=api)
 
 
 def sync_merged(registry: Registry, value: dict, approval_path: Path, *, api=None) -> dict:

@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,7 @@ from git_governance.policy import Refused
 from runtime_env.cleanup import archive_evidence, register_artifacts, verify_clean_worktree
 from runtime_env.configuration import child_environment
 from runtime_env.logs import ProcessLog, expire_logs, redact
-from runtime_env.services import alive, process_birth, request_stop
+from runtime_env.services import alive, process_birth, request_stop, stop_signals
 from runtime_env.state import contained, git, lock, system_environment
 from support import fixture
 
@@ -28,6 +29,14 @@ class Contracts(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.registry, self.value, self.code = fixture(Path(self.temp.name))
+
+    def test_terminal_interrupt_requests_guarded_stop_and_restores_handler(self):
+        before = signal.getsignal(signal.SIGINT)
+        with stop_signals() as requested:
+            self.assertFalse(requested.is_set())
+            signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+            self.assertTrue(requested.is_set())
+        self.assertEqual(signal.getsignal(signal.SIGINT), before)
 
     def test_parent_pollution_never_reaches_children(self):
         pollution = {"DATABASE_URL": "wrong-db", "OPENAI_API_KEY": "private", "UNREGISTERED_PROJECT": "wrong",

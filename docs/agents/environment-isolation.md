@@ -44,7 +44,7 @@ $tools = Get-Content -LiteralPath "$runtime/tools.json" -Raw | ConvertFrom-Json
 
 `Run-ProductFlow.ps1 -StateRoot <目录> -Action start -Environment <ID>` 是同一入口的 PowerShell 包装。`list` 可查看已登记状态，`dependencies` 只启动并核验专用 mock PostgreSQL。任务提交变化后，停止本任务服务，再执行 `rebind`、必要的 `prepare` / `migrate`、`start`。启动本身不执行迁移。
 
-`start --foreground` 将各服务日志同时输出到当前终端。后台运行仍完整捕获各子进程 stdout/stderr；用 `status` 返回的日志目录读取或跟踪文件。旧 `with_dev_env.sh`、无环境参数的 `backend-run/backend-worker/web-dev` 已拒绝执行。`just` 不再自动加载 dotenv；新 recipes 为 `runtime-start/runtime-stop/runtime-status <state_root> <environment>`、`backend-migrate <state_root> <environment>`。直接运行未登记的 Python/Vite 服务不属于受支持的本机环境管理入口。
+`start --foreground` 将各服务日志同时输出到当前终端；Ctrl+C 请求同样的空闲停止，仍有任务时保留服务。后台运行仍完整捕获各子进程 stdout/stderr；用 `status` 返回的日志目录读取或跟踪文件。旧 `with_dev_env.sh`、无环境参数的 `backend-run/backend-worker/web-dev` 已拒绝执行。`just` 不再自动加载 dotenv；新 recipes 为 `runtime-start/runtime-stop/runtime-status <state_root> <environment>`、`backend-migrate <state_root> <environment>`。直接运行未登记的 Python/Vite 服务不属于受支持的本机环境管理入口。
 
 ## 首次迁入公共开发数据
 
@@ -52,7 +52,7 @@ $tools = Get-Content -LiteralPath "$runtime/tools.json" -Raw | ConvertFrom-Json
 
 1. 记录旧开发库的 cluster ID、完整代码 SHA、schema revision、数据库连接、存储目录和服务 PID/创建时间/监听端口。私有源 JSON 的数据库必须是明确识别的 `127.0.0.1/.../productflow_dev`。禁止用预留库或试用库替代。
 2. 等已接受工作结束，明确停止旧开发 API 和 worker；再次确认无连接、无进行中工作、所记录进程退出、端口空闲。不会自动杀死未登记的历史进程。
-3. 使用已合入 develop 的干净源码，调用下述命令。它将备份旧库、验证备份、恢复到新空库，比较所有 public 表行数，复制并校验存储文件 SHA-256，再启动新服务。原库和原存储保留。
+3. 使用已合入 develop 的干净源码，调用下述命令。入口要求该版本的受控合并收据；它将备份旧库、验证备份、恢复到新空库，比较所有 public 表行数，复制并校验存储文件 SHA-256，再启动新服务。原库和原存储保留。启动检查通过后记录 deployment，并按同样条件清理已合并任务。
 
 ```powershell
 & $tools.controller_python $tools.controller_entry --state-root $runtime adopt-develop `

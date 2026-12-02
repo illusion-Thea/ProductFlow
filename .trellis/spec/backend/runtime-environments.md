@@ -24,7 +24,8 @@ production and unregistered historical instances are outside automatic managemen
   CONNECT; app DML cannot modify schema or Alembic version. Redis has its own process, ACL and namespace; storage
   belongs to the registered owner. Identity errors fail closed before migration/start/deletion.
 - Registration starts empty. Only explicit first-dev adoption may copy legacy `productflow_dev`; it verifies
-  stopped process births/ports, no clients/work, dump digest, restored row counts and storage hashes.
+  the current controlled merge receipt, stopped process births/ports, no clients/work, dump digest, restored row
+  counts and storage hashes. Successful adoption records the same deployment evidence and cleanup as later updates.
 - Public source is clean and pinned. Task previews may be dirty and log that fact. Installed control code and
   its interpreter live outside disposable worktrees. Preserve the previous interpreter during an update.
 - Development authorization covers new task mock resources. Promotion still needs current exact PR/head/base
