@@ -4,6 +4,11 @@
 
 > Actual database, ORM, migration, and query patterns used by ProductFlow.
 
+Local development and task resource ownership now follows [Managed Runtime](./runtime-environments.md).
+Use the explicit registry and dedicated mock cluster with per-database application/migration roles. Startup verifies
+database identity and Alembic revision; migration is separate. Existing `.env.dev` examples do not authorize a database
+connection, schema change, data copy or use of the reserved/trial databases.
+
 ## Scenario: Confirmed garment production records (planned)
 
 ### 1. Scope / Trigger

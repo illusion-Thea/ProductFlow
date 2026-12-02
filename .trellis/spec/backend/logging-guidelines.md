@@ -42,6 +42,16 @@ logging is needed, add it deliberately and consistently through `logging.getLogg
 
 ### Server and worker logs
 
+Registered local environments follow [Managed Runtime](./runtime-environments.md): each child emits to stdout/stderr,
+and its supervisor is the sole rotating file writer under `runs/<environment>/<run>/streams/<service>.log`.
+Keep environment, service, run, code SHA/dirty state, PID and existing request/task IDs. Do not record request bodies,
+complete prompts, image bytes, keys, URL queries or exception input values. Managed exception output contains frame
+locations and exception type only. Retention is at most 14 days and 10 MiB plus five backups per stream; reports and
+backups are separate. Vite and early stderr use the same capture path.
+
+The command descriptions below document the legacy unmanaged configuration; the old dotenv development recipes
+now refuse execution. Use `Run-ProductFlow.ps1` / `scripts/environment.py` for registered local services.
+
 - `just backend-run` runs Uvicorn through `uv run --directory backend uvicorn productflow_backend.main:app --reload ...`.
 - `just backend-worker` runs Dramatiq through `uv run --directory backend dramatiq --processes 2 --threads 4
   productflow_backend.workers`.

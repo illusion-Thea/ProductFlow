@@ -118,8 +118,9 @@ def governance_tree(api: GitHub, sha: str) -> dict:
                 not re.fullmatch(r"[0-9a-f]{40}", entry["sha"])):
             raise Refused("Ambiguous tree entry; no promotion evidence")
         seen.add(path)
-        if path in {WORKFLOW, "scripts/governance.py"} or path.startswith(
-            ("scripts/git_governance/", "tests/governance/")
+        if path in {WORKFLOW, "scripts/governance.py", "scripts/environment.py", "scripts/runtime_service.py",
+                    "scripts/verification_process_tree.py", "Run-ProductFlow.ps1"} or path.startswith(
+            ("scripts/git_governance/", "tests/governance/", "scripts/runtime_env/", "tests/runtime_env/")
         ):
             paths[path] = (entry["mode"], entry["type"], entry["sha"])
     if WORKFLOW not in paths or "scripts/git_governance/policy.py" not in paths:

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from productflow_backend.config import Settings, build_settings_with_overrides, get_settings
 from productflow_backend.infrastructure.db.models import AppSetting, ProviderBinding, ProviderProfile
 from productflow_backend.infrastructure.db.session import get_session_factory
+from productflow_backend.infrastructure.managed_runtime import require_mock
 
 TEXT_PURPOSE = "text"
 IMAGE_PURPOSE = "image"
@@ -369,6 +370,7 @@ def update_provider_binding(
     config: dict[str, Any],
     commit: bool = True,
 ) -> ProviderBinding:
+    require_mock(provider_kind)
     _validate_binding_payload(
         session,
         purpose=purpose,
@@ -460,6 +462,7 @@ def resolve_text_provider_config() -> ResolvedTextProviderConfig:
         ensure_provider_config_bootstrapped(session)
         binding = _require_binding(session, TEXT_PURPOSE)
         kind = binding.provider_kind
+        require_mock(kind)
         if kind == "mock":
             return ResolvedTextProviderConfig(
                 provider_kind="mock",
@@ -500,6 +503,7 @@ def resolve_image_provider_config() -> ResolvedImageProviderConfig:
         ensure_provider_config_bootstrapped(session)
         binding = _require_binding(session, IMAGE_PURPOSE)
         kind = binding.provider_kind
+        require_mock(kind)
         if kind == "mock":
             return ResolvedImageProviderConfig(
                 provider_kind="mock",
