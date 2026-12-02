@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from productflow_backend.config import get_settings
 from productflow_backend.infrastructure.db.models import Base
 from productflow_backend.infrastructure.db.session import get_engine, get_session_factory
+from productflow_backend.infrastructure.storage import LocalStorage
 
 
 @pytest.fixture()
@@ -36,7 +37,8 @@ def configured_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
     engine = create_engine(f"sqlite:///{database_path}", future=True, connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
-    yield storage_root
+    # Match the application's Windows extended path, including deeply nested worktrees.
+    yield LocalStorage().root
 
     Base.metadata.drop_all(engine)
     engine.dispose()

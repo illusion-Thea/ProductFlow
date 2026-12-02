@@ -1,0 +1,125 @@
+"""Independent image-set drafts and analysis contracts; never formal ten-slot batches."""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
+
+from productflow_backend.domain.errors import BusinessValidationError
+
+INFO_FIELDS = ("name", "audience", "sellingPoints", "profile", "craft", "experience", "styling")
+ImageKind = Literal["selling", "scene", "white", "detail"]
+
+
+class Contract(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ProductInfo(Contract):
+    name: str = ""
+    audience: str = ""
+    sellingPoints: str = ""
+    profile: str = ""
+    craft: str = ""
+    experience: str = ""
+    styling: str = ""
+
+
+class ImageTypeCount(Contract):
+    enabled: StrictBool = True
+    count: StrictInt = Field(ge=1, le=10)
+
+
+class ImageTypes(Contract):
+    selling: ImageTypeCount = Field(default_factory=lambda: ImageTypeCount(count=3))
+    scene: ImageTypeCount = Field(default_factory=lambda: ImageTypeCount(count=2))
+    white: ImageTypeCount = Field(default_factory=lambda: ImageTypeCount(count=1))
+    detail: ImageTypeCount = Field(default_factory=lambda: ImageTypeCount(count=4))
+
+
+class ImageGroups(Contract):
+    main: StrictBool = True
+    detail: StrictBool = True
+
+
+class ImageSetSize(Contract):
+    width: StrictInt = Field(default=2048, ge=512, le=8192, multiple_of=16)
+    height: StrictInt = Field(default=2048, ge=512, le=8192, multiple_of=16)
+    ratio: Literal["1:1", "2:3", "3:4", "3:2", "custom"] = "1:1"
+    locked: StrictBool = True
+
+
+class ImageSetSizes(Contract):
+    main: ImageSetSize = Field(default_factory=ImageSetSize)
+    detail: ImageSetSize = Field(default_factory=ImageSetSize)
+
+
+class ImageSetDraft(Contract):
+    platform: Literal["TikTok Shop", "Shopee", "Lazada"] = "TikTok Shop"
+    language: Literal["zh", "ms", "id", "fil"] = "zh"
+    info: ProductInfo = Field(default_factory=ProductInfo)
+    groups: ImageGroups = Field(default_factory=ImageGroups)
+    types: ImageTypes = Field(default_factory=ImageTypes)
+    sizes: ImageSetSizes = Field(default_factory=ImageSetSizes)
+
+    @model_validator(mode="after")
+    def bounded_count(self) -> ImageSetDraft:
+        total = sum(
+            value.count
+            for kind in ("selling", "scene", "white", "detail")
+            if (value := getattr(self.types, kind)).enabled
+            and getattr(self.groups, "detail" if kind == "detail" else "main")
+        )
+        if total > 10:
+            raise ValueError("套图有效图片数量不能超过 10 张")
+        return self
+
+    def validate_limits(self, *, info_max_length: int, max_dimension: int) -> None:
+        if sum(len(value) for value in self.info.model_dump().values()) > info_max_length:
+            raise BusinessValidationError(f"七段商品信息合计最多 {info_max_length} 个字符")
+        if any(max(size.width, size.height) > max_dimension for size in (self.sizes.main, self.sizes.detail)):
+            raise BusinessValidationError(f"套图宽高不能超过 {max_dimension} 像素")
+
+
+class AnalysisSource(Contract):
+    kind: Literal["user_input", "visible_image", "ai_suggestion", "unknown"]
+    asset_ids: list[str] = Field(max_length=6)
+    explanation: str = Field(max_length=2048)
+
+
+class AnalysisSection(Contract):
+    text: str = Field(max_length=16000)
+    sources: list[AnalysisSource] = Field(min_length=1, max_length=16)
+    unknowns: list[Annotated[str, Field(max_length=2048)]] = Field(max_length=16)
+
+
+class ProductAnalysis(Contract):
+    name: AnalysisSection
+    audience: AnalysisSection
+    sellingPoints: AnalysisSection
+    profile: AnalysisSection
+    craft: AnalysisSection
+    experience: AnalysisSection
+    styling: AnalysisSection
+
+    def product_info(self) -> ProductInfo:
+        return ProductInfo(**{key: getattr(self, key).text for key in INFO_FIELDS})
+
+    def validate_sources(self, asset_ids: set[str], *, input_info: dict[str, str], provenance: dict) -> None:
+        for key in INFO_FIELDS:
+            section = getattr(self, key)
+            if not section.sources:
+                raise BusinessValidationError("分析结果缺少来源说明")
+            for source in section.sources:
+                if not set(source.asset_ids).issubset(asset_ids):
+                    raise BusinessValidationError("分析结果引用了本次输入之外的图片")
+                if source.kind == "visible_image" and not source.asset_ids:
+                    raise BusinessValidationError("图片可见信息必须标明依据图片")
+                origin = provenance.get(key, {})
+                if source.kind == "user_input" and (
+                    not input_info[key]
+                    or origin.get("origin") == "previous_analysis"
+                    and not any(item["kind"] == "user_input" for item in origin.get("previous_sources", []))
+                ):
+                    raise BusinessValidationError("分析不能将未修改的 AI 建议或空输入标为用户提供的信息")

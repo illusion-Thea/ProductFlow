@@ -19,20 +19,29 @@ from productflow_backend.infrastructure.db.session import get_session_factory
 
 
 @lru_cache(maxsize=1)
-def execution_broker() -> RedisBroker:
+def execution_broker(source_kind: str | None = None) -> RedisBroker:
     settings = get_settings()
-    if settings.app_env != "verification" or not settings.execution_stub_only:
+    if source_kind == "image_set":
+        from productflow_backend.application.image_sets.analysis import require_execution_enabled
+
+        require_execution_enabled()
+    elif settings.app_env != "verification" or not settings.execution_stub_only:
         raise RuntimeError("M1-01 execution delivery is verification-only")
     return RedisBroker(url=settings.redis_url, namespace=settings.execution_redis_namespace)
 
 
-def publish_one() -> bool:
+def publish_one(*, source_kind: str | None = None) -> bool:
     settings = get_settings()
     now, owner = utcnow(), new_id()
     with get_session_factory()() as session, session.begin():
         event = session.scalar(
             select(OutboxEvent)
+            .join(ExecutionStage, ExecutionStage.id == OutboxEvent.stage_id)
+            .join(ExecutionAttempt, ExecutionAttempt.id == ExecutionStage.attempt_id)
+            .join(ExecutionOperation, ExecutionOperation.id == ExecutionAttempt.operation_id)
             .where(
+                (ExecutionOperation.source_kind == source_kind if source_kind
+                 else ExecutionOperation.source_kind != "image_set"),
                 OutboxEvent.available_at <= now,
                 or_(
                     OutboxEvent.publish_state == "pending",
@@ -40,7 +49,7 @@ def publish_one() -> bool:
                 ),
             )
             .order_by(OutboxEvent.available_at)
-            .with_for_update(skip_locked=True)
+            .with_for_update(skip_locked=True, of=OutboxEvent)
             .limit(1)
         )
         if not event:
@@ -58,13 +67,14 @@ def publish_one() -> bool:
             settings.execution_environment_id,
             operation.release_id,
             event.schema_version,
-            attempt.id, event.id, "m102-v1",
+            attempt.id, event.id, "image-sets-v1" if source_kind == "image_set" else "m102-v1",
         )
     try:
-        execution_broker().enqueue(
+        broker = execution_broker("image_set") if source_kind == "image_set" else execution_broker()
+        broker.enqueue(
             Message(
-                queue_name=settings.execution_queue_name,
-                actor_name="m101_execute_stage",
+                queue_name=settings.execution_queue_name + (".image_sets" if source_kind == "image_set" else ""),
+                actor_name="image_set_execute_stage" if source_kind == "image_set" else "m101_execute_stage",
                 args=arguments,
                 kwargs={},
                 options={"max_retries": 0},

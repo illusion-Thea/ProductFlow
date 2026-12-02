@@ -29,6 +29,7 @@ not expand this scope.
 | [Product Workbench DAG](./product-workbench-dag.md) | Product detail DAG workbench UI, API DTOs, and cache contracts | Filled |
 | [Local Composition](./local-composition.md) | Confirmed-copy editing, preflight, immutable preview/download and recovery | Filled |
 | [Mask Editing](./mask-editing.md) | Desktop base selection, explicit mask confirmation and preserved history | Filled |
+| [Image-Set Analysis](./image-set-analysis.md) | Saved drafts, seven-section autofill, cancellation and uncertain-write recovery | Filled |
 
 ---
 

@@ -2,6 +2,7 @@ import {
   DEFAULT_IMAGE_GENERATION_MAX_DIMENSION, IMAGE_GENERATION_MIN_DIMENSION,
   IMAGE_GENERATION_DIMENSION_MULTIPLE,
 } from "../../lib/imageSizes";
+import type { ImageSetDraft } from "../../lib/types";
 
 export const INFO_FIELDS = ["name", "audience", "sellingPoints", "profile", "craft", "experience", "styling"] as const;
 export const KINDS = ["selling", "scene", "white", "detail"] as const;
@@ -11,14 +12,7 @@ export type Kind = typeof KINDS[number];
 export type Group = "main" | "detail";
 export type Info = Record<typeof INFO_FIELDS[number], string>;
 export interface Size { width: number; height: number; ratio: typeof RATIOS[number]; locked: boolean }
-export interface Draft {
-  platform: string;
-  language: typeof LANGUAGES[number];
-  info: Info;
-  groups: Record<Group, boolean>;
-  types: Record<Kind, { enabled: boolean; count: number }>;
-  sizes: Record<Group, Size>;
-}
+export type Draft = ImageSetDraft;
 export interface Plan { id: string; kind: Kind; number: number; purpose: string; prompt: string; copy: string }
 export type Feedback = "undecided" | "adopted" | "discarded";
 export interface Version { id: number; image: string; prompt: string; copy: string; feedback: Feedback }
@@ -27,7 +21,10 @@ export interface ResultItem {
   status: "ready" | "queued" | "running" | "failed" | "cancelled";
   width: number; height: number; versions: Version[]; selected: number;
 }
-export interface LocalImage { id: string; file: File; url: string }
+export interface LocalImage {
+  id: string; name: string; url: string;
+  originalBytes?: number; processedBytes?: number; width?: number; height?: number;
+}
 
 export const groupOf = (kind: Kind): Group => kind === "detail" ? "detail" : "main";
 export function createDraft(): Draft {
@@ -67,8 +64,8 @@ export function linkedDimension(value: string, numerator: number, denominator: n
   if (!/^\d+$/.test(value) || denominator <= 0) return "";
   return String(Math.round(Number(value) * numerator / denominator));
 }
-export function validImage(file: Pick<File, "type" | "size">) {
-  return ["image/png", "image/jpeg", "image/webp"].includes(file.type) && file.size > 0 && file.size <= 25 * 1024 * 1024;
+export function validImage(file: Pick<File, "type" | "size">, maxBytes = 25 * 1024 * 1024) {
+  return ["image/png", "image/jpeg", "image/webp"].includes(file.type) && file.size > 0 && file.size <= maxBytes;
 }
 export function updateFeedback(item: ResultItem, feedback: Feedback): ResultItem {
   return { ...item, versions: item.versions.map((version) => version.id === item.selected ? { ...version, feedback } : version) };

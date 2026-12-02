@@ -1,4 +1,6 @@
 import { normalizeApiErrorDetail } from "./apiErrors";
+import { beginImageSetIntent, clearImageSetIntent, isImageSetWriteResponse, readImageSetIntent } from "./imageSetIntent";
+import type { ImageSetDraft, ImageSetDetail, ImageSetSummary, ImageSetStatus, ImageSetAccepted, ImageSetAction, ImageSetAnalysis } from "./types";
 import { clearExecutionIntent, executionIntent, executionPayloadHash, readExecutionIntent } from "./executionIntent";
 import type { ExecutionIntent } from "./executionIntent";
 import type { ExecutionRequestOutcome, SubmissionResolution } from "./types";
@@ -209,7 +211,85 @@ function retainedSubmissionRecovery(path: string, scope: string): ApiError | nul
     : new PendingSubmissionError(original.payload, () => controlledWrite(path, scope, original.payload, "POST", original.key));
 }
 
+async function imageSetWrite<T>(path: string, route: string, payload: unknown, method = "POST", form?: FormData): Promise<T> {
+  const context = await request<{ environment: string }>("/api/image-sets/requests/context");
+  const intent = await beginImageSetIntent(sessionStorage, context.environment, route, payload);
+  try {
+    const response = await request<T>(path, { method, body: form ?? JSON.stringify(payload),
+      headers: { "Idempotency-Key": intent.key, "X-Image-Set-Environment": intent.environment } });
+    if (!isImageSetWriteResponse(response)) throw new ApiError(503, "套图提交响应不完整，请核验原提交。");
+    clearImageSetIntent(sessionStorage, intent.key);
+    return response;
+  } catch (error) {
+    // A received client rejection is definite. A timeout/5xx retains the original
+    // intent until explicit server-side resolution; there is no automatic replay.
+    if (error instanceof ApiError && error.status >= 400 && error.status < 500) clearImageSetIntent(sessionStorage, intent.key);
+    throw error;
+  }
+}
+
 export const api = {
+  getVerifiedSession(): Promise<SessionState> { return request("/api/auth/verified-session"); },
+  loginVerifiedSession(adminKey: string): Promise<{ ok: boolean }> {
+    return request("/api/auth/verified-session", { method: "POST", body: JSON.stringify({ admin_key: adminKey }) });
+  },
+  pendingImageSetWrite() { return readImageSetIntent(sessionStorage); },
+  async resolveImageSetWrite(): Promise<ExecutionRequestOutcome<ImageSetDetail | ImageSetAccepted>> {
+    const intent = readImageSetIntent(sessionStorage);
+    if (!intent) throw new ApiError(409, "上次提交已核验，请刷新查看结果。");
+    const outcome = await request<ExecutionRequestOutcome<ImageSetDetail | ImageSetAccepted>>(
+      `/api/image-sets/requests/${intent.key}/resolve`, { method: "POST", body: JSON.stringify({
+        route: intent.route, payload_sha256: intent.payloadHash, environment: intent.environment,
+      }) },
+    );
+    if (outcome.status !== "closed" && !(outcome.status === "committed" && isImageSetWriteResponse(outcome.response)
+      && Number.isInteger(outcome.response_status) && outcome.response_status >= 200 && outcome.response_status < 300)) {
+      throw new ApiError(503, "提交尚未核验，请稍后使用同一提交编号核验。");
+    }
+    clearImageSetIntent(sessionStorage, intent.key);
+    return outcome;
+  },
+  listImageSets(offset = 0): Promise<{ items: ImageSetSummary[]; total: number }> {
+    return request(`/api/image-sets?offset=${offset}&limit=30`);
+  },
+  getImageSet(id: string): Promise<ImageSetDetail> { return request(`/api/image-sets/${id}`); },
+  getImageSetStatus(id: string): Promise<ImageSetStatus> { return request(`/api/image-sets/${id}/status`); },
+  listImageSetAnalyses(id: string, offset = 0): Promise<ImageSetAnalysis[]> {
+    return request(`/api/image-sets/${id}/analyses?offset=${offset}&limit=30`);
+  },
+  saveImageSet(draft: ImageSetDraft, current?: ImageSetDetail): Promise<ImageSetDetail> {
+    return current ? imageSetWrite(`/api/image-sets/${current.id}`, `image_sets:${current.id}:update`,
+      { draft, title: current.title, expected_row_version: current.row_version }, "PATCH")
+      : imageSetWrite("/api/image-sets", "image_sets:create", { draft, title: null });
+  },
+  async uploadImageSetAssets(current: ImageSetDetail, files: File[], replace?: string): Promise<ImageSetDetail> {
+    const form = new FormData();
+    const images = await Promise.all(files.map(async (file) => {
+      form.append("images", file);
+      const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+      return { filename: file.name, mime_type: file.type,
+        sha256: Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("") };
+    }));
+    form.set("expected_row_version", String(current.row_version));
+    if (replace) form.set("replace_asset_id", replace);
+    return imageSetWrite(`/api/image-sets/${current.id}/assets`, `image_sets:${current.id}:assets`,
+      { expected_row_version: current.row_version, replace_asset_id: replace ?? null, images }, "POST", form);
+  },
+  removeImageSetAsset(current: ImageSetDetail, assetId: string): Promise<ImageSetDetail> {
+    return imageSetWrite(`/api/image-sets/${current.id}/assets/${assetId}`, `image_sets:${current.id}:assets:${assetId}:remove`,
+      { expected_row_version: current.row_version }, "DELETE");
+  },
+  analyzeImageSet(current: ImageSetDetail, acknowledge = false): Promise<ImageSetAccepted> {
+    return imageSetWrite(`/api/image-sets/${current.id}/analyses`, `image_sets:${current.id}:analyses`,
+      { expected_row_version: current.row_version, acknowledge_possible_duplicate_charge: acknowledge });
+  },
+  imageSetAction(current: ImageSetStatus, action: ImageSetAction, acknowledge = false): Promise<ImageSetAccepted> {
+    if (!current.operation) return Promise.reject(new ApiError(409, "分析操作不存在"));
+    return imageSetWrite(`/api/image-sets/${current.id}/operations/${current.operation.id}/${action}`,
+      `image_sets:${current.id}:${current.operation.id}:${action}`,
+      { expected_row_version: current.row_version, expected_operation_version: current.operation.row_version,
+        acknowledge_possible_duplicate_charge: acknowledge });
+  },
   toApiUrl,
   getCompositionTemplates(): Promise<{ items: CompositionTemplate[] }> { return request("/api/composition-templates"); },
   prepareMask(task: PrototypeTask, itemId: string, input: MaskInput): Promise<MaskAsset> {

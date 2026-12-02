@@ -35,6 +35,10 @@ class ConfigResponse(BaseModel):
 
 
 class RuntimeConfigResponse(BaseModel):
+    image_set_upload_max_bytes: int
+    image_set_max_assets: int
+    image_set_info_max_length: int
+    upload_max_pixels: int
     image_session_prompt_max_length: int
     image_generation_max_dimension: int
     image_tool_allowed_fields: list[str]

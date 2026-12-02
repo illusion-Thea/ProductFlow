@@ -16,6 +16,10 @@ from productflow_backend.infrastructure.model_gateway import DefinitiveProviderF
 
 
 def cancelled(session, operation: ExecutionOperation) -> bool:
+    if operation.source_kind == "image_set":
+        from productflow_backend.application.image_sets.analysis import is_cancelled
+
+        return is_cancelled(session, operation)
     if operation.prototype_task_id:
         return session.get(ProductionTask, operation.prototype_task_id).cancel_requested_at is not None
     if operation.source_kind == "image_session":
@@ -83,7 +87,23 @@ def authorize_dispatch(stage_id: str, token: str) -> str | None:
             stage.next_delivery_check_at = now + timedelta(seconds=1)
             return None
         provider = operation.input_snapshot_json.get("provider", {})
-        if provider.get("transport_kind") != "stub" or not settings.execution_stub_only:
+        image_set = operation.source_kind == "image_set"
+        if image_set:
+            from productflow_backend.application.image_sets.analysis import (
+                require_execution_enabled,
+                validate_real_budget,
+            )
+            from productflow_backend.domain.model_execution import ExecutionConflict
+
+            try:
+                require_execution_enabled()
+                validate_real_budget(session, provider)
+            except ExecutionConflict:
+                stage.state, operation.state = "dispatch_blocked", "dispatch_blocked"
+                append_event(session, "image_set_dispatch_disabled_or_quota_exhausted", f"quota:{stage.id}",
+                             operation_id=operation.id)
+                return None
+        elif provider.get("transport_kind") != "stub" or not settings.execution_stub_only:
             stage.state, operation.state = "dispatch_blocked", "dispatch_blocked"
             append_event(
                 session, "real_transport_disabled", f"transport-disabled:{stage.id}", operation_id=operation.id
@@ -116,12 +136,16 @@ def authorize_dispatch(stage_id: str, token: str) -> str | None:
             item_id=operation.item_id,
             provider_kind=provider.get("provider_kind", "mock"),
             model_snapshot_json={**provider, "resolved_input": accepted_request},
-            transport_kind="stub",
+            transport_kind=provider["transport_kind"] if image_set else "stub",
+            profile_id=provider.get("profile_id"),
+            credential_revision_ref=provider.get("credential_revision_ref"),
             requested_candidate_count=provider.get("n", 1),
             request_hash=canonical_hash(accepted_request),
             quota_sequence=sequence,
-            cost_state="not_applicable",
-            wait_deadline_at=now + timedelta(seconds=settings.execution_request_seconds),
+            cost_state="unconfirmed" if image_set and provider["transport_kind"] == "real" else "not_applicable",
+            wait_deadline_at=now + timedelta(seconds=(
+                provider["request_timeout_seconds"] if image_set else settings.execution_request_seconds
+            )),
         )
         session.add(call)
         stage.state, stage.dispatch_authorized_at, stage.deadline_at = "dispatch_intent", now, call.wait_deadline_at
@@ -194,6 +218,29 @@ def execute_stage(
     token = claim_stage(stage_id, generation, environment_id, release_id)
     if token is None:
         return
+    with get_session_factory()() as session:
+        from productflow_backend.infrastructure.db.execution_models import ExecutionAttempt, ExecutionStage
+
+        operation = session.scalar(select(ExecutionOperation).join(
+            ExecutionAttempt, ExecutionAttempt.operation_id == ExecutionOperation.id,
+        ).join(ExecutionStage, ExecutionStage.attempt_id == ExecutionAttempt.id).where(
+            ExecutionStage.id == stage_id,
+        ))
+        image_set_snapshot = operation.input_snapshot_json if operation.source_kind == "image_set" else None
+    if image_set_snapshot is not None and transport is None:
+        from productflow_backend.infrastructure.text.image_set_analysis import ImageSetAnalysisTransport
+
+        try:
+            transport = ImageSetAnalysisTransport(image_set_snapshot)
+        except (ValueError, RuntimeError, OSError):
+            with get_session_factory()() as session, session.begin():
+                operation, _, stage = lock_stage(session, stage_id)
+                if stage.state == "claimed" and stage.claim_token == token:
+                    stage.state, operation.state = "dispatch_blocked", "dispatch_blocked"
+                    append_event(
+                        session, "image_set_preflight_failed", f"preflight:{stage.id}", operation_id=operation.id,
+                    )
+            return
     if authorize_dispatch(stage_id, token) is None:
         return
     permit = consume_transport_permit(stage_id, token)

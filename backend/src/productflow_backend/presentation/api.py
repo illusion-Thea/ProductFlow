@@ -29,6 +29,8 @@ from productflow_backend.presentation.routes.execution_requests import router as
 from productflow_backend.presentation.routes.gallery import router as gallery_router
 from productflow_backend.presentation.routes.generation_queue import router as generation_queue_router
 from productflow_backend.presentation.routes.image_sessions import router as image_sessions_router
+from productflow_backend.presentation.routes.image_set_requests import router as image_set_requests_router
+from productflow_backend.presentation.routes.image_sets import router as image_sets_router
 from productflow_backend.presentation.routes.product_workflows import router as product_workflows_router
 from productflow_backend.presentation.routes.products import router as products_router
 from productflow_backend.presentation.routes.prototype_compositions import router as composition_router
@@ -79,6 +81,8 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(auth_router)
+    app.include_router(image_set_requests_router)
+    app.include_router(image_sets_router)
     app.include_router(generation_queue_router)
     app.include_router(gallery_router)
     app.include_router(products_router)

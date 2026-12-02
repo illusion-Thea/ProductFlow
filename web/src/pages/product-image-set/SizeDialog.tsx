@@ -5,17 +5,17 @@ import { DEFAULT_IMAGE_GENERATION_MAX_DIMENSION, IMAGE_GENERATION_MIN_DIMENSION,
   IMAGE_GENERATION_DIMENSION_MULTIPLE } from "../../lib/imageSizes";
 import { linkedDimension, RATIOS, validSize, type Group, type Size } from "./model";
 
-interface Props { group: Group; value: Size; onSave: (size: Size) => void; onClose: () => void }
+interface Props { group: Group; value: Size; disabled?: boolean; maxDimension?: number; onSave: (size: Size) => void; onClose: () => void }
 
 // Mounted only while open: Cancel discards the modal draft without changing the group.
-export function SizeDialog({ group, value, onSave, onClose }: Props) {
+export function SizeDialog({ group, value, onSave, onClose, disabled = false, maxDimension = DEFAULT_IMAGE_GENERATION_MAX_DIMENSION }: Props) {
   const { t } = useI18n();
   const [width, setWidth] = useState(String(value.width));
   const [height, setHeight] = useState(String(value.height));
   const [ratio, setRatio] = useState(value.ratio);
   const [locked, setLocked] = useState(value.locked);
   const [lockRatio, setLockRatio] = useState([value.width, value.height]);
-  const valid = validSize(width, height);
+  const valid = validSize(width, height, maxDimension);
 
   function selectRatio(next: Size["ratio"]) {
     setRatio(next);
@@ -38,11 +38,11 @@ export function SizeDialog({ group, value, onSave, onClose }: Props) {
   }
   return <Modal open title={t("sets.groupDimensions", { group: t(`sets.${group}`) })}
     onCancel={onClose} okText={t("sets.done")} cancelText={t("sets.cancel")}
-    okButtonProps={{ disabled: !valid }} onOk={() => valid && onSave({ width: Number(width), height: Number(height), ratio, locked })}>
+    okButtonProps={{ disabled: disabled || !valid }} onOk={() => !disabled && valid && onSave({ width: Number(width), height: Number(height), ratio, locked })}>
     <Flex vertical gap="large">
-      <Segmented block value={ratio} onChange={selectRatio}
+      <Segmented block disabled={disabled} value={ratio} onChange={selectRatio}
         options={RATIOS.map((r) => ({ value: r, label: r === "custom" ? t("sets.custom") : r }))} />
-      <Form layout="vertical">
+      <Form layout="vertical" disabled={disabled}>
         <Flex gap="middle">
           <Form.Item label={t("sets.width")} htmlFor="set-size-width" style={{ flex: 1 }}>
             <Input id="set-size-width" inputMode="numeric" value={width} status={valid ? undefined : "error"}
@@ -54,14 +54,14 @@ export function SizeDialog({ group, value, onSave, onClose }: Props) {
           </Form.Item>
         </Flex>
         <Flex align="center" gap="small">
-          <Switch checked={locked} aria-label={t("sets.lock")} disabled={!valid && !locked}
+          <Switch checked={locked} aria-label={t("sets.lock")} disabled={disabled || (!valid && !locked)}
             onChange={(checked) => { setLocked(checked); if (checked) setLockRatio([Number(width), Number(height)]); }} />
           <Typography.Text>{t("sets.lock")}</Typography.Text>
         </Flex>
       </Form>
       {!valid && <Alert showIcon type="error" title={t("sets.invalidSize")} role="alert" />}
       <Typography.Text type="secondary">{t("sets.sizeHint", {
-        min: IMAGE_GENERATION_MIN_DIMENSION, max: DEFAULT_IMAGE_GENERATION_MAX_DIMENSION,
+        min: IMAGE_GENERATION_MIN_DIMENSION, max: maxDimension,
         multiple: IMAGE_GENERATION_DIMENSION_MULTIPLE,
       })}</Typography.Text>
     </Flex>

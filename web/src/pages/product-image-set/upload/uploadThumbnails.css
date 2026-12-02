@@ -1,0 +1,73 @@
+.product-image-upload-thumbnails .set-upload-grid {
+  display: grid;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  list-style: none;
+}
+
+.product-image-upload-thumbnails .set-upload-tile {
+  width: 80px;
+  min-width: 0;
+}
+
+.product-image-upload-thumb-frame {
+  position: relative;
+  width: 80px;
+  height: 80px;
+  overflow: hidden;
+}
+
+.product-image-upload-thumb-actions {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.product-image-upload-thumb-frame:hover .product-image-upload-thumb-actions,
+.product-image-upload-thumb-frame:focus-within .product-image-upload-thumb-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.product-image-upload-thumb-actions .product-image-upload-thumb-action {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+}
+
+.product-image-upload-thumb-actions .product-image-upload-thumb-action:disabled {
+  opacity: 0.45;
+}
+
+.product-image-upload-thumb-caption {
+  display: block;
+  margin-top: 2px;
+  text-align: center;
+}
+
+.product-image-upload-thumb-description {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The localized toolbar supplies the same navigation handlers and disabled state. */
+.product-image-upload-preview .ant-image-preview-switch {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .product-image-upload-thumb-actions {
+    transition: none;
+  }
+}

@@ -62,13 +62,13 @@ When writing mutations, update/invalidate every key that can show stale data.
 
 ## Local UI and Form State
 
-### Product image-set UI preview (2026-12-01)
+### Product image-set drafts and remaining UI preview
 
-`ProductImageSetPage` currently implements a frontend-only preview, as explicitly scoped by the user. Its files,
-configuration, seven information fields, per-language plan drafts, example feedback and example version history are
-ephemeral UI state. No image-set API, model request, adoption record, association or persistence is implemented here.
-Clearly label example data and unavailable server actions; do not report an example edit as a generated image or saved
-business record. The existing backend prototype workflow remains separate until its integration is implemented.
+`ProductImageSetPage` persists files, configuration and seven information fields through `useImageSet` and TanStack
+Query. Explicit analysis saves inputs before submission; follow [Image-Set Analysis](image-set-analysis.md) for locks,
+autofill, provenance and uncertain writes. Per-language plan drafts, example feedback and example version history
+remain ephemeral UI state in this stage. Label examples and unavailable server actions clearly; an example edit is
+not a generated image or a saved business record. Formal prototype batches remain separate.
 
 Keep example results separate from the user's upload/configuration draft. Switching content language preserves each
 language's own plan edits without relabelling old copy as a new language. Reducing counts or disabling a group retains
@@ -77,12 +77,13 @@ Only explicit example feedback changes feedback; selecting a version does not ad
 undecided and retains all earlier versions, including when editing from an older version.
 
 The size dialog has its own draft: Cancel discards it, Done applies it to only the chosen group. Reuse `imageSizes.ts`
-boundary constants but validate exact pixels without the existing picker's silent calibration. Release preview object
-URLs on replacement, removal, reset and unmount. Use unique form IDs between inline and expanded information editors.
+boundary constants but validate exact pixels without the existing picker's silent calibration. Saved uploads use
+authenticated preview URLs; unconfirmed file selections stay local and reset when the root changes. Use unique form
+IDs between inline and expanded information editors.
 
-Verification: `pages/product-image-set/model.test.ts` plus browser checks for upload, dialogs, draft retention, no business
-requests, example history, light/dark desktop resizing and keyboard navigation. These checks do not verify backend or
-real-model acceptance criteria.
+Verification: `pages/product-image-set/model.test.ts`, upload/intent helpers and the isolated browser verifier cover
+drafts, uploads, explicit analysis, dialogs, example history, themes and keyboard navigation. Model mocks do not prove
+real-model quality; record separately authorized real validation independently.
 
 The M1-02 composition controller/editor use the draft, confirmation and preview-selection contract in
 [Local Composition](local-composition.md). New results preserve explicit old-version selection and unsaved edits.
