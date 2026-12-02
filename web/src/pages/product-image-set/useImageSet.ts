@@ -134,7 +134,6 @@ export function useImageSet() {
     perform(async () => {
       setUploading(true);
       try {
-        const maximum = runtime.data?.image_set_upload_max_bytes ?? 25 * 1024 * 1024;
         const maxAssets = runtime.data?.image_set_max_assets ?? 6;
         const selected = replace ? files.slice(0, 1) : files;
         if (!selected.length) return;
@@ -144,15 +143,9 @@ export function useImageSet() {
         await uploadOneByOne(record, selection, {
           validate: async (file, current) => {
             if (!replace && current.assets.length >= maxAssets) throw new Error(t("sets.runtimeFileLimit", { count: maxAssets }));
-            if (!validImage(file, maximum)) throw new Error(t("sets.runtimeFileInvalid", { name: file.name, mb: maximum / 1024 / 1024 }));
-            let bitmap: ImageBitmap;
-            try { bitmap = await createImageBitmap(file); }
-            catch { throw new Error(t("sets.imageDecodeFailed")); }
-            const pixels = bitmap.width * bitmap.height;
-            bitmap.close();
-            if (pixels > (runtime.data?.upload_max_pixels ?? 16000000)) throw new Error(t("sets.pixelLimit", {
-              max: runtime.data?.upload_max_pixels ?? 16000000,
-            }));
+            if (!validImage(file)) throw new Error(t("sets.runtimeFileInvalid", { name: file.name }));
+            // The backend checks decoded content and the image-set-specific pixel ceiling.
+            // Avoid allocating a full-size browser bitmap just to upload a high-resolution original.
           },
           submit: (current, file, replaceId) => api.uploadImageSetAssets(current, [file], replaceId),
           isUncertain: hasPendingWrite,

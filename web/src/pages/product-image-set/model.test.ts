@@ -56,9 +56,12 @@ describe("image-set dimensions", () => {
 });
 
 describe("image-set local files", () => {
-  it("rejects unsupported, empty or oversized files before creating a preview URL", () => {
+  it("accepts large originals for backend compression and rejects unsupported or empty files", () => {
     expect(validImage({ type: "image/png", size: 25 * 1024 * 1024 })).toBe(true);
-    expect(validImage({ type: "image/png", size: 25 * 1024 * 1024 + 1 })).toBe(false);
+    expect(validImage({ type: "image/png", size: 25 * 1024 * 1024 + 1 })).toBe(true);
+    expect(validImage({ type: "image/jpeg", size: 100 * 1024 * 1024 })).toBe(true);
+    expect(validImage({ type: "image/png", size: Number.NaN })).toBe(false);
+    expect(validImage({ type: "image/png", size: Number.POSITIVE_INFINITY })).toBe(false);
     expect(validImage({ type: "image/png", size: 0 })).toBe(false);
     expect(validImage({ type: "image/svg+xml", size: 120 })).toBe(false);
   });

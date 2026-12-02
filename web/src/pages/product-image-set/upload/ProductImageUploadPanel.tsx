@@ -5,7 +5,7 @@ import { uploadT } from "./messages";
 import { UploadSourceDialog } from "./UploadSourceDialog";
 import { UploadImageThumbnails } from "./UploadImageThumbnails";
 import { UploadSelectionDialogs } from "./UploadSelectionDialogs";
-import { formatUploadBytes, selectUploadFiles, uploadAvailability, uploadLimits, uploadNeedsCompressionConfirmation, type UploadSelectionRejection } from "./uploadSelection";
+import { selectUploadFiles, uploadAvailability, uploadLimits, uploadNeedsCompressionConfirmation, type UploadSelectionRejection } from "./uploadSelection";
 import type { ProductImageUploadPanelProps, UploadImageSource } from "./types";
 import "./uploadSurface.css";
 
@@ -33,7 +33,7 @@ interface PendingSelection {
 
 export function ProductImageUploadPanel({
   images, onFiles, onRemove, onClear, clearing = false, disabled = false, busy = false, disabledReason,
-  maxAssets, maxBytes, request, onRetry, onDiscard, onResolve,
+  maxAssets, maxPixels = 80_000_000, request, onRetry, onDiscard, onResolve,
 }: ProductImageUploadPanelProps) {
   const { token } = theme.useToken();
   const titleId = useId();
@@ -42,7 +42,7 @@ export function ProductImageUploadPanel({
   const [source, setSource] = useState<UploadImageSource | null>(null);
   const [selectionErrors, setSelectionErrors] = useState<UploadSelectionRejection[]>([]);
   const [pendingSelection, setPendingSelection] = useState<PendingSelection | null>(null);
-  const limits = uploadLimits(maxAssets, maxBytes);
+  const limits = uploadLimits(maxAssets);
   const operationBusy = busy || clearing;
   const { locked, pendingCount, available, canAdd } = uploadAvailability({
     imageCount: images.length, maxAssets: limits.maxAssets, disabled, busy: operationBusy, request,
@@ -54,7 +54,7 @@ export function ProductImageUploadPanel({
   const failedItems = failed ? request.items : undefined;
   const lockReason = disabledReason || uploadT(clearing ? "clearing" : operationBusy ? "busy" : "locked");
   const currentSelection = pendingSelection ? selectUploadFiles(pendingSelection.files, {
-    available, maxBytes: limits.maxBytes, replacing: pendingSelection.replaceId !== undefined,
+    available, replacing: pendingSelection.replaceId !== undefined,
   }) : undefined;
   const missingReplacement = pendingSelection?.replaceId !== undefined && !images.some((image) => image.id === pendingSelection.replaceId);
   const confirmationBlockedReason = !pendingSelection ? undefined
@@ -65,7 +65,7 @@ export function ProductImageUploadPanel({
   const chooseFiles = (files: File[], replaceId?: string) => {
     if (locked) return;
     if (replaceId !== undefined && !images.some((image) => image.id === replaceId)) return;
-    const selection = selectUploadFiles(files, { available, maxBytes: limits.maxBytes, replacing: replaceId !== undefined });
+    const selection = selectUploadFiles(files, { available, replacing: replaceId !== undefined });
     setSelectionErrors(selection.rejected);
     if (!selection.accepted.length) return;
     if (uploadNeedsCompressionConfirmation(selection.accepted)) {
@@ -86,7 +86,7 @@ export function ProductImageUploadPanel({
     event.stopPropagation();
     // React portals bubble through their owner; a drop on full-screen preview is not a drop on this surface.
     if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-    if (canAdd && limits.maxBytes > 0) chooseFiles(Array.from(event.dataTransfer.files));
+    if (canAdd) chooseFiles(Array.from(event.dataTransfer.files));
   };
 
   return <section ref={panelRef} tabIndex={-1} aria-labelledby={titleId} aria-busy={processing || operationBusy}>
@@ -112,17 +112,18 @@ export function ProductImageUploadPanel({
           {images.length > 0 ? <Flex gap={token.marginXXS} align="center">
             <div style={{ flex: 1, minWidth: 0 }}>
               <LocalUploadButton buttonRef={uploadButtonRef} label={uploadT("uploadMore", { count: limits.maxAssets })}
-                disabled={!canAdd || limits.maxBytes === 0} onFiles={chooseFiles} />
+                disabled={!canAdd} onFiles={chooseFiles} />
             </div>
             <Button disabled={locked || !onClear} loading={clearing} onClick={() => { if (!locked) onClear?.(); }}>{uploadT("clear")}</Button>
           </Flex> : <>
-            <LocalUploadButton buttonRef={uploadButtonRef} label={uploadT("localUpload")} disabled={!canAdd || limits.maxBytes === 0} onFiles={chooseFiles} />
+            <LocalUploadButton buttonRef={uploadButtonRef} label={uploadT("localUpload")} disabled={!canAdd} onFiles={chooseFiles} />
             <div className="product-image-upload-sources" style={{ gap: token.marginXS }}>
               <Button onClick={() => setSource("gallery")} style={{ fontSize: token.fontSizeSM }}>{uploadT("chooseGallery")}</Button>
               <Button onClick={() => setSource("products")} style={{ fontSize: token.fontSizeSM }}>{uploadT("chooseProducts")}</Button>
             </div>
             <Typography.Paragraph type="secondary" style={{ margin: 0, fontSize: token.fontSizeSM, textAlign: "center" }}>
-              {uploadT("limitsHint", { size: formatUploadBytes(limits.maxBytes), count: limits.maxAssets })}
+              {uploadT("limitsHint", { count: limits.maxAssets })}
+              <br />{uploadT("pixelHint", { pixels: maxPixels / 10_000 })}
               <br />{uploadT("formatsHint")}
             </Typography.Paragraph>
           </>}
@@ -136,7 +137,7 @@ export function ProductImageUploadPanel({
         closable={{ "aria-label": uploadT("dismissError"), onClose: () => setSelectionErrors([]) }}
         description={<ul style={{ margin: 0, paddingInlineStart: token.paddingMD, maxHeight: 160, overflow: "auto" }}>
           {selectionErrors.map((error, index) => <li key={`${index}-${error.name}`} style={{ overflowWrap: "anywhere" }}>
-            {error.name}：{uploadT(error.reason, { size: formatUploadBytes(limits.maxBytes), count: limits.maxAssets })}
+            {error.name}：{uploadT(error.reason, { count: limits.maxAssets })}
           </li>)}
         </ul>} />}
       {(failed || unknown) && <Alert type={failed ? "error" : "warning"}

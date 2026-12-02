@@ -27,7 +27,7 @@ for (const port of [webPort, chromePort]) {
 const pixel = process.env.UPLOAD_UI_IMAGE_PATH ? readFileSync(process.env.UPLOAD_UI_IMAGE_PATH)
   : Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=", "base64");
 for (let index = 1; index <= 7; index++) writeFileSync(resolve(fixture, `image-${index}.png`), pixel);
-const largeImageBytes = 10 * 1024 * 1024 + 1024;
+const largeImageBytes = 26 * 1024 * 1024 + 1024;
 writeFileSync(resolve(fixture, "large-image.png"), Buffer.concat([pixel, Buffer.alloc(Math.max(0, largeImageBytes - pixel.length))]));
 writeFileSync(resolve(fixture, "index.html"), '<html lang="zh-CN"><meta charset="UTF-8"><div id="root"></div><script type="module" src="./fixture.tsx"></script></html>');
 writeFileSync(resolve(fixture, "fixture.tsx"), `

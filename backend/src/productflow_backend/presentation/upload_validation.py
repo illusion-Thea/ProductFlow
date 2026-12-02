@@ -25,10 +25,15 @@ _IMAGE_FORMAT_MIME_TYPES = {
 
 async def read_validated_image_upload(
     upload: UploadFile, *, fallback_filename: str, max_bytes: int | None = None,
+    enforce_byte_limit: bool = True,
+    max_pixels: int | None = None,
 ) -> ValidatedUpload:
-    """校验上传图片：MIME 类型 / 大小 / 像素 / 内容格式一致性。"""
+    """Validate image input; only backend-compressed image-set uploads opt out of the raw-byte cap."""
     settings = get_runtime_settings()
     byte_limit = settings.upload_max_image_bytes if max_bytes is None else max_bytes
+    pixel_limit = settings.upload_max_pixels if max_pixels is None else max_pixels
+    if Image.MAX_IMAGE_PIXELS is not None:
+        pixel_limit = min(pixel_limit, Image.MAX_IMAGE_PIXELS)
     filename = upload.filename or fallback_filename
     declared_mime = (upload.content_type or "application/octet-stream").split(";", maxsplit=1)[0].strip().lower()
     if declared_mime not in settings.allowed_image_mime_types:
@@ -37,8 +42,8 @@ async def read_validated_image_upload(
             detail=f"不支持的图片类型: {declared_mime}",
         )
 
-    content = await upload.read(byte_limit + 1)
-    if len(content) > byte_limit:
+    content = await upload.read(byte_limit + 1 if enforce_byte_limit else -1)
+    if enforce_byte_limit and len(content) > byte_limit:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail=f"图片超过大小限制: {byte_limit} bytes",
@@ -48,18 +53,19 @@ async def read_validated_image_upload(
 
     try:
         with Image.open(BytesIO(content)) as image:
-            image.verify()
-        with Image.open(BytesIO(content)) as image:
             width, height = image.size
+            if width <= 0 or height <= 0 or width * height > pixel_limit:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(f"图片像素超过限制：最多 {pixel_limit / 10_000:g} 万像素；"
+                            f"当前 {width} × {height}，请等比例缩小后上传。"),
+                )
             detected_mime = _IMAGE_FORMAT_MIME_TYPES.get(image.format or "")
-    except (OSError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
+            image.verify()
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+        raise HTTPException(400, f"图片像素超过限制：最多 {pixel_limit / 10_000:g} 万像素") from exc
+    except (OSError, UnidentifiedImageError) as exc:
         raise HTTPException(status_code=400, detail="上传文件不是可解码图片") from exc
-
-    if width <= 0 or height <= 0 or width * height > settings.upload_max_pixels:
-        raise HTTPException(
-            status_code=400,
-            detail=f"图片像素超过限制: {settings.upload_max_pixels}",
-        )
     if detected_mime not in settings.allowed_image_mime_types:
         raise HTTPException(status_code=415, detail="不支持的真实图片格式")
     if detected_mime != declared_mime:

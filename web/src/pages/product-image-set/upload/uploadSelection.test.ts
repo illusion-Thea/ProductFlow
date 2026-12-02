@@ -1,23 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { COMPRESSION_CONFIRM_BYTES, MAX_UPLOAD_BYTES, formatUploadBytes, selectUploadFiles, uploadAvailability, uploadLimits, uploadNeedsCompressionConfirmation } from "./uploadSelection";
+import { COMPRESSION_CONFIRM_BYTES, formatUploadBytes, selectUploadFiles, uploadAvailability, uploadLimits, uploadNeedsCompressionConfirmation } from "./uploadSelection";
 
 function file(name: string, type = "image/png", size = 1024) {
   return { name, type, size };
 }
 
 describe("upload selection", () => {
-  it("accepts the exact 25 MiB boundary and rejects the next byte without rejecting other files", () => {
-    const boundary = file("boundary.png", "image/png", MAX_UPLOAD_BYTES);
-    const large = file("large.png", "image/png", MAX_UPLOAD_BYTES + 1);
+  it("accepts originals at and above 25 MiB without changing their bytes", () => {
+    const boundary = file("boundary.png", "image/png", 25 * 1024 * 1024);
+    const large = file("large.png", "image/png", 100 * 1024 * 1024);
     const valid = file("photo.webp", "image/webp");
-    const result = selectUploadFiles([boundary, large, valid], { available: 3, maxBytes: MAX_UPLOAD_BYTES });
-    expect(result.accepted).toEqual([boundary, valid]);
-    expect(result.rejected).toEqual([{ name: "large.png", reason: "tooLarge" }]);
+    const result = selectUploadFiles([boundary, large, valid], { available: 3 });
+    expect(result.accepted).toEqual([boundary, large, valid]);
+    expect(result.accepted[1]).toBe(large);
+    expect(result.rejected).toEqual([]);
   });
 
   it("retains an over-10 MiB original for server-side processing", () => {
     const original = file("original.jpg", "image/jpeg", 12 * 1024 * 1024);
-    const result = selectUploadFiles([original], { available: 1, maxBytes: MAX_UPLOAD_BYTES });
+    const result = selectUploadFiles([original], { available: 1 });
     expect(result.accepted[0]).toBe(original);
     expect(result.rejected).toEqual([]);
   });
@@ -25,21 +26,20 @@ describe("upload selection", () => {
   it("asks for compression confirmation only above 10 MiB after valid file admission", () => {
     expect(uploadNeedsCompressionConfirmation([file("boundary.png", "image/png", COMPRESSION_CONFIRM_BYTES)])).toBe(false);
     expect(uploadNeedsCompressionConfirmation([file("large.png", "image/png", COMPRESSION_CONFIRM_BYTES + 1)])).toBe(true);
-    const rejected = selectUploadFiles([file("too-large.png", "image/png", MAX_UPLOAD_BYTES + 1)], { available: 1, maxBytes: MAX_UPLOAD_BYTES });
-    expect(uploadNeedsCompressionConfirmation(rejected.accepted)).toBe(false);
+    const large = selectUploadFiles([file("large.png", "image/png", 100 * 1024 * 1024)], { available: 1 });
+    expect(uploadNeedsCompressionConfirmation(large.accepted)).toBe(true);
   });
 
-  it("rechecks changed capacity and runtime size limits before a previously chosen batch is submitted", () => {
+  it("rechecks changed capacity before a previously chosen batch is submitted", () => {
     const files = [file("a.png", "image/png", 12 * 1024 * 1024), file("b.png")];
-    expect(selectUploadFiles(files, { available: 2, maxBytes: MAX_UPLOAD_BYTES }).rejected).toEqual([]);
-    expect(selectUploadFiles(files, { available: 1, maxBytes: MAX_UPLOAD_BYTES }).rejected).toEqual([{ name: "b.png", reason: "capacity" }]);
-    expect(selectUploadFiles(files, { available: 2, maxBytes: COMPRESSION_CONFIRM_BYTES }).rejected).toEqual([{ name: "a.png", reason: "tooLarge" }]);
+    expect(selectUploadFiles(files, { available: 2 }).rejected).toEqual([]);
+    expect(selectUploadFiles(files, { available: 1 }).rejected).toEqual([{ name: "b.png", reason: "capacity" }]);
   });
 
   it("rejects empty or unsupported files without consuming valid file capacity", () => {
     const valid = file("valid.jpg", "image/jpeg");
     const result = selectUploadFiles([file("empty.png", "image/png", 0), file("fake.png", "image/svg+xml"), valid],
-      { available: 1, maxBytes: MAX_UPLOAD_BYTES });
+      { available: 1 });
     expect(result.accepted).toEqual([valid]);
     expect(result.rejected).toEqual([
       { name: "empty.png", reason: "emptyFile" },
@@ -49,24 +49,25 @@ describe("upload selection", () => {
 
   it("rejects the seventh image explicitly and preserves selection order", () => {
     const files = Array.from({ length: 7 }, (_, index) => file(`${index}.png`));
-    const result = selectUploadFiles(files, { available: 6, maxBytes: MAX_UPLOAD_BYTES });
+    const result = selectUploadFiles(files, { available: 6 });
     expect(result.accepted).toEqual(files.slice(0, 6));
     expect(result.rejected).toEqual([{ name: "6.png", reason: "capacity" }]);
   });
 
   it("permits one replacement when full and does not turn extra replacement files into additions", () => {
     const replacement = file("replacement.png");
-    const result = selectUploadFiles([replacement, file("extra.png")], { available: 0, maxBytes: MAX_UPLOAD_BYTES, replacing: true });
+    const result = selectUploadFiles([replacement, file("extra.png")], { available: 0, replacing: true });
     expect(result.accepted).toEqual([replacement]);
     expect(result.rejected).toEqual([{ name: "extra.png", reason: "replacementCount" }]);
-    expect(selectUploadFiles([file("bad.jpg", "image/jpeg", 0)], { available: 0, maxBytes: MAX_UPLOAD_BYTES, replacing: true }).accepted).toEqual([]);
+    expect(selectUploadFiles([file("bad.jpg", "image/jpeg", 0)], { available: 0, replacing: true }).accepted).toEqual([]);
   });
 
-  it("honors stricter runtime limits without expanding the confirmed six-image/25 MiB limits", () => {
-    expect(uploadLimits(4, 4 * 1024 * 1024)).toEqual({ maxAssets: 4, maxBytes: 4 * 1024 * 1024 });
-    expect(uploadLimits(8, 30 * 1024 * 1024)).toEqual({ maxAssets: 6, maxBytes: MAX_UPLOAD_BYTES });
-    expect(uploadLimits(Number.NaN, -1)).toEqual({ maxAssets: 0, maxBytes: 0 });
-    expect(uploadLimits()).toEqual({ maxAssets: 6, maxBytes: MAX_UPLOAD_BYTES });
+  it("honors runtime count limits without expanding the six-image ceiling", () => {
+    expect(uploadLimits(4)).toEqual({ maxAssets: 4 });
+    expect(uploadLimits(8)).toEqual({ maxAssets: 6 });
+    expect(uploadLimits(Number.NaN)).toEqual({ maxAssets: 0 });
+    expect(uploadLimits(-1)).toEqual({ maxAssets: 0 });
+    expect(uploadLimits()).toEqual({ maxAssets: 6 });
   });
 });
 
@@ -100,7 +101,7 @@ describe("upload availability", () => {
   });
 
   it("uses binary size labels matching the confirmed byte thresholds", () => {
-    expect(formatUploadBytes(MAX_UPLOAD_BYTES)).toBe("25 MiB");
+    expect(formatUploadBytes(25 * 1024 * 1024)).toBe("25 MiB");
     expect(formatUploadBytes(1024)).toBe("1 KiB");
     expect(formatUploadBytes(999)).toBe("999 B");
   });

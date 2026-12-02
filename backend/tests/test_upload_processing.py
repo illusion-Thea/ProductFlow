@@ -12,7 +12,6 @@ import pytest
 from PIL import Image, ImageOps, PngImagePlugin
 
 from productflow_backend.infrastructure.image.upload_processing import (
-    MAX_INPUT_BYTES,
     MAX_OUTPUT_BYTES,
     UploadProcessingError,
     process_upload_image,
@@ -47,17 +46,20 @@ def test_supported_images_become_pixel_equivalent_png_without_upscaling(image_fo
     assert not result.resized
 
 
-def test_actual_ten_mib_png_limit_shrinks_without_cropping_or_upscaling() -> None:
-    with _noise((2048, 1800)) as image:
+@pytest.mark.parametrize("size", [(2048, 1800), (3200, 2800)])
+def test_actual_ten_mib_png_limit_shrinks_without_cropping_or_upscaling(size: tuple[int, int]) -> None:
+    with _noise(size) as image:
         original = _encode(image, compress_level=0)
-    assert MAX_OUTPUT_BYTES < len(original) < MAX_INPUT_BYTES
+    assert MAX_OUTPUT_BYTES < len(original)
+    if size == (3200, 2800):
+        assert len(original) > 25 * 1024 * 1024
     result = process_upload_image(original, max_pixels=MAX_PIXELS)
     assert result.resized
     assert result.processed_size <= 10 * 1024 * 1024
     assert result.original_size == len(original)
-    assert 0 < result.width < 2048
-    assert 0 < result.height < 1800
-    assert abs(result.height - result.width * 1800 / 2048) <= 1
+    assert 0 < result.width < size[0]
+    assert 0 < result.height < size[1]
+    assert abs(result.height - result.width * size[1] / size[0]) <= 1
     with Image.open(BytesIO(result.content)) as processed:
         processed.verify()
         assert processed.size == (result.width, result.height)
@@ -78,27 +80,19 @@ def test_small_jpeg_is_checked_against_final_png_size() -> None:
     assert abs(result.height - result.width / 2) <= 1
 
 
-def test_exact_input_and_output_limits_are_inclusive() -> None:
+def test_exact_output_limit_is_inclusive() -> None:
     with _noise((32, 32)) as image:
         original = _encode(image)
     first = process_upload_image(original, max_pixels=MAX_PIXELS)
     result = process_upload_image(
-        original, max_pixels=MAX_PIXELS, max_input_bytes=len(original), max_output_bytes=first.processed_size,
+        original, max_pixels=MAX_PIXELS, max_output_bytes=first.processed_size,
     )
     assert result.content == first.content
     assert not result.resized
     reduced = process_upload_image(original, max_pixels=MAX_PIXELS, max_output_bytes=first.processed_size - 1)
     assert reduced.resized
     assert reduced.processed_size < first.processed_size
-    with pytest.raises(UploadProcessingError) as error:
-        process_upload_image(original, max_pixels=MAX_PIXELS, max_input_bytes=len(original) - 1)
-    assert error.value.code == "input_too_large"
-
-
-def test_runtime_configuration_cannot_raise_the_original_file_ceiling() -> None:
-    with pytest.raises(UploadProcessingError) as error:
-        process_upload_image(b"x" * (MAX_INPUT_BYTES + 1), max_pixels=MAX_PIXELS, max_input_bytes=MAX_INPUT_BYTES * 2)
-    assert error.value.code == "input_too_large"
+    assert (reduced.width, reduced.height) == (31, 31)  # One pixel less suffices; do not shrink by 10%.
 
 
 @pytest.mark.parametrize("transparent_mode", ["RGBA", "LA", "P", "RGB", "L"])
@@ -200,16 +194,19 @@ def _with_dimensions(content: bytes, width: int, height: int) -> bytes:
     return content[:16] + header + checksum + content[33:]
 
 
-def test_pixel_limit_is_checked_before_image_decode(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("width,height,limit", [(4001, 4000, 16_000_000), (10001, 8000, 80_000_000)])
+def test_pixel_limit_is_checked_before_image_decode(
+    monkeypatch: pytest.MonkeyPatch, width: int, height: int, limit: int,
+) -> None:
     with Image.new("RGB", (2, 2)) as image:
-        original = _with_dimensions(_encode(image), 4001, 4000)
+        original = _with_dimensions(_encode(image), width, height)
 
     def forbidden_load(*args: object, **kwargs: object) -> None:
         pytest.fail("Oversize image must not be decoded")
 
     monkeypatch.setattr(Image.Image, "load", forbidden_load)
     with pytest.raises(UploadProcessingError) as error:
-        process_upload_image(original, max_pixels=MAX_PIXELS)
+        process_upload_image(original, max_pixels=limit)
     assert error.value.code == "pixel_limit"
 
 
@@ -244,14 +241,14 @@ def test_concurrent_uploads_do_not_change_process_warning_filters(monkeypatch: p
     transpose = ImageOps.exif_transpose
     first_entered, second_entered, first_finished = Event(), Event(), Event()
 
-    def interleaved_transpose(image: Image.Image) -> Image.Image:
+    def interleaved_transpose(image: Image.Image, *, in_place: bool = False) -> Image.Image | None:
         if current_thread().name.endswith("_0"):
             first_entered.set()
             assert second_entered.wait(10)
         else:
             second_entered.set()
             assert first_finished.wait(10)
-        return transpose(image)
+        return transpose(image, in_place=in_place)
 
     def first_upload() -> None:
         try:

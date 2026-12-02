@@ -196,10 +196,10 @@ try {
   await upload([resolve(manifest.run_root, "tmp/input.png"), corrupt, mislabeled, laterFile]);
   await waitFor(async () => (await detail()).assets.length === 4, "valid files before and after failures saved");
   await waitFor(() => evaluate("!!document.querySelector('button[aria-label=\"重试上传 mislabeled.jpg\"]')"), "individual failures retained");
-  assert.equal(writes.filter(row => row.method === "POST" && row.url.endsWith(assetRoute)).length, postsBeforeMixed + 3);
+  assert.equal(writes.filter(row => row.method === "POST" && row.url.endsWith(assetRoute)).length, postsBeforeMixed + 4);
   assert.equal(await evaluate("document.body.innerText.includes('corrupt.png')&&document.body.innerText.includes('mislabeled.jpg')"), true);
   await clickLabel("重试上传 mislabeled.jpg");
-  await waitFor(() => writes.filter(row => row.method === "POST" && row.url.endsWith(assetRoute)).length === postsBeforeMixed + 4, "only server-rejected file retried");
+  await waitFor(() => writes.filter(row => row.method === "POST" && row.url.endsWith(assetRoute)).length === postsBeforeMixed + 5, "only server-rejected file retried");
   await waitFor(() => evaluate("document.querySelector('button[aria-label=\"放弃上传 mislabeled.jpg\"]')?.disabled===false"), "failed retry finished");
   assert.equal((await detail()).assets.length, 4);
   await clickLabel("放弃上传 mislabeled.jpg");
@@ -240,8 +240,42 @@ try {
   await clickLabel("放弃上传 corrupt.png");
   cases.push("clear-serial-partial-unknown-resolve-no-auto-continue-history-retained");
 
+  assert.equal((await api("/api/settings/runtime")).image_set_upload_max_pixels, 80_000_000);
+  assert.equal(await evaluate("document.body.innerText.includes('8000 万像素')"), true);
+  const highResolutionFile = resolve(manifest.run_root, "tmp/high-resolution.png");
+  await upload([highResolutionFile]);
+  await waitFor(async () => (await detail()).assets.length === 1, "high-resolution original uploaded", 90000);
+  const highResolutionAsset = (await detail()).assets[0];
+  assert.equal(highResolutionAsset.width, 6000); assert.equal(highResolutionAsset.height, 4000);
+  assert.equal(highResolutionAsset.resized, false);
+  assert.equal(highResolutionAsset.byte_size, readFileSync(highResolutionFile).length);
+  await waitFor(() => evaluate("!document.querySelector('.set-upload input[type=file]').disabled"), "high-resolution receipt");
+  await screenshot("high-resolution-original");
+  await click("清空");
+  await waitFor(() => evaluate("document.querySelectorAll('.set-upload-tile').length===0&&!document.querySelector('.set-upload input[type=file]').disabled"), "high-resolution cleared");
+  cases.push("24mp-original-upload-preserves-resolution");
+
+  // Optional local user reproduction; never check a user's original photo into the repository.
+  const userPhoto = resolve(manifest.run_root, "tmp/user-photo.jpg");
+  if (existsSync(userPhoto)) {
+    await upload([userPhoto]);
+    await waitFor(async () => (await detail()).assets.length === 1, "user high-resolution JPEG", 90000);
+    const photoAsset = (await detail()).assets[0];
+    assert.equal(photoAsset.original_width, 4188); assert.equal(photoAsset.original_height, 4096);
+    assert.equal(photoAsset.byte_size, readFileSync(userPhoto).length);
+    assert(photoAsset.processed_byte_size <= 10 * 1024 * 1024);
+    await waitFor(() => evaluate("!document.querySelector('.set-upload input[type=file]').disabled"), "user photo receipt");
+    await screenshot("user-photo-upload");
+    writeFileSync(resolve(evidence, "user-photo-result.json"), JSON.stringify(photoAsset, null, 2));
+    await click("清空");
+    await waitFor(() => evaluate("document.querySelectorAll('.set-upload-tile').length===0&&!document.querySelector('.set-upload input[type=file]').disabled"), "user photo cleared");
+    cases.push("user-4188x4096-jpeg-backend-compression");
+  }
+
   const largeFile = resolve(manifest.run_root, "tmp/large-original.png");
-  writeFileSync(largeFile, Buffer.concat([readFileSync(laterFile), Buffer.alloc(10 * 1024 * 1024)]));
+  writeFileSync(largeFile, Buffer.concat([readFileSync(laterFile), Buffer.alloc(26 * 1024 * 1024)]));
+  assert(readFileSync(largeFile).length > 25 * 1024 * 1024);
+  assert.equal(await evaluate("document.body.innerText.includes('25 MiB')"), false);
   const beforeLarge = writes.filter(row => row.method === "POST" && row.url.endsWith(assetRoute)).length;
   await upload([largeFile]);
   await waitFor(() => evaluate("document.body.innerText.includes('确认压缩图片')"), "large selection confirmation");
@@ -261,7 +295,7 @@ try {
   await evaluate("window.__uploadRelease();window.fetch=window.__originalFetch");
   await waitFor(() => evaluate("document.querySelectorAll('.set-upload-tile').length===1&&!document.querySelector('.set-upload input[type=file]').disabled"), "confirmed original upload complete");
   assert.equal(writes.filter(row => row.method === "POST" && row.url.endsWith(assetRoute)).length, beforeLarge + 1);
-  cases.push("large-confirmation-cancel-no-post-original-bytes-processing-receipt");
+  cases.push("over-25mib-confirmation-cancel-no-post-original-bytes-processing-receipt");
 
   await delivery("pause");
   await click("AI 分析商品");
