@@ -26,6 +26,8 @@ from .resources import (
 )
 from .state import Registry, lock, read_json, system_environment, write_json
 
+STARTUP_TIMEOUT = 120
+
 
 def process_birth(pid: int) -> int:
     if os.name == "nt":
@@ -194,7 +196,7 @@ def start(registry: Registry, value: dict, *, foreground: bool = False, startup_
                          stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                          creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
                          start_new_session=os.name != "nt")
-    deadline = time.monotonic() + 45
+    deadline = time.monotonic() + STARTUP_TIMEOUT + 20
     while time.monotonic() < deadline:
         current = status(registry, value)
         if current["state"] == "running":
@@ -284,7 +286,7 @@ def supervise(registry: Registry, value: dict, *, startup_locked: bool = False) 
                     started = True  # Never force-kill workers after HTTP admission could open.
             record["services"] = {key: child.record for key, child in children.items()}
             write_json(active, record)
-            deadline = time.monotonic() + 45
+            deadline = time.monotonic() + STARTUP_TIMEOUT
             while not (http_ok(f"http://127.0.0.1:{value['ports']['api']}/healthz", json_health=True)
                        and http_ok(f"http://127.0.0.1:{value['ports']['web']}/")
                        and all((run / f"{role}.ready.json").exists() for role in roles

@@ -102,7 +102,7 @@ def main() -> None:
                                      env=env, cwd=registry.root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                      creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
             owners.append(owner)
-        deadline = time.monotonic() + 90
+        deadline = time.monotonic() + services.STARTUP_TIMEOUT + 30
         while any(services.status(registry, v)["state"] != "running" for v in values):
             if time.monotonic() > deadline or any(p.poll() is not None for p in owners):
                 raise AssertionError("Native service readiness failed; inspect retained per-environment logs")
@@ -196,13 +196,16 @@ def main() -> None:
         report["checks"] += ["backup_restored_with_all_row_counts", "storage_copy_hashes_match",
                              "nonempty_restore_refused"]
         report["state"] = "passed"
+    except Exception as exc:
+        report.update(state="failed", error=type(exc).__name__)
+        raise
     finally:
         # These databases are newly created synthetic acceptance fixtures, never imported/user environments.
         for value in values:
             services.request_stop(registry, value)
         for owner in owners:
             owner.wait(timeout=15)
-            assert owner.returncode == 0, "Supervisor did not close cleanly"
+        report["supervisor_exit_codes"] = [owner.returncode for owner in owners]
         for value in values:
             resources.drop_database(registry, value)
             value["state"] = "deleted"
@@ -212,6 +215,7 @@ def main() -> None:
                            "-m", "fast", "-w", "stop"])
         report["fixture_processes_stopped"] = True
         write_json(registry.root / "acceptance.json", report)
+    assert all(code == 0 for code in report["supervisor_exit_codes"]), "Supervisor did not close cleanly"
     print(json.dumps(report, indent=2))
 
 
