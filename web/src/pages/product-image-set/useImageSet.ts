@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../../lib/api";
 import { executionErrorMessage } from "../../lib/executionErrors";
+import { compositionPointerKey, isCompositionDraft } from "../../lib/imageSetGenerationContracts";
 import { useI18n } from "../../lib/preferences";
 import type { ImageSetAction, ImageSetDetail, ImageSetDraft, ImageSetStatus } from "../../lib/types";
 import { createDraft, INFO_FIELDS, validCounts, validImage } from "./model";
@@ -198,7 +199,7 @@ export function useImageSet() {
       const outcome = await api.resolveImageSetWrite();
       if (outcome.status === "committed" && outcome.response) {
         const record = outcome.response;
-        if ("draft" in record) {
+        if ("assets" in record && "draft" in record) {
           const cached = queryClient.getQueryData<ImageSetDetail>(["image-set", record.id]);
           const current = cached && cached.row_version > record.row_version ? cached : record;
           queryClient.setQueryData(["image-set", record.id], current);
@@ -206,13 +207,23 @@ export function useImageSet() {
           else if (!editor.dirty) adopt(current);
           void queryClient.invalidateQueries({ queryKey: ["image-set", record.id] });
           void queryClient.invalidateQueries({ queryKey: ["image-set-status", record.id] });
+        } else if (isCompositionDraft(record) || ("draft" in record && isCompositionDraft(record.draft))) {
+          const draft = isCompositionDraft(record) ? record : record.draft;
+          queryClient.setQueryData(["image-set-composition", draft.image_set_id, draft.id], draft);
+          sessionStorage.setItem(compositionPointerKey(draft.image_set_id, draft.source_composite_id), draft.id);
         } else if ("image_set_id" in record) {
           // A plan receipt is historical evidence; fetch the current head without discarding local edits.
           void queryClient.invalidateQueries({ queryKey: ["image-set", record.image_set_id] });
           void queryClient.invalidateQueries({ queryKey: ["image-set-status", record.image_set_id] });
           void queryClient.invalidateQueries({ queryKey: ["image-set-plan", record.image_set_id] });
           void queryClient.invalidateQueries({ queryKey: ["image-set-plan-history", record.image_set_id] });
-        } else applyStatus(record.status);
+        } else if ("status" in record) applyStatus(record.status);
+      }
+      const rootId = intent?.route.split(":")[1];
+      if (rootId && rootId !== "create") {
+        for (const key of ["image-set-generations", "image-set-generation", "image-set-generation-status", "image-set-composites", "image-set-composition"]) {
+          void queryClient.invalidateQueries({ queryKey: [key, rootId] });
+        }
       }
       if (intent?.route.endsWith(":assets")) setFailedUpload((upload) => resolveRetainedUpload(upload, outcome.status === "committed"));
       setNotice(t("sets.resolvedWrite"));

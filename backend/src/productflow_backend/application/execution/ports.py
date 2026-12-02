@@ -19,7 +19,7 @@ class DispatchPermit:
 
 @dataclass(frozen=True)
 class TransportResult:
-    request_id: str
+    request_id: str | None
     payload: bytes
     mime_type: str
     usage: dict[str, Any] = field(default_factory=dict)

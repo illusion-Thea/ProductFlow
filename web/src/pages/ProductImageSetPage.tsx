@@ -17,6 +17,8 @@ import { SavedSets } from "./product-image-set/SavedSets";
 import { AnalysisHistory } from "./product-image-set/AnalysisHistory";
 import { PlanHistory } from "./product-image-set/PlanHistory";
 import { useImageSetPlans } from "./product-image-set/useImageSetPlans";
+import { useImageSetGeneration } from "./product-image-set/useImageSetGeneration";
+import { GenerationPanel } from "./product-image-set/GenerationPanel";
 import "./product-image-set/productImageSet.css";
 
 export function ProductImageSetPage() {
@@ -28,6 +30,7 @@ function ImageSetWorkbench() {
   const { token } = theme.useToken();
   const state = useImageSet();
   const planning = useImageSetPlans(state);
+  const generation = useImageSetGeneration(state);
   const { draft, images, error, setError, changeDraft } = state;
   const disabled = state.busy || state.locked || !state.loaded;
   const [modal, modalContext] = Modal.useModal();
@@ -70,6 +73,18 @@ function ImageSetWorkbench() {
   async function reloadPlan() {
     if (await modal.confirm({ title: t("sets.discardDraftTitle"), content: t("sets.discardDraftBody"),
       okText: t("sets.reloadPlan"), cancelText: t("sets.cancel") })) planning.reload();
+  }
+  async function generateImages() {
+    if (!generation.canStart || planning.blocked) return;
+    const acknowledge = Boolean(state.status?.has_uncertain_request);
+    if (!await modal.confirm({ title: t("sets.generation.confirmTitle"),
+      content: <>{t("sets.generation.confirmBody", { count: planning.plans.length, language: t(`sets.language.${draft.language}`) })}
+        {acknowledge && <p>{t("sets.generation.unknownRetry")}</p>}</>,
+      okText: t("sets.generation.confirm"), cancelText: t("sets.cancel") })) return;
+    planning.forGeneration(async (record, planId) => {
+      await generation.start(record, planId, acknowledge);
+      setDemo(false); setPlanOpen(false);
+    });
   }
   function toggleDemo() {
     if (!demo && !results.length) setResults(createDemoResults(t, {
@@ -150,10 +165,11 @@ function ImageSetWorkbench() {
           </Tooltip>
         </div>
       </aside>
-      <ResultsPanel demo={demo} items={results} hasImages={images.length > 0}
+      {demo ? <ResultsPanel demo={demo} items={results} hasImages={images.length > 0}
         onDemo={toggleDemo} onHistory={() => setHistoryOpen(true)} onAssociate={() => setAssociationOpen(true)}
         onEdit={setEditId} onVersion={selectVersion}
         onFeedback={(id, feedback) => setResults((current) => current.map((item) => item.id === id ? updateFeedback(item, feedback) : item))} />
+        : <GenerationPanel key={state.id ?? "draft"} state={state} generation={generation} onDemo={toggleDemo} />}
     </div>
     {sizeGroup && <SizeDialog group={sizeGroup} value={draft.sizes[sizeGroup]} onClose={() => setSizeGroup(null)}
       maxDimension={state.runtime?.image_generation_max_dimension} disabled={disabled}
@@ -171,7 +187,8 @@ function ImageSetWorkbench() {
       error={planning.error || error} notice={planning.notice} busy={state.busy} pending={state.pending} active={state.locked}
       status={state.status} onClose={() => setPlanOpen(false)} onChange={planning.change} onSave={planning.save}
       onGenerate={() => void plan()} onCancel={() => state.action("cancel")} onReload={() => void reloadPlan()}
-      onHistory={() => setPlanHistoryOpen(true)} onResolve={state.resolveWrite} />
+      onHistory={() => setPlanHistoryOpen(true)} onResolve={state.resolveWrite} onLayout={planning.changeLayout}
+      onConfirm={() => void generateImages()} generationBlocked={!generation.canStart} />
     {planHistoryOpen && state.id && <PlanHistory id={state.id} language={draft.language} currentId={planning.version?.id}
       disabled={planning.blocked} dirty={planning.dirty || state.dirty} onSelect={planning.select}
       pending={state.pending} notice={planning.notice} error={planning.error || error} onResolve={state.resolveWrite}

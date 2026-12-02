@@ -131,6 +131,7 @@ class Settings(BaseSettings):
     image_set_execution_enabled: bool = False
     image_set_real_request_limit: int = Field(default=0, ge=0)
     image_set_analysis_timeout_seconds: int = Field(default=180, ge=1, le=600)
+    image_set_generation_timeout_seconds: int = Field(default=180, ge=1, le=600)
     execution_environment_id: str = "disabled"
     execution_release_id: str = "m1-01-stub-v1"
     execution_queue_name: str = "m101_disabled"

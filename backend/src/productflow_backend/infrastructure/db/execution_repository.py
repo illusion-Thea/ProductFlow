@@ -104,7 +104,7 @@ def has_blocking_item_operation(session: Session, operation: ExecutionOperation)
     Only closed unknown ancestors are exempt. A newer or separate unknown still
     requires its own decision; retrying an old failure must not bypass it.
     """
-    if not operation.item_id:
+    if not operation.item_id and not operation.image_set_item_id:
         return False
     ancestors = (
         select(ExecutionAttempt.id, ExecutionAttempt.previous_attempt_id, ExecutionAttempt.operation_id)
@@ -118,7 +118,8 @@ def has_blocking_item_operation(session: Session, operation: ExecutionOperation)
     return session.scalar(
         select(ExecutionOperation.id)
         .where(
-            ExecutionOperation.item_id == operation.item_id,
+            (ExecutionOperation.image_set_item_id == operation.image_set_item_id if operation.image_set_item_id
+             else ExecutionOperation.item_id == operation.item_id),
             ExecutionOperation.id != operation.id,
             ExecutionOperation.state.in_(
                 ["queued", "running", "unknown", "awaiting_local_decision", "dispatch_blocked"]

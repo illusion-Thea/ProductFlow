@@ -1,8 +1,11 @@
+import { imageSetGenerationMessages } from "./imageSetGenerationMessages";
+
 export const productImageSetMessages = {
+  ...imageSetGenerationMessages,
   "sets.title": "商品套图",
   "sets.subtitle": "从商品原图开始，规划一套一致的商品图片",
-  "sets.previewMode": "分析与策划",
-  "sets.previewNotice": "可保存商品素材、分析并回填七段信息、生成逐图方案。生图及商品关联将在后续阶段接入。",
+  "sets.previewMode": "套图工作台",
+  "sets.previewNotice": "保存商品素材，分析和策划后可确认生成，成品文案与排版可继续修改。商品关联将在后续阶段接入。",
   "sets.sharedLogin": "套图共享登录",
   "sets.sharedLoginHint": "使用管理员密钥登录；持有同一密钥的人可以查看和编辑全部套图。",
   "sets.adminKey": "管理员密钥",

@@ -7,6 +7,12 @@ PLANNING_INSTRUCTIONS = """你是商品套图策划助手。按输入 positions 
 purpose（图片用途）和 prompt（无营销文字底图的中文生成提示词）用中文。
 copy 是后续本地排版的营销文案，严格使用 content_language：zh 中文、ms 马来语、id 印尼语、fil 菲律宾语。
 白底图可返回空 copy。prompt 不要求模型绘制任何营销文字，文案将由独立的本地排版处理。
+每条方案同时返回 layout，文字叠在完整底图上，不划分独立文字带。以该条 width/height 的像素坐标给出
+x/y（左上角）、box_width/box_height、font_size、line_spacing、align、text_color、background_color 和 negative_space。
+文字框必须完整落在画布内，字号8–256，留足宽高显示完整文案，不裁字、不省略。根据商品位置选择文字位置，
+不固定在顶部。negative_space 用中文说明希望底图在哪个区域保留可读留白；prompt 同步遵守该留白，不画文字。
+颜色用六位十六进制（#RRGGBB），background_color 仅用于等比缩放底图后出现的边缘。
+空文案也返回可编辑的合法布局，画面不预留专用空白文字带。不得提供字体路径或要求切换字体。
 existing_plan 是已保存的旧稿参考。完整策划所有 positions 的三个字段，不锁定或逐字保留任何旧字段。
 即使旧数据含 user_locked 标记也不构成新版本的锁。返回独立候选，用户将自行选择采用哪个版本，旧稿始终保留。
 每个字段返回 text/sources/unknowns：visible_image 必须引用所给 asset_id，user_input 只表示真实人工输入，
@@ -36,10 +42,20 @@ def mock_plan(snapshot: dict) -> dict:
             "info_fields": [], "plan_fields": [],
         }], "unknowns": ["需真实模型分析和用户核对商品事实"]}
 
-    return {"language": snapshot["language"], "items": [
-        {**position,
+    items = []
+    for position in snapshot["positions"]:
+        item = {**position,
          "purpose": section(f"模拟策划用途：{position['kind']} 第 {position['number']} 张"),
          "copy": section("" if position["kind"] == "white" else copy),
-         "prompt": section("模拟底图提示词：按原图可见结构展示商品，不绘制营销文字，不补充未知结构。")}
-        for position in snapshot["positions"]
-    ]}
+                "prompt": section("模拟底图提示词：按原图可见结构展示商品，不绘制营销文字，不补充未知结构。")}
+        if snapshot.get("planning_prompt_version", 1) >= 4:
+            from productflow_backend.domain.image_set_layouts import OverlayLayout
+
+            width, height = position["width"], position["height"]
+            item["layout"] = OverlayLayout(
+                x=width // 10, y=height * 3 // 4, box_width=width * 4 // 5, box_height=height // 5,
+                font_size=max(16, min(64, width // 32)),
+                negative_space="模拟布局：下部留出文字可读空间，需人工核对；不证明真实 AI 构图质量。",
+            ).model_dump()
+        items.append(item)
+    return {"language": snapshot["language"], "items": items}

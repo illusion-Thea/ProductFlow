@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { isImageSetWriteResponse } from "../../lib/imageSetIntent";
+import type { ImageSetGeneration, ImageSetGenerationStatus, ImageSetImageOperation } from "../../lib/types";
+import { generationArtifactsChanged, mergeGenerationStatus, operationInFlight, roundNeedsPolling } from "./generationState";
+import { layoutFits, manualLayout, moveLayout } from "./overlayLayout";
+
+const operation: ImageSetImageOperation = { id: "op", row_version: 1, state: "queued", kind: "image", phase: "model_image",
+  wait_closed: false, error: null, is_mock: true, model: "mock", request_id: null, cost_state: null, cost_actual: null, usage: null };
+const round: ImageSetGeneration = { id: "round", image_set_id: "root", plan_version_id: "plan", language: "zh", created_at: "2026-12-02",
+  state: "active", row_version: 1, status_version: 1, cancel_requested: false, items: [{ id: "position", item_id: "item",
+    kind: "selling", number: 1, width: 800, height: 800, purpose: "用途", copy: "", prompt: "原图", layout: manualLayout(800, 800),
+    operation, composite: null }] };
+
+describe("image-set generation state", () => {
+  it("merges progress without replacing accepted inputs or a newer revision", () => {
+    const status: ImageSetGenerationStatus = { ...round, status_version: 2, items: [{ id: "position",
+      operation: { ...operation, row_version: 2, state: "running" }, latest_composite_id: null }] };
+    expect(mergeGenerationStatus(round, status)?.items[0]).toMatchObject({ copy: "", prompt: "原图", operation: { state: "running" } });
+    expect(mergeGenerationStatus({ ...round, status_version: 3 }, status)?.status_version).toBe(3);
+    expect(generationArtifactsChanged(round, status)).toBe(false);
+    status.items[0].latest_composite_id = "new-result";
+    expect(generationArtifactsChanged(round, status)).toBe(true);
+    expect(mergeGenerationStatus(round, { ...status, id: "another-round" })).toBe(round);
+  });
+  it("continues watching local revisions after the whole round finished, and stops after unknown wait is closed", () => {
+    expect(roundNeedsPolling({ ...round, state: "finished" })).toBe(true);
+    expect(operationInFlight({ ...operation, state: "unknown", wait_closed: false })).toBe(true);
+    expect(operationInFlight({ ...operation, state: "unknown", wait_closed: true })).toBe(false);
+  });
+  it("retains an uncertain receipt when the response belongs to another root/round or lacks an image contract", () => {
+    expect(isImageSetWriteResponse(round, "image_sets:root:generations")).toBe(true);
+    expect(isImageSetWriteResponse(round, "image_sets:other:generations")).toBe(false);
+    expect(isImageSetWriteResponse(round, "image_sets:root:generations:other:cancel")).toBe(false);
+    expect(isImageSetWriteResponse({ ...round, items: [{ ...round.items[0], composite: {} }] }, "image_sets:root:generations")).toBe(false);
+  });
+  it("maps drag coordinates without cropping or changing type layout", () => {
+    const layout = manualLayout(800, 1200);
+    expect(moveLayout(layout, -50, 9000, 800, 1200)).toEqual({ ...layout, x: 0, y: 1200 - layout.box_height });
+    expect(moveLayout(layout, 40.8, 55.1, 800, 1200)).toMatchObject({ x: 41, y: 55 });
+    expect(layoutFits({ ...layout, x: 800 }, 800, 1200)).toBe(false);
+    expect(layoutFits(layout, 800, 1200)).toBe(true);
+  });
+});

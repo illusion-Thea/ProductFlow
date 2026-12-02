@@ -32,8 +32,9 @@ from productflow_backend.infrastructure.storage import LocalStorage
 def project_task(session, operation: ExecutionOperation) -> None:
     if operation.source_kind == "image_set":
         from productflow_backend.application.image_sets.analysis import project_analysis
+        from productflow_backend.application.image_sets.generation_execution import project_generation
 
-        project_analysis(session, operation)
+        (project_generation if operation.image_set_generation_id else project_analysis)(session, operation)
         return
     if not operation.prototype_task_id:
         from productflow_backend.application.execution.legacy_materialization import project_legacy
@@ -72,12 +73,14 @@ def project_task(session, operation: ExecutionOperation) -> None:
         )
 
 
-def record_failure(stage_id: str, outcome: str, reason: str) -> None:
+def record_failure(stage_id: str, outcome: str, reason: str, *, request_id: str | None = None) -> None:
     with get_session_factory()() as session, session.begin():
         operation, attempt, stage = lock_stage(session, stage_id)
         call = session.scalar(select(ModelCall).where(ModelCall.stage_id == stage.id).with_for_update())
         if not call or call.outcome == "succeeded":
             return
+        if request_id and call.provider_request_id is None:
+            call.provider_request_id = request_id
         call.outcome = outcome
         stage.state = outcome
         operation.state = outcome
@@ -389,8 +392,10 @@ def execute_local(stage_id: str, generation: int) -> None:
         recovery.state, stage.state = "succeeded", "succeeded"
         if operation.source_kind == "image_set":
             from productflow_backend.application.image_sets.analysis import settle_analysis
+            from productflow_backend.application.image_sets.generation_execution import settle_generation
 
-            settle_analysis(session, operation, attempt, stage, artifact, payload, late=late)
+            settle = settle_generation if operation.image_set_generation_id else settle_analysis
+            settle(session, operation, attempt, stage, artifact, payload, late=late)
             return
         if not late and artifact.asset_kind == "base_image" and operation.source_kind == "prototype":
             from productflow_backend.application.composition.execution import attach_to_base

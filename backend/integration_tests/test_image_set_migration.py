@@ -198,3 +198,60 @@ def test_plan_migration_preserves_populated_0038_history(monkeypatch):
         engine.dispose()
         monkeypatch.setenv("DATABASE_URL", original_url)
         get_settings.cache_clear()
+
+
+def test_generation_migration_preserves_populated_0039_and_original_guards(monkeypatch):
+    data = manifest()
+    original_url = get_settings().database_url
+    database = next(name for name in data["databases"] if name.endswith("_image_sets"))
+    target = make_url(original_url).set(database=database)
+    engine = sa.create_engine(target)
+    evidence = Path(data["run_root"]) / "evidence/image-set-generation-migration.json"
+    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+    monkeypatch.setenv("DATABASE_URL", target.render_as_string(hide_password=False))
+    get_settings.cache_clear()
+    try:
+        if evidence.exists():
+            report = json.loads(evidence.read_text(encoding="utf-8"))
+            assert history_hashes(engine, report["columns"]) == report["after"]
+            return
+        with engine.connect() as connection:
+            assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == "20261202_0039"
+            original_guard = connection.scalar(sa.text(
+                "SELECT pg_get_functiondef(oid) FROM pg_proc WHERE proname='m102_composition_guard'",
+            ))
+            assert original_guard
+        metadata = sa.MetaData()
+        plans = sa.Table("image_set_plan_versions", metadata, autoload_with=engine)
+        heads = sa.Table("image_set_plan_heads", metadata, autoload_with=engine)
+        with engine.begin() as connection:
+            root_id = connection.scalar(sa.text("SELECT id FROM image_sets LIMIT 1"))
+            version_id = new_id()
+            # Retain a v1 manual document without layout fields through this additive migration.
+            connection.execute(plans.insert().values(id=version_id, image_set_id=root_id, language="zh",
+                created_at=utcnow(), source="manual", input_revision=1, input_hash="0" * 64, schema_version=1,
+                document_json={"language": "zh", "items": []}))
+            connection.execute(heads.insert().values(image_set_id=root_id, language="zh", version_id=version_id,
+                                                     updated_at=utcnow()))
+        columns = {name: [column["name"] for column in sa.inspect(engine).get_columns(name)]
+                   for name in sa.inspect(engine).get_table_names() if name != "alembic_version"}
+        before = history_hashes(engine, columns)
+        command.upgrade(config, "20261202_0040")
+        after = history_hashes(engine, columns)
+        assert before == after
+        with engine.connect() as connection:
+            assert connection.scalar(sa.text("SELECT count(*) FROM image_set_generations")) == 0
+            assert connection.scalar(sa.text(
+                "SELECT pg_get_functiondef(oid) FROM pg_proc WHERE proname='m102_composition_guard'",
+            )) == original_guard
+            guards = connection.execute(sa.text(
+                "SELECT tgname FROM pg_trigger WHERE tgrelid='composite_versions'::regclass AND NOT tgisinternal",
+            )).scalars().all()
+            assert len(guards) >= 2
+        evidence.write_text(json.dumps({"columns": columns, "before": before, "after": after,
+                                       "from": "20261202_0039", "to": "20261202_0040"}, indent=2), encoding="utf-8")
+    finally:
+        engine.dispose()
+        monkeypatch.setenv("DATABASE_URL", original_url)
+        get_settings.cache_clear()

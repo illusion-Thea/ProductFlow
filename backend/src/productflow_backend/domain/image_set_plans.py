@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal
 from pydantic import ConfigDict, Field, StrictBool, StrictInt, model_validator
 
 from productflow_backend.domain.errors import BusinessValidationError
+from productflow_backend.domain.image_set_layouts import OverlayLayout
 from productflow_backend.domain.image_sets import (
     IMAGE_KINDS,
     AnalysisSection,
@@ -60,6 +61,8 @@ class PlanEntry(PlanPosition):
     purpose: PlanField = Field(default_factory=PlanField)
     copy_text: PlanField = Field(default_factory=PlanField, alias="copy")
     prompt: PlanField = Field(default_factory=PlanField)
+    layout: OverlayLayout | None = None
+    layout_origin: Literal["empty", "manual", "ai"] = "empty"
 
 
 def unique_positions(items: Sequence[PlanPosition]) -> None:
@@ -85,6 +88,7 @@ class PlanEditEntry(PlanPosition):
     purpose: PlanText
     copy_text: PlanText = Field(alias="copy")
     prompt: PlanText
+    layout: OverlayLayout | None = None
     release_fields: list[PlanFieldName] = Field(default_factory=list, max_length=3)
 
     @model_validator(mode="after")
@@ -110,6 +114,7 @@ class PlanSuggestion(PlanPosition):
     purpose: PlanSection
     copy_text: PlanSection = Field(alias="copy")
     prompt: PlanSection
+    layout: OverlayLayout | None = None
 
 
 class PlanSuggestions(Contract):
@@ -120,6 +125,19 @@ class PlanSuggestions(Contract):
     def unique_items(self) -> PlanSuggestions:
         unique_positions(self.items)
         return self
+
+
+class OverlayPlanSuggestion(PlanSuggestion):
+    layout: OverlayLayout
+
+    @model_validator(mode="after")
+    def layout_fits_canvas(self) -> OverlayPlanSuggestion:
+        self.layout.validate_canvas({"width": self.width, "height": self.height})
+        return self
+
+
+class OverlayPlanSuggestions(PlanSuggestions):
+    items: list[OverlayPlanSuggestion] = Field(min_length=1, max_length=10)
 
 
 def active_plan_positions(draft: ImageSetDraft) -> list[dict[str, Any]]:
@@ -165,6 +183,9 @@ def apply_plan_edits(previous: PlanDocument, edits: PlanEdits, *, protect_manual
     items = {key: value.model_copy(deep=True) for key, value in previous.by_key().items()}
     for edit in edits.items:
         entry = items.setdefault(edit.key, PlanEntry(kind=edit.kind, number=edit.number))
+        if "layout" in edit.model_fields_set and edit.layout != entry.layout:
+            entry.layout = edit.layout.model_copy(deep=True) if edit.layout else None
+            entry.layout_origin = "manual" if edit.layout else "empty"
         for name in PLAN_FIELDS:
             attribute = field_attribute(name)
             old = getattr(entry, attribute)
@@ -220,6 +241,10 @@ def merge_plan_suggestions(
         if (suggestion.width, suggestion.height) != (position["width"], position["height"]):
             raise BusinessValidationError("策划结果尺寸与本次输入不一致")
         entry = items.setdefault(suggestion.key, PlanEntry(kind=suggestion.kind, number=suggestion.number))
+        if suggestion.layout is not None:
+            suggestion.layout.validate_canvas(position)
+            entry.layout = suggestion.layout.model_copy(deep=True)
+            entry.layout_origin = "ai"
         for name in PLAN_FIELDS:
             attribute = field_attribute(name)
             section = getattr(suggestion, attribute)

@@ -161,6 +161,7 @@ class ResolvedImageProviderConfig:
     responses_background_enabled: bool = False
     gemini_api_version: str = "v1beta"
     gemini_output_mime_type: str | None = None
+    request_timeout_seconds: int | None = None
 
 
 def ensure_provider_config_bootstrapped(session: Session | None = None) -> None:

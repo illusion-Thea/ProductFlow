@@ -9,6 +9,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -19,6 +20,35 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from productflow_backend.infrastructure.db.base import Base, Record
+
+
+class ImageSetCompositionOwner:
+    image_set_id: Mapped[str | None] = mapped_column(String(36))
+    image_set_item_id: Mapped[str | None] = mapped_column(String(36))
+    image_set_generation_id: Mapped[str | None] = mapped_column(String(36))
+    image_set_generation_item_id: Mapped[str | None] = mapped_column(String(36))
+
+
+def composition_owner_constraints(table: str, formal_plan: str | None = None) -> tuple:
+    formal = " AND ".join(f"{name} IS NULL" for name in (
+        "image_set_id", "image_set_item_id", "image_set_generation_id", "image_set_generation_item_id",
+    ))
+    independent = formal.replace(" IS NULL", " IS NOT NULL")
+    return (
+        CheckConstraint(
+            f"(task_id IS NOT NULL AND item_id IS NOT NULL AND {formal}"
+            + (f" AND {formal_plan} IS NOT NULL" if formal_plan else "")
+            + f") OR (task_id IS NULL AND item_id IS NULL AND {independent}"
+            + (f" AND {formal_plan} IS NULL" if formal_plan else "") + ")",
+            name=f"ck_{table}_owner",
+        ),
+        ForeignKeyConstraint(
+            ["image_set_generation_item_id", "image_set_id", "image_set_item_id", "image_set_generation_id"],
+            ["image_set_generation_items.id", "image_set_generation_items.image_set_id",
+             "image_set_generation_items.item_id", "image_set_generation_items.generation_id"],
+            name=f"fk_{table}_image_set", ondelete="RESTRICT",
+        ),
+    )
 
 
 class FontVersion(Base, Record):
@@ -44,14 +74,15 @@ class CompositionTemplateVersion(Base, Record):
     sha256: Mapped[str] = mapped_column(String(64))
 
 
-class TextLayerVersion(Base, Record):
+class TextLayerVersion(Base, Record, ImageSetCompositionOwner):
     __tablename__ = "text_layer_versions"
     __table_args__ = (
+        *composition_owner_constraints("text_layer_versions", "slot_plan_id"),
         CheckConstraint("content_language IN ('zh-CN','ms-MY','id-ID','fil-PH')", name="ck_layer_language"),
     )
-    task_id: Mapped[str] = mapped_column(ForeignKey("production_tasks.id", ondelete="RESTRICT"))
-    item_id: Mapped[str] = mapped_column(ForeignKey("production_items.id", ondelete="RESTRICT"))
-    slot_plan_id: Mapped[str] = mapped_column(ForeignKey("slot_plans.id", ondelete="RESTRICT"))
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("production_tasks.id", ondelete="RESTRICT"))
+    item_id: Mapped[str | None] = mapped_column(ForeignKey("production_items.id", ondelete="RESTRICT"))
+    slot_plan_id: Mapped[str | None] = mapped_column(ForeignKey("slot_plans.id", ondelete="RESTRICT"))
     parent_id: Mapped[str | None] = mapped_column(ForeignKey("text_layer_versions.id", ondelete="RESTRICT"))
     content_language: Mapped[str] = mapped_column(String(16))
     source_copy_json: Mapped[dict[str, Any]] = mapped_column(JSON)
@@ -61,10 +92,11 @@ class TextLayerVersion(Base, Record):
     confirmed_by_label: Mapped[str] = mapped_column(String(160))
 
 
-class LayoutVersion(Base, Record):
+class LayoutVersion(Base, Record, ImageSetCompositionOwner):
     __tablename__ = "layout_versions"
-    task_id: Mapped[str] = mapped_column(ForeignKey("production_tasks.id", ondelete="RESTRICT"))
-    item_id: Mapped[str] = mapped_column(ForeignKey("production_items.id", ondelete="RESTRICT"))
+    __table_args__ = composition_owner_constraints("layout_versions")
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("production_tasks.id", ondelete="RESTRICT"))
+    item_id: Mapped[str | None] = mapped_column(ForeignKey("production_items.id", ondelete="RESTRICT"))
     parent_id: Mapped[str | None] = mapped_column(ForeignKey("layout_versions.id", ondelete="RESTRICT"))
     template_version_id: Mapped[str] = mapped_column(
         ForeignKey("composition_template_versions.id", ondelete="RESTRICT")
@@ -75,10 +107,11 @@ class LayoutVersion(Base, Record):
     sha256: Mapped[str] = mapped_column(String(64))
 
 
-class CompositionDraft(Base, Record):
+class CompositionDraft(Base, Record, ImageSetCompositionOwner):
     __tablename__ = "composition_drafts"
-    task_id: Mapped[str] = mapped_column(ForeignKey("production_tasks.id", ondelete="RESTRICT"), index=True)
-    item_id: Mapped[str] = mapped_column(ForeignKey("production_items.id", ondelete="RESTRICT"), index=True)
+    __table_args__ = composition_owner_constraints("composition_drafts")
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("production_tasks.id", ondelete="RESTRICT"), index=True)
+    item_id: Mapped[str | None] = mapped_column(ForeignKey("production_items.id", ondelete="RESTRICT"), index=True)
     base_artifact_id: Mapped[str] = mapped_column(ForeignKey("execution_artifacts.id", ondelete="RESTRICT"))
     parent_composite_id: Mapped[str | None] = mapped_column(ForeignKey("composite_versions.id", ondelete="RESTRICT"))
     copy_json: Mapped[dict[str, Any]] = mapped_column(JSON)
@@ -95,10 +128,12 @@ class CompositionDraft(Base, Record):
     )
 
 
-class CompositeVersion(Base, Record):
+class CompositeVersion(Base, Record, ImageSetCompositionOwner):
     __tablename__ = "composite_versions"
     __table_args__ = (
+        *composition_owner_constraints("composite_versions", "source_plan_id"),
         UniqueConstraint("item_id", "version_no", name="uq_item_composite_version"),
+        UniqueConstraint("image_set_item_id", "version_no", name="uq_image_set_item_composite_version"),
         Index(
             "uq_original_composite_attempt",
             "execution_attempt_id",
@@ -107,8 +142,8 @@ class CompositeVersion(Base, Record):
             sqlite_where=text("is_original_composite = 1"),
         ),
     )
-    task_id: Mapped[str] = mapped_column(ForeignKey("production_tasks.id", ondelete="RESTRICT"), index=True)
-    item_id: Mapped[str] = mapped_column(ForeignKey("production_items.id", ondelete="RESTRICT"))
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("production_tasks.id", ondelete="RESTRICT"), index=True)
+    item_id: Mapped[str | None] = mapped_column(ForeignKey("production_items.id", ondelete="RESTRICT"))
     artifact_id: Mapped[str] = mapped_column(ForeignKey("execution_artifacts.id", ondelete="RESTRICT"), unique=True)
     base_artifact_id: Mapped[str] = mapped_column(ForeignKey("execution_artifacts.id", ondelete="RESTRICT"))
     text_layer_version_id: Mapped[str] = mapped_column(ForeignKey("text_layer_versions.id", ondelete="RESTRICT"))
@@ -116,7 +151,7 @@ class CompositeVersion(Base, Record):
     parent_composite_id: Mapped[str | None] = mapped_column(ForeignKey("composite_versions.id", ondelete="RESTRICT"))
     execution_attempt_id: Mapped[str] = mapped_column(ForeignKey("execution_attempts.id", ondelete="RESTRICT"))
     origin_base_attempt_id: Mapped[str] = mapped_column(ForeignKey("execution_attempts.id", ondelete="RESTRICT"))
-    source_plan_id: Mapped[str] = mapped_column(ForeignKey("plan_snapshots.id", ondelete="RESTRICT"))
+    source_plan_id: Mapped[str | None] = mapped_column(ForeignKey("plan_snapshots.id", ondelete="RESTRICT"))
     input_sha256: Mapped[str] = mapped_column(String(64))
     output_sha256: Mapped[str] = mapped_column(String(64))
     version_no: Mapped[int] = mapped_column(Integer)

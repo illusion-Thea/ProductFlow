@@ -1,0 +1,136 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import ConfigDict, Field, StrictBool, StrictInt
+
+from productflow_backend.domain.image_set_layouts import OverlayLayout
+from productflow_backend.domain.image_sets import Contract, ImageKind, ImageSetLanguage
+
+
+class GenerationRequest(Contract):
+    expected_row_version: StrictInt = Field(ge=1)
+    plan_version_id: UUID
+    language: ImageSetLanguage
+    acknowledge_possible_duplicate_charge: StrictBool = False
+
+
+class GenerationCancelRequest(Contract):
+    expected_generation_version: StrictInt = Field(ge=1)
+
+
+class GenerationActionRequest(Contract):
+    expected_operation_version: StrictInt = Field(ge=1)
+    acknowledge_possible_duplicate_charge: StrictBool = False
+    reason: str = Field(default="", max_length=1000)
+
+
+class ImageOperationResponse(Contract):
+    id: str
+    row_version: int
+    state: str
+    kind: Literal["image", "local_composition"]
+    phase: str
+    wait_closed: bool
+    error: str | None
+    is_mock: bool
+    model: str | None
+    request_id: str | None
+    cost_state: str | None
+    cost_actual: str | None
+    usage: dict | None
+
+
+class CompositeResponse(Contract):
+    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
+    id: str
+    item_id: str
+    generation_id: str
+    generation_item_id: str
+    version_no: int
+    created_at: datetime
+    copy_text: str = Field(alias="copy")
+    layout: OverlayLayout
+    language: ImageSetLanguage
+    width: int
+    height: int
+    byte_size: int
+    sha256: str
+    is_late: bool
+    preview_url: str
+    download_url: str
+    feedback: Literal["undecided"] = "undecided"
+
+
+class GenerationItemResponse(Contract):
+    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
+    id: str
+    item_id: str
+    kind: ImageKind
+    number: int
+    width: int
+    height: int
+    purpose: str
+    copy_text: str = Field(alias="copy")
+    prompt: str
+    layout: OverlayLayout
+    operation: ImageOperationResponse
+    composite: CompositeResponse | None
+
+
+class GenerationSummary(Contract):
+    id: str
+    image_set_id: str
+    plan_version_id: str
+    language: ImageSetLanguage
+    created_at: datetime
+    state: Literal["active", "finished", "cancelled"]
+    row_version: int
+    status_version: int
+    cancel_requested: bool
+
+
+class GenerationResponse(GenerationSummary):
+    items: list[GenerationItemResponse]
+
+
+class GenerationItemStatus(Contract):
+    id: str
+    operation: ImageOperationResponse
+    latest_composite_id: str | None
+
+
+class GenerationStatusResponse(GenerationSummary):
+    items: list[GenerationItemStatus]
+
+
+class CompositionDraftResponse(Contract):
+    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
+    id: str
+    image_set_id: str
+    generation_id: str
+    generation_item_id: str
+    source_composite_id: str
+    row_version: int
+    copy_text: str = Field(alias="copy")
+    layout: OverlayLayout
+    language: ImageSetLanguage
+    input_sha256: str | None
+    preflight: dict | None
+    accepted_operation_id: str | None
+
+
+class CompositionDraftVersion(Contract):
+    expected_draft_version: StrictInt = Field(ge=1)
+
+
+class CompositionDraftEdit(CompositionDraftVersion):
+    copy_text: str = Field(alias="copy", max_length=10000)
+    layout: OverlayLayout
+
+
+class CompositionDraftConfirm(CompositionDraftVersion):
+    input_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    language: ImageSetLanguage

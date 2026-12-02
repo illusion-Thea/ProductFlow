@@ -24,6 +24,10 @@ class DefinitiveProviderFailure(RuntimeError):
 class UnknownProviderOutcome(RuntimeError):
     """May have reached the provider: never repeat generation implicitly."""
 
+    def __init__(self, message: str, *, request_id: str | None = None) -> None:
+        super().__init__(message)
+        self.request_id = request_id
+
 
 class SyntheticTransport:
     def send(self, permit: DispatchPermit) -> TransportResult:

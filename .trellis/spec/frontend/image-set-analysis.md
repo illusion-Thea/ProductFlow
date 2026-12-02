@@ -114,7 +114,8 @@ The plan drawer explicitly saves inputs and manual plan edits before requesting 
 request creates a full candidate without replacing the current editor, including the first request.
 `PlanHistory` offers explicit selection; save pending manual edits before selecting another version.
 Opening the drawer, switching language, saving, selecting or inspecting history causes zero model calls. Generation
-remains disabled until the image-generation phase is implemented. Chinese UI/purpose/prompt and the four
+uses explicit confirmation after saving the selected plan; see [image-set-generation.md](image-set-generation.md).
+Chinese UI/purpose/prompt and the four
 independent copy languages remain distinct; language selection restores its own head without translating.
 
 Local plan backups use root ID plus language. Preserve the base plan ID and base fields with unsaved edits;

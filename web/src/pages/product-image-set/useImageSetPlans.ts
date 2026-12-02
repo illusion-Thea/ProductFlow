@@ -2,8 +2,8 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { useI18n } from "../../lib/preferences";
-import type { ImageSetPlanFieldName } from "../../lib/types";
-import { editPlanField, planCacheKey, readPlanEditor, visiblePlans, type PlanEditor, type PlanView } from "./planDraft";
+import type { ImageSetDetail, ImageSetOverlayLayout, ImageSetPlanFieldName } from "../../lib/types";
+import { editPlanField, editPlanLayout, planCacheKey, readPlanEditor, visiblePlans, type PlanEditor, type PlanView } from "./planDraft";
 import { totalCount } from "./model";
 import type { useImageSet } from "./useImageSet";
 
@@ -44,7 +44,8 @@ export function useImageSetPlans(state: ReturnType<typeof useImageSet>) {
     store(editPlanField(editor, version, plan, field, text));
     setNotice("");
   }
-  function persist(generate: boolean, acknowledge = false, selectedVersionId?: string) {
+  function persist(generate: boolean, acknowledge = false, selectedVersionId?: string,
+    afterSave?: (record: ImageSetDetail, planId: string) => Promise<void>) {
     if (blocked || !state.id || (generate && (!state.images.length || !totalCount(state.draft)))) return;
     state.planActions.perform(async () => {
       let record = await state.planActions.saveDraft();
@@ -58,7 +59,10 @@ export function useImageSetPlans(state: ReturnType<typeof useImageSet>) {
         state.planActions.adopt(record);
         void queryClient.invalidateQueries({ queryKey: ["image-set-plan-history", record.id, language] });
       }
-      if (selectedVersionId) {
+      if (afterSave) {
+        if (!expectedPlanId) throw new Error(t("sets.generation.needPlan"));
+        await afterSave(record, expectedPlanId);
+      } else if (selectedVersionId) {
         const selected = await api.selectImageSetPlan(record, expectedPlanId, selectedVersionId);
         queryClient.setQueryData(["image-set-plan", record.id, language], selected);
         state.planActions.adopt({ ...record, row_version: selected.row_version });
@@ -75,6 +79,10 @@ export function useImageSetPlans(state: ReturnType<typeof useImageSet>) {
     stale: Boolean(query.data?.stale || (version && state.dirty)),
     error: cacheError || (damaged ? t("sets.planCacheDamaged") : query.error ? t("sets.planLoadFailed") : ""),
     change, save: () => persist(false), generate: (acknowledge = false) => persist(true, acknowledge),
+    changeLayout: (plan: PlanView, layout: ImageSetOverlayLayout) => {
+      if (!disabled) { store(editPlanLayout(editor, version, plan, layout)); setNotice(""); }
+    },
+    forGeneration: (callback: (record: ImageSetDetail, planId: string) => Promise<void>) => persist(false, false, undefined, callback),
     select: (selectedVersionId: string) => persist(false, false, selectedVersionId),
     reload: () => { if (!state.busy && !state.pending) { store(null); void query.refetch(); setNotice(""); } },
     discard: () => store(null),

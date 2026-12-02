@@ -151,7 +151,7 @@ current 1–10 active positions, accepted dimensions and language. Reducing/disa
 Each purpose/copy/prompt field stores text, manual lock, origin, sources and unknowns. Python uses the
 `copy_text` attribute with JSON alias `copy` to avoid shadowing Pydantic's inherited method.
 The latest Q10 decision supersedes field protection for new work: every newly accepted plan uses
-`planning_mode=candidate`, prompt version 3, and produces a complete new candidate containing exactly
+`planning_mode=candidate`, prompt version 4 with overlay layout, and produces a complete new candidate containing exactly
 the active positions. Existing fields are context, not locks. Materialization appends the version and
 `image_set_plan_candidate_created` event without advancing the head, including the first AI result.
 The user explicitly selects a candidate or an older version. Manual saves keep provenance and empty
@@ -197,3 +197,5 @@ ownership/language/stale input, duplicate materialization and legacy accepted sn
 and `integration_tests/test_image_set_planning_postgres.py` (concurrent saves/selections,
 immutable/same-root-language constraints and real Redis duplicate delivery without auto-selection).
 The migration fixture also compares every existing 0038 column across the 0039 upgrade.
+Prompt version 4 adds initial overlay layout in that same request; prior accepted snapshots keep their original schema.
+See [image-set-generation.md](image-set-generation.md) for layout validation, explicit generation and local composition.

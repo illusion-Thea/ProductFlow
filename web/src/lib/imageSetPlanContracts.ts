@@ -1,4 +1,5 @@
 import type { ImageSetPlanEntry, ImageSetPlanPosition, ImageSetPlanSection } from "./types";
+import { isOverlayLayout } from "./imageSetGenerationContracts";
 
 const fields = ["purpose", "copy", "prompt"] as const;
 const infoFields = ["name", "audience", "sellingPoints", "profile", "craft", "experience", "styling"];
@@ -22,6 +23,7 @@ export function isPlanSection(value: unknown): value is ImageSetPlanSection {
 
 export function isPlanEntry(value: unknown): value is ImageSetPlanEntry {
   if (!record(value) || !isPlanPosition(value)) return false;
+  if (value.layout != null && !isOverlayLayout(value.layout)) return false;
   return fields.every((field) => {
     const section = value[field];
     return record(section) && isPlanSection(section) && typeof section.user_locked === "boolean"

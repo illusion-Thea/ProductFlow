@@ -1,23 +1,32 @@
 import { Alert, Button, Card, Collapse, Drawer, Flex, Form, Input, Spin, Tag, Tooltip, Typography } from "antd";
 import { useI18n } from "../../lib/preferences";
-import type { ImageSetPlanFieldName, ImageSetStatus } from "../../lib/types";
+import type { ImageSetOverlayLayout, ImageSetPlanFieldName, ImageSetStatus } from "../../lib/types";
 import { groupOf, type Draft } from "./model";
 import { PLAN_FIELDS, type PlanView } from "./planDraft";
 import { PlanSources } from "./PlanSources";
+import { OverlayLayoutFields } from "./OverlayLayoutFields";
+import { layoutFits, manualLayout } from "./overlayLayout";
 
 interface Props {
   open: boolean; id: string | null; draft: Draft; plans: PlanView[]; loaded: boolean; disabled: boolean; blocked: boolean;
   dirty: boolean; stale: boolean; conflict: boolean; hasVersion: boolean; error: string; notice: string; busy: boolean; pending: boolean;
   active: boolean; status?: ImageSetStatus; onChange: (plan: PlanView, field: ImageSetPlanFieldName, text: string) => void;
   onClose: () => void; onSave: () => void; onGenerate: () => void; onCancel: () => void; onReload: () => void; onHistory: () => void; onResolve: () => void;
+  onLayout: (plan: PlanView, layout: ImageSetOverlayLayout) => void; onConfirm: () => void; generationBlocked: boolean;
 }
 export function PlanDrawer({ open, id, draft, plans, loaded, disabled, blocked, dirty, stale, conflict, hasVersion,
-  error, notice, busy, pending, active, status, onChange, onClose, onSave, onGenerate, onCancel, onReload, onHistory, onResolve }: Props) {
+  error, notice, busy, pending, active, status, onChange, onClose, onSave, onGenerate, onCancel, onReload, onHistory, onResolve,
+  onLayout, onConfirm, generationBlocked }: Props) {
   const { t } = useI18n();
+  const ready = plans.length > 0 && plans.every((plan) => {
+    const size = draft.sizes[groupOf(plan.kind)];
+    return plan.purpose.trim() && plan.prompt.trim() && plan.layout && layoutFits(plan.layout, size.width, size.height);
+  });
   return <Drawer open={open} onClose={onClose} size={680} title={t("sets.planTitle")}
     styles={{ wrapper: { maxWidth: "calc(100vw - 48px)" } }}
     footer={<Flex justify="space-between" gap="small"><Button onClick={onClose}>{t("sets.back")}</Button>
-      <Tooltip title={t("sets.generationLater")}><span><Button type="primary" disabled>
+      <Tooltip title={generationBlocked ? t("sets.generation.busy") : !ready ? t("sets.generation.needPlan") : undefined}>
+        <span><Button type="primary" disabled={blocked || !ready || generationBlocked} onClick={onConfirm} loading={busy}>
         {t("sets.confirmGenerate", { count: plans.length })}</Button></span></Tooltip></Flex>}>
     <Flex vertical gap="middle">
       <Alert type="info" showIcon title={t("sets.planNotice")} />
@@ -61,6 +70,15 @@ export function PlanDrawer({ open, id, draft, plans, loaded, disabled, blocked, 
             <Input.TextArea aria-label={`${t("sets.prompt")} ${t(`sets.kind.${plan.kind}`)} ${plan.number}`} value={plan.prompt}
               disabled={disabled} autoSize={{ minRows: 4, maxRows: 12 }} placeholder={t("sets.promptPlaceholder")}
               onChange={(e) => onChange(plan, "prompt", e.target.value)} />,
+          }]} />
+          <Collapse style={{ marginTop: 12 }} items={[{ key: "layout", label: t("sets.layout.title"), children: plan.layout
+            ? <OverlayLayoutFields idPrefix={`plan-layout-${plan.id}`} value={plan.layout} disabled={disabled} planning
+              width={draft.sizes[groupOf(plan.kind)].width} height={draft.sizes[groupOf(plan.kind)].height}
+              onChange={(layout) => onLayout(plan, layout)} />
+            : <Alert type="warning" showIcon title={t("sets.layout.missing")} description={
+              <Button disabled={disabled} onClick={() => {
+                const size = draft.sizes[groupOf(plan.kind)]; onLayout(plan, manualLayout(size.width, size.height));
+              }}>{t("sets.layout.add")}</Button>} />,
           }]} />
           <Flex vertical gap="small" style={{ marginTop: 12 }}>
             {PLAN_FIELDS.map((field) => <Flex key={field} gap="small" align="center" wrap>

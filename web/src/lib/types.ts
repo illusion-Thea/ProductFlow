@@ -1,3 +1,6 @@
+import type { ImageSetOverlayLayout } from "./imageSetGenerationTypes";
+export type * from "./imageSetGenerationTypes";
+
 export type ProductWorkflowState = "draft" | "copy_ready" | "poster_ready" | "failed";
 export type CopyStatus = "draft" | "confirmed";
 export type PosterKind = "main_image" | "promo_poster";
@@ -660,9 +663,13 @@ export interface ImageSetPlanSource {
 }
 export interface ImageSetPlanSection { text: string; sources: ImageSetPlanSource[]; unknowns: string[] }
 export interface ImageSetPlanField extends ImageSetPlanSection { user_locked: boolean; origin: "empty" | "manual" | "ai" }
-export type ImageSetPlanEntry = ImageSetPlanPosition & Record<ImageSetPlanFieldName, ImageSetPlanField>;
+export type ImageSetPlanEntry = ImageSetPlanPosition & Record<ImageSetPlanFieldName, ImageSetPlanField> & {
+  layout?: ImageSetOverlayLayout | null; layout_origin?: "empty" | "manual" | "ai";
+};
 export interface ImageSetPlanDocument { language: ImageSetDraft["language"]; items: ImageSetPlanEntry[] }
-export type ImageSetPlanEdit = ImageSetPlanPosition & Record<ImageSetPlanFieldName, string> & { release_fields: ImageSetPlanFieldName[] };
+export type ImageSetPlanEdit = ImageSetPlanPosition & Record<ImageSetPlanFieldName, string> & {
+  release_fields: ImageSetPlanFieldName[]; layout?: ImageSetOverlayLayout | null;
+};
 export interface ImageSetPlanVersion {
   id: string; language: ImageSetDraft["language"]; parent_version_id: string | null; source: "manual" | "ai";
   operation_id: string | null; input_revision: number; input_hash: string; schema_version: number; created_at: string;

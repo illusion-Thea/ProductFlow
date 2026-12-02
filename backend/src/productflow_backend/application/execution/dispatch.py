@@ -12,10 +12,19 @@ from productflow_backend.infrastructure.db.execution_models import ExecutionOper
 from productflow_backend.infrastructure.db.execution_repository import append_event, lock_stage
 from productflow_backend.infrastructure.db.prototype_models import ExperimentRun, ProductionTask
 from productflow_backend.infrastructure.db.session import get_session_factory
-from productflow_backend.infrastructure.model_gateway import DefinitiveProviderFailure, SyntheticTransport
+from productflow_backend.infrastructure.model_gateway import (
+    DefinitiveProviderFailure,
+    SyntheticTransport,
+    UnknownProviderOutcome,
+)
 
 
 def cancelled(session, operation: ExecutionOperation) -> bool:
+    if operation.image_set_generation_id:
+        from productflow_backend.application.image_sets.generation_execution import generation_cancelled
+
+        if generation_cancelled(session, operation):
+            return True
     if operation.source_kind == "image_set":
         from productflow_backend.application.image_sets.analysis import is_cancelled
 
@@ -228,10 +237,12 @@ def execute_stage(
         ))
         image_set_snapshot = operation.input_snapshot_json if operation.source_kind == "image_set" else None
     if image_set_snapshot is not None and transport is None:
+        from productflow_backend.infrastructure.image.image_set_provider import ImageSetImageTransport
         from productflow_backend.infrastructure.text.image_set_analysis import ImageSetAnalysisTransport
 
         try:
-            transport = ImageSetAnalysisTransport(image_set_snapshot)
+            transport = (ImageSetAnalysisTransport if operation.kind == "text"
+                         else ImageSetImageTransport)(image_set_snapshot)
         except (ValueError, RuntimeError, OSError):
             with get_session_factory()() as session, session.begin():
                 operation, _, stage = lock_stage(session, stage_id)
@@ -251,6 +262,8 @@ def execute_stage(
         result = (transport or SyntheticTransport()).send(permit)
     except DefinitiveProviderFailure:
         record_failure(stage_id, "failed", "provider_refusal")
+    except UnknownProviderOutcome as error:
+        record_failure(stage_id, "unknown", "transport_outcome_unknown", request_id=error.request_id)
     except Exception:
         record_failure(stage_id, "unknown", "transport_outcome_unknown")
     else:

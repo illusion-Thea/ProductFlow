@@ -35,7 +35,7 @@ def analysis_status(session: Session, root_id: str) -> dict:
     root = get_image_set(session, root_id)
     operation = session.scalar(
         select(ExecutionOperation)
-        .where(ExecutionOperation.image_set_id == root.id)
+        .where(ExecutionOperation.image_set_id == root.id, ExecutionOperation.kind == "text")
         .options(
             defer(ExecutionOperation.input_snapshot_json),
             defer(ExecutionOperation.authorization_snapshot_json),

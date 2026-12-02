@@ -13,6 +13,11 @@
 .set-empty { min-height: min(650px, calc(100vh - 220px)); padding: 32px 0; }
 .set-result-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .set-result-card { min-width: 0; }
+.set-overlay-preview { position: relative; width: 100%; max-width: 680px; overflow: hidden; }
+.set-overlay-preview > img { width: 100%; height: 100%; display: block; object-fit: contain; }
+.set-overlay-handle { position: absolute; background: transparent; cursor: move; touch-action: none; padding: 0; }
+.set-overlay-handle:disabled { cursor: default; }
+.set-generated-card .ant-image { width: 100%; }
 .set-result-placeholder { aspect-ratio: 1; min-height: 220px; padding: 16px; text-align: center; }
 @container (min-width: 490px) { .set-result-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (min-width: 780px) { .set-result-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

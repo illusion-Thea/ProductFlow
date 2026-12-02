@@ -1,10 +1,12 @@
 import type { ImageSetPlanEdit, ImageSetPlanEntry, ImageSetPlanField, ImageSetPlanFieldName, ImageSetPlanVersion } from "../../lib/types";
 import { isPlanEntry } from "../../lib/imageSetPlanContracts";
+import { isOverlayLayout } from "../../lib/imageSetGenerationContracts";
+import type { ImageSetOverlayLayout } from "../../lib/types";
 import { KINDS, buildPlans, type Draft, type Plan } from "./model";
 
 export const PLAN_FIELDS = ["purpose", "copy", "prompt"] as const;
 export interface PlanEditor { basePlanId: string | null; base: ImageSetPlanEntry[]; edits: Record<string, ImageSetPlanEdit> }
-export interface PlanView extends Plan { fields: Record<ImageSetPlanFieldName, ImageSetPlanField> }
+export interface PlanView extends Plan { fields: Record<ImageSetPlanFieldName, ImageSetPlanField>; layout: ImageSetOverlayLayout | null }
 export const planKey = (entry: { kind: string; number: number }) => `${entry.kind}-${entry.number}`;
 export const planCacheKey = (id: string, language: string) => `productflow.image-set.plan:${id}:${language}`;
 const emptyField = (): ImageSetPlanField => ({ text: "", user_locked: false, origin: "empty", sources: [], unknowns: [] });
@@ -22,7 +24,8 @@ export function readPlanEditor(raw: string | null): PlanEditor | null {
   if (!item.base.every(isPlanEntry)) throw new Error("invalid_plan_cache");
   if (Object.entries(item.edits).some(([key, entry]) => key !== planKey(entry)
     || PLAN_FIELDS.some((field) => typeof entry[field] !== "string") || !Array.isArray(entry.release_fields)
-    || entry.release_fields.some((field) => !PLAN_FIELDS.includes(field)))) throw new Error("invalid_plan_cache");
+    || entry.release_fields.some((field) => !PLAN_FIELDS.includes(field))
+    || (entry.layout != null && !isOverlayLayout(entry.layout)))) throw new Error("invalid_plan_cache");
   return item;
 }
 
@@ -38,8 +41,14 @@ export function visiblePlans(draft: Draft, version: ImageSetPlanVersion | null, 
       return [field, { ...original, text, user_locked: false,
         origin: changed ? "manual" : original.origin, sources: changed ? [] : original.sources }];
     })) as PlanView["fields"];
-    return { ...position, purpose: fields.purpose.text, copy: fields.copy.text, prompt: fields.prompt.text, fields };
+    const layout = edit && "layout" in edit ? edit.layout ?? null : entry?.layout ?? null;
+    return { ...position, purpose: fields.purpose.text, copy: fields.copy.text, prompt: fields.prompt.text, fields, layout };
   });
+}
+
+export function editPlanLayout(editor: PlanEditor | null, version: ImageSetPlanVersion | null, plan: PlanView, layout: ImageSetOverlayLayout): PlanEditor {
+  const next = editPlanField(editor, version, plan, "copy", plan.copy);
+  return { ...next, edits: { ...next.edits, [plan.id]: { ...next.edits[plan.id], layout } } };
 }
 
 export function editPlanField(
