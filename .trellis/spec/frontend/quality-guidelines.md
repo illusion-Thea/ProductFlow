@@ -23,11 +23,18 @@ Common commands:
 
 ```bash
 just web-install
-just web-dev
+python scripts/environment.py --state-root <runtime> start <environment>
 just web-build
 pnpm --dir web lint
 pnpm --dir web test:run
+node --test web/verification.config.test.mjs
 ```
+
+For local Vite startup, use a registered environment or the existing explicit verification manifest. Managed Vite
+checks `PF_RUNTIME_CONTRACT`/role/SHA/source root, port, proxy and cache location, forbids backend credentials and
+unregistered `VITE_*` variables, and disables dotenv loading. A missing contract fails development startup; normal
+production build checks do not need a running environment. The full cross-layer contract is in
+[Managed Runtime](../backend/runtime-environments.md).
 
 `just web-build` runs `pnpm --dir web build`, which type-checks app and Vite/Vitest config before building. Frontend
 changes should also run the executable quality gate added under `web/package.json`:

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
+import traceback
 import uuid
 from collections.abc import Iterable
 from contextvars import ContextVar, Token
@@ -112,6 +114,27 @@ def configure_logging(settings: Settings | None = None) -> None:
     root_logger = logging.getLogger()
     root_logger.setLevel(level)
 
+    if os.environ.get("PF_RUNTIME_CONTRACT"):
+        # The supervisor is the single rotating writer for this child process.
+        # All service output, including early stderr and Vite, goes through that writer.
+        _remove_productflow_file_handlers(root_logger, keep=None)
+        stream = logging.StreamHandler(sys.stdout)
+        stream.setFormatter(formatter)
+        stream.setLevel(level)
+        setattr(stream, _PRODUCTFLOW_STREAM_HANDLER, True)
+        for handler in list(root_logger.handlers):
+            if getattr(handler, _PRODUCTFLOW_STREAM_HANDLER, False):
+                root_logger.removeHandler(handler)
+                handler.close()
+        root_logger.addHandler(stream)
+        for name in _UVICORN_FILE_LOGGERS:
+            logger = logging.getLogger(name)
+            _remove_productflow_file_handlers(logger, keep=None)
+            logger.handlers = [stream]
+            logger.propagate = False
+            logger.setLevel(level)
+        return
+
     stream_handler_exists = any(_is_console_stream_handler(handler) for handler in root_logger.handlers)
     if not stream_handler_exists:
         stream_handler = logging.StreamHandler(sys.stdout)
@@ -130,6 +153,8 @@ def configure_logging(settings: Settings | None = None) -> None:
 def cleanup_old_logs(settings: Settings | None = None) -> int:
     """Delete log files in the configured directory older than retention days."""
 
+    if os.environ.get("PF_RUNTIME_CONTRACT"):
+        return 0  # The owning supervisor only prunes its registered stream logs.
     settings = settings or get_settings()
     retention_days = settings.log_retention_days
     if retention_days <= 0:
@@ -169,7 +194,25 @@ class _ProductFlowFormatter(logging.Formatter):
         if context_record is record:
             context_record = copy(record)
         _apply_log_context(context_record)
-        return super().format(context_record)
+        rendered = super().format(context_record)
+        if os.environ.get("PF_RUNTIME_CONTRACT"):
+            from productflow_backend.infrastructure.managed_runtime import redact_diagnostic
+
+            identity = (
+                f"environment={os.environ['PF_RUNTIME_ENV']} service={os.environ['PF_RUNTIME_ROLE']} "
+                f"sha={os.environ['PF_RUNTIME_SHA']} dirty={os.environ.get('PF_RUNTIME_DIRTY', 'unknown')} "
+                f"pid={os.getpid()} "
+            )
+            return identity + redact_diagnostic(rendered)
+        return rendered
+
+    def formatException(self, exc_info) -> str:  # noqa: N802 -- logging API
+        if os.environ.get("PF_RUNTIME_CONTRACT"):
+            frames = traceback.extract_tb(exc_info[2])
+            return "\n".join(f"{frame.filename}:{frame.lineno} in {frame.name}" for frame in frames) + (
+                "\n" + type(exc_info[1]).__name__
+            )
+        return super().formatException(exc_info)
 
 
 def _apply_log_context(record: logging.LogRecord) -> None:

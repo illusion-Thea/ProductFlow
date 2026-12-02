@@ -21,6 +21,7 @@ These files document the backend conventions that are actually present in this r
 | [Error Handling](./error-handling.md) | ValueError-to-HTTP mapping, upload errors, auth, queue/provider boundaries | Filled |
 | [Quality Guidelines](./quality-guidelines.md) | Ruff/pytest tooling, tests, required/forbidden backend patterns | Filled |
 | [Logging Guidelines](./logging-guidelines.md) | Current minimal logging reality and safe logging extension rules | Filled |
+| [Managed Runtime](./runtime-environments.md) | Explicit local injection, resource ownership, promotion and cleanup | Filled |
 | [Local Composition](./local-composition.md) | M1-02 immutable fonts/layers/composites and zero-model recovery | Filled |
 | [Mask Editing](./mask-editing.md) | M1-03 normalized Alpha inputs, single-slot revisions and original-layer reuse | Filled |
 
@@ -36,6 +37,7 @@ Before backend changes, read:
    - database/schema/config: `./database-guidelines.md`
    - API/business failures/uploads: `./error-handling.md`
    - observability/logging: `./logging-guidelines.md`
+   - local environments/launchers/promotion/cleanup: `./runtime-environments.md`
    - product workbench DAG: `./product-workflow-dag.md`
 
 If a backend change affects frontend API contracts, also read `../frontend/type-safety.md` and

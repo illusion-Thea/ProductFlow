@@ -287,6 +287,12 @@ def get_settings() -> Settings:
 
 
 def _settings_from_environment(**overrides: str) -> Settings:
+    if os.environ.get("PF_RUNTIME_CONTRACT"):
+        from productflow_backend.infrastructure.managed_runtime import validate_settings
+
+        settings = Settings(_env_file=None, **overrides)
+        validate_settings(settings)
+        return settings
     if os.environ.get("M101_MANIFEST"):
         from productflow_backend.infrastructure.verification import validate_settings
 

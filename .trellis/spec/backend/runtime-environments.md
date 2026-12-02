@@ -1,0 +1,82 @@
+# Managed Local Runtime
+
+## 1. Scope / Trigger
+
+Changes to local launchers, configuration injection, DB/queue/storage ownership, logs, promotion, or task cleanup.
+The user-approved scope is accidental misuse prevention under one Windows account. Existing real trial, reserved
+production and unregistered historical instances are outside automatic management.
+
+## 2. Signatures
+
+- `scripts/environment.py --state-root <absolute-path> create <id> --code-root <task-worktree>`
+- `prepare|migrate|start|stop|status|rebind <id>`; `start` never migrates.
+- `merge-approved dev --approval <private-binding.json>`; `sync-merged` explicitly handles external merges.
+- `adopt-develop --source <private-config> --code-root <approved-develop> --source-stopped-evidence <file>`
+- `register-artifacts <id> --evidence <relative-path> --rebuildable <relative-path>`
+- `cleanup <id> --deployment <verified-deployment.json>`
+
+## 3. Contracts
+
+- `runtime_env.configuration.child_environment` starts from a system allowlist, not `os.environ.copy()`.
+  `PF_RUNTIME_CONTRACT`, role, environment ID, SHA, run and resource identities bind every child. Backend settings
+  use `_env_file=None`; frontend gets no backend credentials and Vite has `envDir: false`.
+- A dedicated mock PostgreSQL cluster has separate database/app/migrator roles per environment. Revoke PUBLIC
+  CONNECT; app DML cannot modify schema or Alembic version. Redis has its own process, ACL and namespace; storage
+  belongs to the registered owner. Identity errors fail closed before migration/start/deletion.
+- Registration starts empty. Only explicit first-dev adoption may copy legacy `productflow_dev`; it verifies
+  stopped process births/ports, no clients/work, dump digest, restored row counts and storage hashes.
+- Public source is clean and pinned. Task previews may be dirty and log that fact. Installed control code and
+  its interpreter live outside disposable worktrees. Preserve the previous interpreter during an update.
+- Development authorization covers new task mock resources. Promotion still needs current exact PR/head/base
+  approval. Wait up to 600 seconds without disabling the old API; pin backup/migration; retain later updates.
+  Back up before reviewed compatible, non-destructive migrations. Restore old code only on known-compatible
+  schema; never automatically restore a database backup.
+- Stop HTTP admission gracefully, recheck durable work, and restore API if submission raced the initial idle
+  check. Keep workers alive on busy/timeout. Windows ownership uses PID plus native creation time and Job Objects.
+- One supervisor writer captures stdout/stderr and application logs per service/run, 10 MiB plus five backups,
+  at most 14 days. Preserve correlation, remove secrets/payloads and exception values. Reports/backups are separate.
+- Successful containing develop deployment permits cleanup of merged clean task resources and local/remote branches.
+  Inspect tracked/staged/untracked/ignored content, links, empty directories, index flags and other references.
+  Copy/hash evidence first; save a verified Git bundle/index/refs. Delete remote refs with an exact SHA lease.
+  Unknown ownership/files or partial cleanup failure stop automation and retain recovery records.
+
+## 4. Validation & Error Matrix
+
+| Condition | Behavior |
+| --- | --- |
+| Ambient DB/provider/VITE variables or workspace dotenv | Not inherited/read by managed children |
+| Wrong role, source SHA, port, DB marker or storage | Refuse; no fallback environment |
+| Enabled real provider in managed DB | Refuse; no paid fallback or silent config rewrite |
+| Busy work / unknown outcome / local recovery decision | Keep old service, bounded wait then report |
+| Missing/incompatible/destructive migration evidence | Stop before public migration |
+| Failed update with compatible schema | Try previous code; preserve current DB |
+| Unknown ignored draft / post-merge commit / remote advance | Preserve worktree/branch; do not force-delete |
+| Interrupted provision/deletion or stale lock | Retain explicit state/evidence for inspection |
+
+## 5. Good / Base / Bad Cases
+
+- Good: two task APIs complete mock requests through separate real Redis instances and cannot connect to each other's DB.
+- Base: a code-only approved PR updates dev without a schema change and records startup checks before cleanup.
+- Bad: selecting `.env.dev` because its filename looks safe, reusing an unregistered worker, or restoring an old DB
+  to recover a failed application startup.
+
+## 6. Tests Required
+
+- `tests/runtime_env`: injection boundaries, source/resource drift, signatures and merge tree/parent binding,
+  migration evidence, backup ordering, busy stop, freeze restoration and actual Git cleanup with retained evidence.
+- `backend/tests/test_managed_runtime.py`: no dotenv fallback, mismatch rejection, mock-only providers and logging.
+- `web/verification.config.test.mjs`: frontend credential/proxy/source/cache validation.
+- Opt-in `tests/runtime_env/native_probe.py`: new PostgreSQL/Redis fixtures, cross-DB/DDL/ACL denials, concurrent
+  mock completion, busy stop, dump restore/count/hash checks and owned process shutdown. No real model calls.
+- Run full backend, frontend and governance gates; validate the actual PR merge view without merging develop into task.
+
+## 7. Wrong vs Correct
+
+Wrong: source an environment file, inherit the terminal environment, kill by port, then migrate at every startup.
+
+Correct: load a registered owner, construct each child's variables explicitly, validate resources and code,
+request an owned graceful stop, and run a separate approved migration operation.
+
+Windows note: `pg_ctl start` can leave inherited PIPE handles open in postmaster after pg_ctl exits. Use the owned
+startup log plus DEVNULL control handles; verify cluster system ID/data directory after startup. Redis/MSYS receives
+`redis.conf` relative to its own registered directory to avoid backslash/drive-path reinterpretation.

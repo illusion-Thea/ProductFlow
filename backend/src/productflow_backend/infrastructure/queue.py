@@ -67,7 +67,9 @@ def get_broker() -> RedisBroker:
         dramatiq.set_broker(broker)
         return broker
     settings = get_settings()
-    broker = RedisBroker(url=settings.redis_url)
+    from productflow_backend.infrastructure.managed_runtime import queue_namespace
+
+    broker = RedisBroker(url=settings.redis_url, namespace=queue_namespace())
     dramatiq.set_broker(broker)
     return broker
 

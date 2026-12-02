@@ -3,8 +3,11 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { verificationEnvironment } from "./verification.config.mjs";
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command, isPreview }) => {
   const isolatedEnv = verificationEnvironment();
+  if (command === "serve" && !isPreview && isolatedEnv === null) {
+    throw new Error("Use the registered environment launcher to start Vite; worktree dotenv startup is disabled.");
+  }
   const verification = isolatedEnv !== null;
   const env = isolatedEnv ?? loadEnv(mode, ".", "");
   const devPort = Number(env.WEB_PORT || 29283);
@@ -17,8 +20,8 @@ export default defineConfig(({ mode }) => {
   return {
     envDir: verification ? false : undefined,
     cacheDir: verification ? env.M101_WEB_CACHE : undefined,
-    define: verification ? { "import.meta.env.VITE_VERIFICATION_ENVIRONMENT_ID": JSON.stringify(env.VITE_VERIFICATION_ENVIRONMENT_ID) } : {},
-    build: verification ? { outDir: env.M101_WEB_DIST, emptyOutDir: false } : undefined,
+    define: verification && env.VITE_VERIFICATION_ENVIRONMENT_ID ? { "import.meta.env.VITE_VERIFICATION_ENVIRONMENT_ID": JSON.stringify(env.VITE_VERIFICATION_ENVIRONMENT_ID) } : {},
+    build: verification && env.M101_WEB_DIST ? { outDir: env.M101_WEB_DIST, emptyOutDir: false } : undefined,
     plugins: [react(), tailwindcss()],
     server: {
       port: devPort,
