@@ -35,7 +35,7 @@ just-created editor while its URL is committing, or a rapid upload can create a 
 
 Runtime limits drive upload count/bytes/pixels, seven-field length and dimensions. Keep failed
 uploads for explicit retry. Metadata changes, save and upload add zero model calls. Mock status
-is explicit. Phase-one planning/results remain labelled as later-stage/interaction examples.
+is explicit. Image generation/results remain labelled as later-stage/interaction examples.
 
 Upload selected files serially with one file/request and the latest accepted row_version. Continue
 after definite per-file validation errors, retaining successes and per-file errors. Auth, version
@@ -101,3 +101,37 @@ from the still-old URL during React Router's transition.
 
 Correct: detect actual route changes with a separate previous-route reference; preserve the accepted
 record until navigation commits and base the next write on that record's current row version.
+
+## 8. Planning editor and version history
+
+`useImageSetPlans` owns plan editor drafts; `useImageSet.planActions` coordinates writes with the existing
+single mutation guard. Do not create an independent mutation queue that races upload/save/cancel.
+Query keys: `['image-set-plan', id, language]` and `['image-set-plan-history', id, language]`.
+Only status is polled while analysis **or planning** is active. Root version changes invalidate affected
+detail/head/history records; histories load only on demand.
+
+The plan drawer explicitly saves inputs and manual plan edits before requesting AI planning. Opening it,
+switching language, saving, releasing a field or inspecting history causes zero model calls. Generation
+remains disabled until the image-generation phase is implemented. Chinese UI/purpose/prompt and the four
+independent copy languages remain distinct; language selection restores its own head without translating.
+
+Local plan backups use root ID plus language. Preserve the base plan ID and base fields with unsaved edits;
+never silently rebase these onto a background-fetched head. API saves send both expected_row_version and
+expected_plan_id, including explicit empty release_fields lists in the hashed payload. A head conflict
+retains the local editor and offers history comparison plus confirmed reload. Unknown plan saves use the
+shared pending receipt resolver and do not replay. Resolving a historical receipt refreshes current records
+without replacing a newer local draft. Corrupt local backups block writes and require explicit reload.
+
+Stable kind-number positions retain hidden edits across reduced counts and disabled groups. Manual empty
+values remain protected. Each field shows whether AI may update it; “交回 AI” explicitly releases only that
+field. Server origin/sources/unknowns remain separate from local unsaved changes. Source details use readable
+field labels and authorized image thumbnails; never display database IDs as evidence labels.
+
+During accepted analysis/planning, all plan inputs lock. The drawer exposes cancel-before-edit and pending
+write resolution. Keep old results and manual edits after failure/cancellation. `PlanHistory` shows manual
+and AI versions and the original pre-merge model suggestions, without automatically adopting a historical one.
+
+Checks: `planDraft.test.ts`, the plan-write case in `imageSetIntent.test.ts`, and
+`scripts/verify_image_sets.py ui-planning` against isolated mock API/PG/Redis. Cover direct planning,
+empty-value preservation/release, reload, restored positions, language isolation, cancellation, lost saves,
+cross-window conflict and desktop light/dark display. These do not prove actual model or translation quality.

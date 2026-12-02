@@ -3,11 +3,15 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from productflow_backend.application.image_sets.drafts import active_assets
-from productflow_backend.infrastructure.db.image_set_models import ImageSet, ImageSetAnalysis
+from productflow_backend.application.image_sets.plans import current_input_hash, current_plan
+from productflow_backend.domain.image_sets import ImageSetLanguage
+from productflow_backend.infrastructure.db.image_set_models import ImageSet, ImageSetAnalysis, ImageSetPlanVersion
 from productflow_backend.presentation.schemas.image_sets import (
     ImageSetAnalysisResponse,
     ImageSetAssetResponse,
     ImageSetDetailResponse,
+    ImageSetPlanResponse,
+    ImageSetPlanVersionResponse,
     ImageSetSummaryResponse,
 )
 
@@ -31,6 +35,7 @@ def summary(root: ImageSet) -> ImageSetSummaryResponse:
         row_version=root.row_version,
         draft_revision=root.draft_revision,
         active_analysis_operation_id=root.active_analysis_operation_id,
+        active_planning_operation_id=root.active_planning_operation_id,
         latest_analysis_id=root.latest_analysis_id,
         created_at=root.created_at,
         updated_at=root.updated_at,
@@ -60,4 +65,23 @@ def detail(session: Session, root: ImageSet) -> ImageSetDetailResponse:
             for asset in active_assets(session, root.id)
         ],
         latest_analysis=analysis_response(analysis) if analysis else None,
+    )
+
+
+def plan_version_response(version: ImageSetPlanVersion) -> ImageSetPlanVersionResponse:
+    return ImageSetPlanVersionResponse(
+        id=version.id, language=version.language, parent_version_id=version.parent_version_id, source=version.source,
+        operation_id=version.operation_id, input_revision=version.input_revision, input_hash=version.input_hash,
+        schema_version=version.schema_version, document=version.document_json, suggestions=version.suggestions_json,
+        created_at=version.created_at,
+    )
+
+
+def current_plan_response(session: Session, root: ImageSet, language: ImageSetLanguage) -> ImageSetPlanResponse:
+    version = current_plan(session, root.id, language)
+    digest = current_input_hash(session, root, language)
+    return ImageSetPlanResponse(
+        image_set_id=root.id, language=language, row_version=root.row_version, current_input_hash=digest,
+        stale=version is not None and version.input_hash != digest,
+        version=plan_version_response(version) if version else None,
     )

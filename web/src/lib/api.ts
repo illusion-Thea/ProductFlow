@@ -1,6 +1,7 @@
 import { normalizeApiErrorDetail } from "./apiErrors";
 import { beginImageSetIntent, clearImageSetIntent, isImageSetWriteResponse, readImageSetIntent } from "./imageSetIntent";
 import type { ImageSetDraft, ImageSetDetail, ImageSetSummary, ImageSetStatus, ImageSetAccepted, ImageSetAction, ImageSetAnalysis } from "./types";
+import type { ImageSetPlanEdit, ImageSetPlanResponse, ImageSetPlanVersion } from "./types";
 import { clearExecutionIntent, executionIntent, executionPayloadHash, readExecutionIntent } from "./executionIntent";
 import type { ExecutionIntent } from "./executionIntent";
 import type { ExecutionRequestOutcome, SubmissionResolution } from "./types";
@@ -217,7 +218,7 @@ async function imageSetWrite<T>(path: string, route: string, payload: unknown, m
   try {
     const response = await request<T>(path, { method, body: form ?? JSON.stringify(payload),
       headers: { "Idempotency-Key": intent.key, "X-Image-Set-Environment": intent.environment } });
-    if (!isImageSetWriteResponse(response)) throw new ApiError(503, "套图提交响应不完整，请核验原提交。");
+    if (!isImageSetWriteResponse(response, route)) throw new ApiError(503, "套图提交响应不完整，请核验原提交。");
     clearImageSetIntent(sessionStorage, intent.key);
     return response;
   } catch (error) {
@@ -234,15 +235,15 @@ export const api = {
     return request("/api/auth/verified-session", { method: "POST", body: JSON.stringify({ admin_key: adminKey }) });
   },
   pendingImageSetWrite() { return readImageSetIntent(sessionStorage); },
-  async resolveImageSetWrite(): Promise<ExecutionRequestOutcome<ImageSetDetail | ImageSetAccepted>> {
+  async resolveImageSetWrite(): Promise<ExecutionRequestOutcome<ImageSetDetail | ImageSetAccepted | ImageSetPlanResponse>> {
     const intent = readImageSetIntent(sessionStorage);
     if (!intent) throw new ApiError(409, "上次提交已核验，请刷新查看结果。");
-    const outcome = await request<ExecutionRequestOutcome<ImageSetDetail | ImageSetAccepted>>(
+    const outcome = await request<ExecutionRequestOutcome<ImageSetDetail | ImageSetAccepted | ImageSetPlanResponse>>(
       `/api/image-sets/requests/${intent.key}/resolve`, { method: "POST", body: JSON.stringify({
         route: intent.route, payload_sha256: intent.payloadHash, environment: intent.environment,
       }) },
     );
-    if (outcome.status !== "closed" && !(outcome.status === "committed" && isImageSetWriteResponse(outcome.response)
+    if (outcome.status !== "closed" && !(outcome.status === "committed" && isImageSetWriteResponse(outcome.response, intent.route)
       && Number.isInteger(outcome.response_status) && outcome.response_status >= 200 && outcome.response_status < 300)) {
       throw new ApiError(503, "提交尚未核验，请稍后使用同一提交编号核验。");
     }
@@ -283,8 +284,24 @@ export const api = {
     return imageSetWrite(`/api/image-sets/${current.id}/analyses`, `image_sets:${current.id}:analyses`,
       { expected_row_version: current.row_version, acknowledge_possible_duplicate_charge: acknowledge });
   },
+  getImageSetPlan(id: string, language: ImageSetDraft["language"]): Promise<ImageSetPlanResponse> {
+    return request(`/api/image-sets/${id}/plans?language=${language}`);
+  },
+  listImageSetPlans(id: string, language: ImageSetDraft["language"], offset = 0): Promise<ImageSetPlanVersion[]> {
+    return request(`/api/image-sets/${id}/plans/history?language=${language}&offset=${offset}&limit=30`);
+  },
+  saveImageSetPlan(current: ImageSetDetail, expectedPlanId: string | null, items: ImageSetPlanEdit[]): Promise<ImageSetPlanResponse> {
+    return imageSetWrite(`/api/image-sets/${current.id}/plans`, `image_sets:${current.id}:plans`, {
+      expected_row_version: current.row_version, expected_plan_id: expectedPlanId,
+      edits: { language: current.draft.language, items },
+    });
+  },
+  planImageSet(current: ImageSetDetail, acknowledge = false): Promise<ImageSetAccepted> {
+    return imageSetWrite(`/api/image-sets/${current.id}/planning`, `image_sets:${current.id}:planning`,
+      { expected_row_version: current.row_version, acknowledge_possible_duplicate_charge: acknowledge });
+  },
   imageSetAction(current: ImageSetStatus, action: ImageSetAction, acknowledge = false): Promise<ImageSetAccepted> {
-    if (!current.operation) return Promise.reject(new ApiError(409, "分析操作不存在"));
+    if (!current.operation) return Promise.reject(new ApiError(409, "文本操作不存在"));
     return imageSetWrite(`/api/image-sets/${current.id}/operations/${current.operation.id}/${action}`,
       `image_sets:${current.id}:${current.operation.id}:${action}`,
       { expected_row_version: current.row_version, expected_operation_version: current.operation.row_version,

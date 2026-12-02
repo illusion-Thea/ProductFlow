@@ -47,7 +47,7 @@ class ImageSetDeliveryGate(verification.BrowserDeliveryGate):
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["prepare", "migrate", "start", "start-web", "stop", "test",
-                                          "restart", "ui", "pause-worker", "resume-worker"])
+                                          "restart", "ui", "ui-planning", "pause-worker", "resume-worker"])
     parser.add_argument("--run-id", default="image-set-phase1")
     parser.add_argument("--tests", nargs="+", default=["backend/integration_tests/test_image_set_postgres.py",
                                                      "backend/integration_tests/test_image_set_migration.py"])
@@ -68,9 +68,10 @@ def main() -> int:
         return verification.run_command(data, ["python", "-m", "alembic", "-c", "backend/alembic.ini", "upgrade", "head"])
     if args.action == "test":
         return verification.run_command(data, ["python", "-m", "pytest", "-q", *args.tests, *extra])
-    if args.action == "ui":
+    if args.action in {"ui", "ui-planning"}:
+        script = "image_set_plan_ui_regression.mjs" if args.action == "ui-planning" else "image_set_ui_regression.mjs"
         command = [str(verification.binary_root() / "node-v22.23.5-win-x64/node.exe"),
-                   str(verification.WORKSPACE / "scripts/image_set_ui_regression.mjs")]
+                   str(verification.WORKSPACE / "scripts" / script)]
         result = verification.run_supervised_browser(data, command, verification.WORKSPACE,
             image_set_environment(data), gate=ImageSetDeliveryGate(data))
         output = result.stdout.decode("utf-8", errors="replace")

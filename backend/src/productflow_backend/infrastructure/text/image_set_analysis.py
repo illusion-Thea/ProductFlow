@@ -11,7 +11,7 @@ from openai import APIStatusError, OpenAI
 
 from productflow_backend.application.execution.ports import DispatchPermit, TransportResult
 from productflow_backend.config import get_settings
-from productflow_backend.domain.image_sets import INFO_FIELDS
+from productflow_backend.domain.image_sets import INFO_FIELDS, text_task_kind
 from productflow_backend.domain.model_execution import ExecutionConflict, canonical_hash
 from productflow_backend.infrastructure.model_gateway import UnknownProviderOutcome
 from productflow_backend.infrastructure.provider_config import resolve_analysis_credentials
@@ -60,13 +60,15 @@ def read_analysis_images(snapshot: dict[str, Any]) -> list[bytes]:
 
 class ImageSetAnalysisTransport:
     def __init__(self, snapshot: dict[str, Any]) -> None:
+        self.text_task = text_task_kind(snapshot)
+        self.instructions_key = "planning_instructions" if self.text_task == "planning" else "analysis_instructions"
         self.snapshot_hash = canonical_hash(snapshot)
         self.provider = snapshot["provider"]
         self.images = read_analysis_images(snapshot)
         self.api_key = None
         if self.provider["transport_kind"] == "real":
-            if not snapshot.get("analysis_instructions") or not snapshot.get("response_schema"):
-                raise ExecutionConflict("此分析缺少已冻结的提示词或输出结构，请取消后重新分析")
+            if not snapshot.get(self.instructions_key) or not snapshot.get("response_schema"):
+                raise ExecutionConflict("此文本任务缺少已冻结的提示词或输出结构，请取消后重新提交")
             if get_settings().prototype_execution_enabled or get_settings().execution_stub_only:
                 raise ExecutionConflict("真实套图分析尚未启用，当前实例仅允许模拟请求")
             self.api_key = resolve_analysis_credentials(self.provider)
@@ -91,6 +93,8 @@ class ImageSetAnalysisTransport:
                 for i, asset in enumerate(permit.snapshot["assets"])
             ],
         }
+        if self.text_task == "planning":
+            data.update(positions=permit.snapshot["positions"], existing_plan=permit.snapshot["existing_plan"])
         content = [{"type": "input_text", "text": json.dumps(data, ensure_ascii=False)}]
         content.extend(
             {
@@ -115,12 +119,12 @@ class ImageSetAnalysisTransport:
             try:
                 response = client.responses.create(
                     model=self.provider["model"],
-                    instructions=permit.snapshot["analysis_instructions"],
+                    instructions=permit.snapshot[self.instructions_key],
                     input=[{"role": "user", "content": content}],
                     text={
                         "format": {
                             "type": "json_schema",
-                            "name": "product_analysis_v1",
+                            "name": "image_set_plan_v1" if self.text_task == "planning" else "product_analysis_v1",
                             "strict": True,
                             "schema": permit.snapshot["response_schema"],
                         }
@@ -146,6 +150,10 @@ class ImageSetAnalysisTransport:
 
     @staticmethod
     def mock_result(permit: DispatchPermit) -> TransportResult:
+        if text_task_kind(permit.snapshot) == "planning":
+            from productflow_backend.infrastructure.text.image_set_planning import mock_plan
+
+            return ImageSetAnalysisTransport.mock_response(permit, mock_plan(permit.snapshot))
         result = {}
         for key in INFO_FIELDS:
             original = permit.snapshot["info"][key]
@@ -165,6 +173,10 @@ class ImageSetAnalysisTransport:
                 ],
                 "unknowns": ["需真实模型分析和用户核对"],
             }
+        return ImageSetAnalysisTransport.mock_response(permit, result)
+
+    @staticmethod
+    def mock_response(permit: DispatchPermit, result: dict) -> TransportResult:
         raw = {
             "status": "completed",
             "output": [

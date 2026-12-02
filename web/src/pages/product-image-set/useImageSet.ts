@@ -49,11 +49,13 @@ export function useImageSet() {
   const runtime = useQuery({ queryKey: ["runtime-config"], queryFn: api.getRuntimeConfig });
   const statusQuery = useQuery({ queryKey: ["image-set-status", id], queryFn: () => api.getImageSetStatus(id!),
     enabled: Boolean(id), retry: false, refetchOnWindowFocus: true,
-    refetchInterval: (query) => query.state.error ? false : query.state.data?.active_analysis_operation_id ? 1000 : false });
+    refetchInterval: (query) => query.state.error ? false
+      : query.state.data?.active_analysis_operation_id || query.state.data?.active_planning_operation_id ? 1000 : false });
   const server = detailQuery.data;
   const status = statusQuery.data;
   const active = status && (!server || status.row_version >= server.row_version)
-    ? status.active_analysis_operation_id : server?.active_analysis_operation_id;
+    ? status.active_analysis_operation_id || status.active_planning_operation_id
+    : server?.active_analysis_operation_id || server?.active_planning_operation_id;
   const locked = Boolean(active);
   const conflict = Boolean(server && editor.loaded && editor.dirty && editor.baseVersion !== server.row_version);
 
@@ -77,6 +79,8 @@ export function useImageSet() {
     void queryClient.invalidateQueries({ queryKey: ["image-set", id] });
     void queryClient.invalidateQueries({ queryKey: ["image-sets"] });
     void queryClient.invalidateQueries({ queryKey: ["image-set-analyses", id] });
+    void queryClient.invalidateQueries({ queryKey: ["image-set-plan", id] });
+    void queryClient.invalidateQueries({ queryKey: ["image-set-plan-history", id] });
   }, [status, server?.row_version, id, queryClient]);
 
   const mutation = useMutation({ mutationFn: (work: () => Promise<void>) => work(), retry: false,
@@ -86,6 +90,7 @@ export function useImageSet() {
       if (failure instanceof ApiError && failure.status === 409) {
         void queryClient.invalidateQueries({ queryKey: ["image-set", id] });
         void queryClient.invalidateQueries({ queryKey: ["image-set-status", id] });
+        void queryClient.invalidateQueries({ queryKey: ["image-set-plan", id] });
       }
       if (failure instanceof ApiError && failure.status === 401) void queryClient.invalidateQueries({ queryKey: ["verified-session"] });
     },
@@ -104,6 +109,7 @@ export function useImageSet() {
     sessionStorage.removeItem(cacheKey(editor.id));
     if (record.id !== id) setParams({ set: record.id }, { replace: true });
     void queryClient.invalidateQueries({ queryKey: ["image-sets"] });
+    void queryClient.invalidateQueries({ queryKey: ["image-set-plan", record.id] });
   }
   function applyStatus(next: ImageSetStatus) {
     queryClient.setQueryData(["image-set-status", next.id], next);
@@ -200,6 +206,12 @@ export function useImageSet() {
           else if (!editor.dirty) adopt(current);
           void queryClient.invalidateQueries({ queryKey: ["image-set", record.id] });
           void queryClient.invalidateQueries({ queryKey: ["image-set-status", record.id] });
+        } else if ("image_set_id" in record) {
+          // A plan receipt is historical evidence; fetch the current head without discarding local edits.
+          void queryClient.invalidateQueries({ queryKey: ["image-set", record.image_set_id] });
+          void queryClient.invalidateQueries({ queryKey: ["image-set-status", record.image_set_id] });
+          void queryClient.invalidateQueries({ queryKey: ["image-set-plan", record.image_set_id] });
+          void queryClient.invalidateQueries({ queryKey: ["image-set-plan-history", record.image_set_id] });
         } else applyStatus(record.status);
       }
       if (intent?.route.endsWith(":assets")) setFailedUpload((upload) => resolveRetainedUpload(upload, outcome.status === "committed"));
@@ -237,10 +249,11 @@ export function useImageSet() {
     error: error || (detailQuery.error || statusQuery.error ? t("sets.loadFailed") : ""), setError, notice,
     pending, recoveredId, conflict, locked, busy: mutation.isPending, failedUpload, clearing,
     uploadRequest,
-    uploadDisabledReason: locked ? t("sets.analysisLocked") : pending ? t("sets.pendingWrite")
+    uploadDisabledReason: locked ? t(status?.active_planning_operation_id ? "sets.planningLocked" : "sets.analysisLocked") : pending ? t("sets.pendingWrite")
       : conflict ? t("sets.conflict") : !editor.loaded ? t("sets.loading") : undefined,
     save: () => perform(async () => { await save(); setNotice(t("sets.saved")); }), changeDraft,
     uploadFiles, analyze, action, selectSet, resolveWrite, clearAssets,
+    planActions: { perform, saveDraft: save, adopt, applyStatus },
     removeAsset: (assetId: string) => perform(async () => {
       if (locked || pending || conflict) return;
       const record = await save(); adopt(await api.removeImageSetAsset(record, assetId));
@@ -264,6 +277,7 @@ export function useImageSet() {
       });
     },
     reloadDraft: () => perform(async () => { if (id) adopt(await api.getImageSet(id)); }),
-    refresh: () => { void detailQuery.refetch(); void statusQuery.refetch(); },
+    refresh: () => { void detailQuery.refetch(); void statusQuery.refetch();
+      void queryClient.invalidateQueries({ queryKey: ["image-set-plan", id] }); },
   };
 }

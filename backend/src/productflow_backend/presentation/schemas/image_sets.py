@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from datetime import datetime
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from productflow_backend.domain.image_sets import ImageSetDraft, ProductAnalysis
+from productflow_backend.domain.image_set_plans import PlanDocument, PlanEdits, PlanSuggestions
+from productflow_backend.domain.image_sets import ImageSetDraft, ImageSetLanguage, ProductAnalysis
 
 
 class ImageSetCreateRequest(BaseModel):
@@ -32,6 +34,7 @@ class ImageSetActionRequest(ImageSetAnalysisRequest):
 
 class ImageSetOperationResponse(BaseModel):
     id: str
+    text_task: str
     state: str
     row_version: int
     cancel_requested: bool
@@ -51,6 +54,7 @@ class ImageSetStatusResponse(BaseModel):
     row_version: int
     draft_revision: int
     active_analysis_operation_id: str | None
+    active_planning_operation_id: str | None
     latest_analysis_id: str | None
     has_uncertain_request: bool
     operation: ImageSetOperationResponse | None
@@ -87,6 +91,7 @@ class ImageSetSummaryResponse(BaseModel):
     row_version: int
     draft_revision: int
     active_analysis_operation_id: str | None
+    active_planning_operation_id: str | None
     latest_analysis_id: str | None
     created_at: datetime
     updated_at: datetime
@@ -101,3 +106,31 @@ class ImageSetDetailResponse(ImageSetSummaryResponse):
 class ImageSetListResponse(BaseModel):
     items: list[ImageSetSummaryResponse]
     total: int
+
+
+class ImageSetPlanSaveRequest(ImageSetVersionRequest):
+    expected_plan_id: UUID | None
+    edits: PlanEdits
+
+
+class ImageSetPlanVersionResponse(BaseModel):
+    id: str
+    language: ImageSetLanguage
+    parent_version_id: str | None
+    source: str
+    operation_id: str | None
+    input_revision: int
+    input_hash: str
+    schema_version: int
+    document: PlanDocument
+    suggestions: PlanSuggestions | None
+    created_at: datetime
+
+
+class ImageSetPlanResponse(BaseModel):
+    image_set_id: str
+    language: ImageSetLanguage
+    row_version: int
+    current_input_hash: str
+    stale: bool
+    version: ImageSetPlanVersionResponse | None

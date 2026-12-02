@@ -7,7 +7,7 @@ import { resolveRetainedUpload, retainOtherUploads, uploadOneByOne, type Retaine
 const file = (name: string) => new File([name], name, { type: "image/png" });
 const record = (row_version = 1): ImageSetDetail => ({
   id: "set", title: null, product_name: "", row_version, draft_revision: 1, assets: [], draft: createDraft(),
-  active_analysis_operation_id: null, latest_analysis_id: null, latest_analysis: null,
+  active_analysis_operation_id: null, active_planning_operation_id: null, latest_analysis_id: null, latest_analysis: null,
   created_at: "2026-12-02T00:00:00Z", updated_at: "2026-12-02T00:00:00Z",
 });
 const describeError = (error: unknown) => error instanceof Error ? error.message : "上传失败";

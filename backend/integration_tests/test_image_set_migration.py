@@ -160,3 +160,41 @@ def test_upload_metadata_upgrade_preserves_existing_assets(monkeypatch):
         engine.dispose()
         monkeypatch.setenv("DATABASE_URL", original_url)
         get_settings.cache_clear()
+
+
+def test_plan_migration_preserves_populated_0038_history(monkeypatch):
+    data = manifest()
+    original_url = get_settings().database_url
+    database = next(name for name in data["databases"] if name.endswith("_image_sets"))
+    target = make_url(original_url).set(database=database)
+    engine = sa.create_engine(target)
+    evidence = Path(data["run_root"]) / "evidence/image-set-plan-migration.json"
+    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+    monkeypatch.setenv("DATABASE_URL", target.render_as_string(hide_password=False))
+    get_settings.cache_clear()
+    try:
+        if evidence.exists():
+            report = json.loads(evidence.read_text())
+            assert history_hashes(engine, report["columns"]) == report["after"]
+            return
+        with engine.connect() as connection:
+            assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == "20261202_0038"
+        columns = {name: [column["name"] for column in sa.inspect(engine).get_columns(name)]
+                   for name in sa.inspect(engine).get_table_names() if name != "alembic_version"}
+        before = history_hashes(engine, columns)
+        command.upgrade(config, "20261202_0039")
+        after = history_hashes(engine, columns)
+        assert before == after
+        with engine.connect() as connection:
+            assert connection.scalar(sa.text("SELECT count(*) FROM image_set_plan_versions")) == 0
+            assert connection.scalar(sa.text("SELECT count(*) FROM image_set_plan_heads")) == 0
+            assert connection.scalar(sa.text(
+                "SELECT count(*) FROM image_sets WHERE active_planning_operation_id IS NOT NULL",
+            )) == 0
+        evidence.write_text(json.dumps({"columns": columns, "before": before, "after": after,
+                                       "from": "20261202_0038", "to": "20261202_0039"}, indent=2), encoding="utf-8")
+    finally:
+        engine.dispose()
+        monkeypatch.setenv("DATABASE_URL", original_url)
+        get_settings.cache_clear()

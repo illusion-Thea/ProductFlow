@@ -1,4 +1,5 @@
 import { executionPayloadHash, type IntentStorage } from "./executionIntent";
+import { isPlanEntry } from "./imageSetPlanContracts";
 
 export interface ImageSetIntent {
   key: string; route: string; environment: string; payloadHash: string;
@@ -25,9 +26,20 @@ export async function beginImageSetIntent(storage: IntentStorage, environment: s
   return intent;
 }
 
-export function isImageSetWriteResponse(value: unknown): boolean {
+export function isImageSetWriteResponse(value: unknown, route?: string): boolean {
   if (!value || typeof value !== "object") return false;
   const item = value as Record<string, unknown>;
+  if (route?.endsWith(":plans") || "image_set_id" in item) {
+    if (typeof item.image_set_id !== "string" || typeof item.row_version !== "number" || !Number.isInteger(item.row_version)
+      || item.row_version < 1 || typeof item.language !== "string" || !["zh", "ms", "id", "fil"].includes(item.language)
+      || typeof item.stale !== "boolean" || typeof item.current_input_hash !== "string") return false;
+    if (item.version === null) return true;
+    if (!item.version || typeof item.version !== "object") return false;
+    const version = item.version as Record<string, unknown>;
+    if (typeof version.id !== "string" || version.language !== item.language || !version.document || typeof version.document !== "object") return false;
+    const document = version.document as Record<string, unknown>;
+    return document.language === item.language && Array.isArray(document.items) && document.items.every(isPlanEntry);
+  }
   if (typeof item.id === "string" && typeof item.row_version === "number" && Number.isInteger(item.row_version)
       && item.row_version > 0 && item.draft && Array.isArray(item.assets)) return true;
   if (typeof item.operation_id !== "string" || !item.status || typeof item.status !== "object") return false;

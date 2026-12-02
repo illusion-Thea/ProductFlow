@@ -13,7 +13,7 @@ from productflow_backend.application.image_sets.drafts import (
     require_editable,
 )
 from productflow_backend.config import get_runtime_settings, get_settings
-from productflow_backend.domain.image_sets import INFO_FIELDS, ImageSetDraft, ProductAnalysis
+from productflow_backend.domain.image_sets import INFO_FIELDS, ImageSetDraft, ProductAnalysis, text_task_kind
 from productflow_backend.domain.model_execution import ExecutionConflict, canonical_hash
 from productflow_backend.infrastructure.db.base import utcnow
 from productflow_backend.infrastructure.db.execution_models import (
@@ -70,12 +70,7 @@ def asset_snapshot(asset) -> dict:
     }
 
 
-def prepare_analysis(session: Session, root_id: str, expected_version: int) -> dict:
-    require_execution_enabled()
-    root = get_image_set(session, root_id)
-    require_editable(root, expected_version)
-    provider = snapshot_text_analysis_provider(session)
-    validate_real_budget(session, provider)
+def info_provenance(session: Session, root: ImageSet) -> dict:
     previous = session.get(ImageSetAnalysis, root.latest_analysis_id) if root.latest_analysis_id else None
     provenance = {}
     for key in INFO_FIELDS:
@@ -89,16 +84,26 @@ def prepare_analysis(session: Session, root_id: str, expected_version: int) -> d
             "previous_sources": original["sources"] if original else [],
             "previous_unknowns": original["unknowns"] if original else [],
         }
+    return provenance
+
+
+def prepare_analysis(session: Session, root_id: str, expected_version: int) -> dict:
+    require_execution_enabled()
+    root = get_image_set(session, root_id)
+    require_editable(root, expected_version)
+    provider = snapshot_text_analysis_provider(session)
+    validate_real_budget(session, provider)
     snapshot = {
         "schema_version": 1,
         "analysis_prompt_version": 2,
         "analysis_instructions": ANALYSIS_INSTRUCTIONS,
         "response_schema": ProductAnalysis.model_json_schema(),
         "source_kind": "image_set",
+        "text_task": "analysis",
         "image_set_id": root.id,
         "source_draft_revision": root.draft_revision,
         "info": root.draft_json["info"],
-        "info_provenance": provenance,
+        "info_provenance": info_provenance(session, root),
         "platform": root.draft_json["platform"],
         "language": root.draft_json["language"],
         "provider": provider,
@@ -182,23 +187,14 @@ def is_cancelled(session: Session, operation: ExecutionOperation) -> bool:
 
 def project_analysis(session: Session, operation: ExecutionOperation) -> None:
     root = session.get(ImageSet, operation.image_set_id)
-    if root.active_analysis_operation_id == operation.id and operation.state in {"succeeded", "failed", "cancelled"}:
-        root.active_analysis_operation_id = None
-        root.row_version += 1
-        root.updated_at = utcnow()
+    for pointer in ("active_analysis_operation_id", "active_planning_operation_id"):
+        if getattr(root, pointer) == operation.id and operation.state in {"succeeded", "failed", "cancelled"}:
+            setattr(root, pointer, None)
+            root.row_version += 1
+            root.updated_at = utcnow()
 
 
-def materialize_analysis(
-    session: Session,
-    operation: ExecutionOperation,
-    artifact: ExecutionArtifact,
-    payload: bytes,
-    *,
-    late: bool,
-) -> None:
-    existing = session.scalar(select(ImageSetAnalysis).where(ImageSetAnalysis.operation_id == operation.id))
-    if existing:
-        return
+def response_document(payload: bytes) -> dict:
     raw = json.loads(payload)
     if raw.get("http_status"):
         reason = {401: "analysis_provider_auth_failed", 403: "analysis_provider_auth_failed",
@@ -215,7 +211,21 @@ def materialize_analysis(
     ]
     if len(parts) != 1:
         raise ValueError("analysis_requires_one_structured_result")
-    result = ProductAnalysis.model_validate_json(parts[0])
+    return json.loads(parts[0])
+
+
+def materialize_analysis(
+    session: Session,
+    operation: ExecutionOperation,
+    artifact: ExecutionArtifact,
+    payload: bytes,
+    *,
+    late: bool,
+) -> None:
+    existing = session.scalar(select(ImageSetAnalysis).where(ImageSetAnalysis.operation_id == operation.id))
+    if existing:
+        return
+    result = ProductAnalysis.model_validate(response_document(payload))
     snapshot = operation.input_snapshot_json
     result.validate_sources(
         {asset["id"] for asset in snapshot["assets"]},
@@ -268,9 +278,16 @@ def settle_analysis(
 ) -> None:
     try:
         with session.begin_nested():
-            materialize_analysis(session, operation, artifact, payload, late=late)
+            if text_task_kind(operation.input_snapshot_json) == "planning":
+                from productflow_backend.application.image_sets.planning import materialize_planning
+
+                materialize_planning(session, operation, artifact, payload, late=late)
+            else:
+                materialize_analysis(session, operation, artifact, payload, late=late)
     except (ValueError, KeyError, TypeError) as error:
-        reason = str(error) if isinstance(error, AnalysisResponseFailure) else "invalid_image_set_analysis"
+        invalid = ("invalid_image_set_plan" if operation.input_snapshot_json.get("text_task") == "planning"
+                   else "invalid_image_set_analysis")
+        reason = str(error) if isinstance(error, AnalysisResponseFailure) else invalid
         stage.state = "failed"
         attempt.outcome_reason = reason
         if isinstance(error, AnalysisResponseFailure):

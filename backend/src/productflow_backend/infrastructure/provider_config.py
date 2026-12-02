@@ -93,7 +93,9 @@ def text_credential_revision(profile: ProviderProfile) -> str:
     return hmac.new(get_settings().session_secret.encode(), value.encode(), hashlib.sha256).hexdigest()
 
 
-def snapshot_text_analysis_provider(session: Session) -> dict[str, Any]:
+def snapshot_text_analysis_provider(
+    session: Session, *, text_task: Literal["analysis", "planning"] = "analysis",
+) -> dict[str, Any]:
     """Freeze a real-capable text binding without persisting credentials or bootstrap side effects."""
     from productflow_backend.domain.model_execution import ExecutionConflict
 
@@ -109,7 +111,8 @@ def snapshot_text_analysis_provider(session: Session) -> dict[str, Any]:
         address = urlsplit(profile.base_url or "https://api.openai.com/v1")
         if address.username or address.password or address.query or address.fragment:
             raise ExecutionConflict("供应商地址不能包含凭据、查询参数或片段")
-    model = _require_text_value(binding.model_settings_json, "brief_model", "文案商品理解模型未配置",
+    model = _require_text_value(binding.model_settings_json, "copy_model" if text_task == "planning" else "brief_model",
+                                "套图策划模型未配置" if text_task == "planning" else "文案商品理解模型未配置",
                                 fallback_values=profile.default_models_json if profile else None)
     config = profile.config_json or {} if profile else {}
     # Gateways may advertise stricter limits. No resizing or hidden replacement of evidence.
