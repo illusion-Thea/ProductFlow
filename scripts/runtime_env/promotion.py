@@ -29,14 +29,17 @@ def editable_ruleset(value: dict) -> dict:
             ("name", "target", "enforcement", "conditions", "rules", "bypass_actors") if key in value}
 
 
-def unlock_payload(original: dict, target: str, app_id: int) -> dict:
+def unlock_payload(original: dict, target: str, app_id: int, *, separate_freeze: bool = False) -> dict:
     value = editable_ruleset(original)
     names = value.get("conditions", {}).get("ref_name", {})
     if (value.get("target") != "branch" or value.get("enforcement") != "active"
             or names.get("include") != ["refs/heads/" + target] or names.get("exclude")):
         raise Refused("Ruleset must apply exclusively to the approved target")
     kinds = {rule["type"] for rule in value["rules"]}
-    if not {"update", "deletion", "non_fast_forward", "pull_request", "required_status_checks"} <= kinds:
+    required = {"deletion", "non_fast_forward", "pull_request", "required_status_checks"}
+    if not separate_freeze:
+        required.add("update")
+    if not required <= kinds:
         raise Refused("Required branch protections/freeze are missing")
     status = next(rule["parameters"] for rule in value["rules"] if rule["type"] == "required_status_checks")
     checks = {check["context"]: check.get("integration_id") for check in status["required_status_checks"]}
@@ -48,6 +51,50 @@ def unlock_payload(original: dict, target: str, app_id: int) -> dict:
             rule["parameters"]["required_approving_review_count"] = 0
             rule["parameters"]["require_last_push_approval"] = False
     return value
+
+
+def unlock_freeze_payload(original: dict, target: str) -> dict:
+    value = editable_ruleset(original)
+    names = value.get("conditions", {}).get("ref_name", {})
+    ref = "refs/heads/" + target
+    supported = {"refs/heads/" + name for name in ("main", "release", "develop")}
+    if (value.get("target") != "branch" or value.get("enforcement") != "active"
+            or value.get("rules") != [{"type": "update"}]
+            or not set(names.get("include", [])) <= supported or ref not in names.get("include", [])
+            or not set(names.get("exclude", [])) <= supported or ref in names.get("exclude", [])):
+        raise Refused("Separate freeze must explicitly cover the approved target and remain active")
+    # Keep every other branch's scope and rule unchanged; never disable a shared ruleset.
+    names["exclude"] = [*names.get("exclude", []), ref]
+    return value
+
+
+def promotion_rules(api, approval: dict, app_id: int) -> list[tuple[dict, dict]]:
+    rules = api.get(f"/rulesets/{approval['ruleset_id']}")
+    separate = approval.get("freeze_ruleset_id")
+    changes = [(rules, unlock_payload(rules, "develop", app_id, separate_freeze=bool(separate)))]
+    if separate:
+        if separate == rules["id"]:
+            raise Refused("Separate freeze and protection must be different rulesets")
+        freeze = api.get(f"/rulesets/{separate}")
+        changes.append((freeze, unlock_freeze_payload(freeze, "develop")))
+    return changes
+
+
+def restore_rules(api, changes: list[tuple[dict, dict]], evidence: Path) -> None:
+    errors = []
+    # Restore the separate freeze first; attempt all restorations even after a network failure.
+    for original, _ in reversed(changes):
+        try:
+            api.write("PUT", f"/rulesets/{original['id']}", editable_ruleset(original))
+            restored = api.get(f"/rulesets/{original['id']}")
+            write_json(evidence / f"after-rules-{original['id']}.json", restored)
+            if editable_ruleset(restored) != editable_ruleset(original):
+                raise Refused("Restored rules differ")
+        except Exception as exc:
+            errors.append({"ruleset": original["id"], "error": type(exc).__name__})
+    if errors:
+        write_json(evidence / "restoration-errors.json", {"errors": errors})
+        raise Refused("Branch protection/freeze restoration could not be verified; operator attention required")
 
 
 def controlled_merge(registry: Registry, environment: str, approval_path: Path, *, api=None,
@@ -68,16 +115,18 @@ def controlled_merge(registry: Registry, environment: str, approval_path: Path, 
         report = promotion_report(api, binding["pr"], binding["trusted_commit"])
         if report["binding"] != binding or report["binding_sha256"] != approval.get("binding_sha256"):
             raise Refused("PR/check/source/base changed since approval; obtain approval for a fresh report")
-        rules = api.get(f"/rulesets/{approval['ruleset_id']}")
-        payload = unlock_payload(rules, "develop", report["integration_id"])
+        changes = promotion_rules(api, approval, report["integration_id"])
         evidence = registry.root / "promotions" / str(time.time_ns())
         write_json(evidence / "approval.json", approval)
-        write_json(evidence / "before-rules.json", rules)
+        for original, payload in changes:
+            write_json(evidence / f"before-rules-{original['id']}.json", original)
+            write_json(evidence / f"proposed-rules-{original['id']}.json", payload)
         merge = None
         try:
             if api.get("/git/ref/heads/develop")["object"]["sha"] != binding["base"]:
                 raise Refused("Target advanced after approval")
-            api.write("PUT", f"/rulesets/{rules['id']}", payload)
+            for original, payload in changes:
+                api.write("PUT", f"/rulesets/{original['id']}", payload)
             # Revalidate after unlock; restoration runs on every failure, including ambiguous HTTP timeouts.
             if api.get("/git/ref/heads/develop")["object"]["sha"] != binding["base"]:
                 raise Refused("Target advanced during the unlock window")
@@ -88,11 +137,7 @@ def controlled_merge(registry: Registry, environment: str, approval_path: Path, 
                 raise Refused("Merge did not complete")
         finally:
             # A failed restoration is surfaced; never continue to deployment under an open freeze.
-            api.write("PUT", f"/rulesets/{rules['id']}", editable_ruleset(rules))
-            restored = api.get(f"/rulesets/{rules['id']}")
-            write_json(evidence / "after-rules.json", restored)
-            if editable_ruleset(restored) != editable_ruleset(rules):
-                raise Refused("Target freeze restoration could not be verified; operator attention required")
+            restore_rules(api, changes, evidence)
         if api.get("/git/ref/heads/develop")["object"]["sha"] != merge["sha"]:
             raise Refused("Actual target differs from this merge")
         receipt = sign_receipt(registry, {
@@ -146,8 +191,7 @@ def sync_merged(registry: Registry, value: dict, approval_path: Path, *, api=Non
     trusted = governance_tree(api, binding["trusted_commit"])
     if any(governance_tree(api, sha) != trusted for sha in (binding["head"], binding["merge"])):
         raise Refused("Reviewed governance tree changed")
-    rules = api.get(f"/rulesets/{approval['ruleset_id']}")
-    unlock_payload(rules, "develop", app)  # Read-only validation: the freeze must already be restored.
+    promotion_rules(api, approval, app)  # Read-only validation: the freeze must already be restored.
     receipt = sign_receipt(registry, {"format": 1, "binding": binding, "merged_sha": pr["merge_commit_sha"],
                                      "rules_restored": True, "promotion_report": {"eligible_for_user_review": True},
                                      "origin": "explicit_sync", "time": time.time()})

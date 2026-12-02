@@ -66,7 +66,7 @@ $tools = Get-Content -LiteralPath "$runtime/tools.json" -Raw | ConvertFrom-Json
 
 ## 合并、更新与失败处理
 
-继续遵守[分支治理](branch-governance.md)的逐次精确批准。先取得合格 `promotion-report`，用户批准具体 PR、source SHA、develop base SHA 和可信治理 SHA 后，才生成私有 approval 文件：`user_approved: true`、原报告的 `binding` / `binding_sha256`、`ruleset_id`，需要时带 `migration_evidence` 路径。
+继续遵守[分支治理](branch-governance.md)的逐次精确批准。先取得合格 `promotion-report`，用户批准具体 PR、source SHA、develop base SHA 和可信治理 SHA 后，才生成私有 approval 文件：`user_approved: true`、原报告的 `binding` / `binding_sha256`、`ruleset_id`，需要时带 `migration_evidence` 路径。现有远端将冻结和 PR 检查分开，因此还需要 `freeze_ruleset_id`；入口只在共享冻结规则中临时排除 develop，不停用规则或解除 main/release 冻结，结束时先恢复冻结、再恢复 PR 规则，逐一验证。
 
 ```powershell
 & $tools.controller_python $tools.controller_entry --state-root $runtime merge-approved dev --approval C:/Private/approved-pr.json

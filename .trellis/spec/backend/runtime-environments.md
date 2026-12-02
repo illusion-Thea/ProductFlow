@@ -30,6 +30,8 @@ production and unregistered historical instances are outside automatic managemen
   its interpreter live outside disposable worktrees. Preserve the previous interpreter during an update.
 - Development authorization covers new task mock resources. Promotion still needs current exact PR/head/base
   approval. Wait up to 600 seconds without disabling the old API; pin backup/migration; retain later updates.
+  For separate remote freeze/PR rulesets, temporarily exclude only develop from the active shared freeze. Restore
+  freeze first and verify every ruleset, including failure paths; main/release remain frozen throughout.
   Back up before reviewed compatible, non-destructive migrations. Restore old code only on known-compatible
   schema; never automatically restore a database backup.
 - Stop HTTP admission gracefully, recheck durable work, and restore API if submission raced the initial idle
