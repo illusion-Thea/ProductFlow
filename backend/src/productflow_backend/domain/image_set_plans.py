@@ -74,6 +74,7 @@ class PlanDocument(Contract):
     language: ImageSetLanguage
     render_mode: Literal["local_overlay", "native"] = "local_overlay"
     style_brief: str = Field(default="", max_length=4000)
+    native_prompt_version: Literal[1, 2] = 1
     # Disabled kinds/counts remain available for restoration, up to four kinds of ten.
     items: list[PlanEntry] = Field(default_factory=list, max_length=40)
 
@@ -175,6 +176,8 @@ def planning_input_hash(draft: ImageSetDraft, assets: list[dict], info_provenanc
         "info_provenance": info_provenance,
         "assets": assets,
         "positions": active_plan_positions(draft),
+        # Old drafts implicitly used the default market; retain their accepted hash.
+        **({"market": draft.market} if draft.market != "ID" else {}),
     })
 
 
@@ -220,7 +223,8 @@ def apply_plan_edits(previous: PlanDocument, edits: PlanEdits, *, protect_manual
         for entry in items.values():
             for name in PLAN_FIELDS:
                 getattr(entry, field_attribute(name)).user_locked = False
-    return ordered_plan(previous.language, items, render_mode=previous.render_mode, style_brief=previous.style_brief)
+    return ordered_plan(previous.language, items, render_mode=previous.render_mode, style_brief=previous.style_brief,
+                        native_prompt_version=previous.native_prompt_version)
 
 
 def merge_plan_suggestions(

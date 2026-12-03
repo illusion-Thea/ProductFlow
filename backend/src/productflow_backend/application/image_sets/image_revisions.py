@@ -152,6 +152,7 @@ def draft_snapshot(session: Session, draft: ImageSetImageRevisionDraft) -> dict:
         snapshot["base_prompt"] = native_prompt(
             kind=snapshot["kind"], language=snapshot["language"], copy=snapshot["copy"],
             prompt=draft.prompt, style_brief=inherited["style_brief"], revision=True,
+            version=inherited.get("native_prompt_version", 1),
         )
     else:
         snapshot["base_prompt"] = (REVISION_INSTRUCTIONS + draft.prompt + "\n可读留白："

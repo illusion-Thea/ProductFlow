@@ -619,6 +619,7 @@ export interface RuntimeConfig {
 export type ImageSetInfoField = "name" | "audience" | "sellingPoints" | "profile" | "craft" | "experience" | "styling";
 export interface ImageSetDraft {
   platform: "TikTok Shop" | "Shopee" | "Lazada";
+  market?: "ID" | "MY" | "PH";
   language: "zh" | "ms" | "id" | "fil";
   info: Record<ImageSetInfoField, string>;
   groups: Record<"main" | "detail", boolean>;
@@ -674,6 +675,7 @@ export type ImageSetPlanEntry = ImageSetPlanPosition & Record<ImageSetPlanFieldN
 export interface ImageSetPlanDocument {
   language: ImageSetDraft["language"]; items: ImageSetPlanEntry[];
   render_mode?: "local_overlay" | "native"; style_brief?: string;
+  native_prompt_version?: 1 | 2;
 }
 export type ImageSetPlanEdit = ImageSetPlanPosition & Record<ImageSetPlanFieldName, string> & {
   release_fields: ImageSetPlanFieldName[]; layout?: ImageSetOverlayLayout | null;
