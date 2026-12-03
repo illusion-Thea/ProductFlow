@@ -14,6 +14,14 @@ URL `?set=<UUID>` selects a saved root. `ImageSetAccess` verifies the explicit s
 
 ## 3. Contracts
 
+`ConfigurationPanel` exposes Chinese region labels for `market=ID|MY|PH`, independently of `language`.
+Old DTOs or session draft backups without `market` display Indonesia; new drafts save `ID` explicitly.
+Use the existing `onDraft`/save flow, never a region-change model call. Built-in region/platform direction is a default,
+not live marketplace intelligence. Form guidance permits inferred common functions and display suggestions while
+preserving AI provenance. The backend's analysis v4 source handling and planning v6/native v2 contracts are documented
+in the linked backend specs. Verify keyboard selection, persistence after reload, Chinese labels, both themes and
+1100px desktop layout. An unsupported region is a normal validation failure; retain the user's draft.
+
 Server records stay in TanStack Query; editor drafts/panels stay local. Keep a per-root unsaved
 draft backup in sessionStorage. Analysis explicitly saves first, then accepts async work. All
 inputs, including already-open expanded/size editors, lock while accepted analysis is active.

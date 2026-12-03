@@ -1,7 +1,7 @@
 import { Button, Card, Checkbox, Collapse, Flex, Form, Input, Select, Space, Switch, Tooltip, Typography, theme } from "antd";
 import { Expand, Minus, Plus, SlidersHorizontal, WandSparkles } from "lucide-react";
 import { useI18n } from "../../lib/preferences";
-import { INFO_FIELDS, KINDS, LANGUAGES, groupOf, totalCount, type Draft, type Group, type Info, type LocalImage } from "./model";
+import { INFO_FIELDS, KINDS, LANGUAGES, MARKETS, groupOf, totalCount, type Draft, type Group, type Info, type LocalImage } from "./model";
 import { ProductImageUploadPanel } from "./upload/ProductImageUploadPanel";
 import type { ProductImageUploadPanelProps } from "./upload/types";
 
@@ -40,12 +40,18 @@ export function ConfigurationPanel({ draft, images, onDraft, onSize, onExpand, o
             <Select id="set-platform" value={draft.platform} onChange={(platform) => onDraft({ ...draft, platform })}
               options={["TikTok Shop", "Shopee", "Lazada"].map((value) => ({ value, label: value }))} />
           </Form.Item>
+          <Form.Item label={t("sets.market")} htmlFor="set-market">
+            <Select id="set-market" value={draft.market ?? "ID"} onChange={(market) => onDraft({ ...draft, market })}
+              options={MARKETS.map((value) => ({ value, label: t(`sets.market.${value}`) }))} />
+          </Form.Item>
+        </div>
+        <div className="set-form-pair">
           <Form.Item label={t("sets.language")} htmlFor="set-language">
             <Select id="set-language" value={draft.language} onChange={(language) => onDraft({ ...draft, language })}
               options={LANGUAGES.map((value) => ({ value, label: t(`sets.language.${value}`) }))} />
           </Form.Item>
+          <Form.Item label={t("sets.category")}><Typography.Text>{t("sets.categoryValue")}</Typography.Text></Form.Item>
         </div>
-        <Form.Item label={t("sets.category")}><Typography.Text>{t("sets.categoryValue")}</Typography.Text></Form.Item>
       </Form>
       <Typography.Paragraph type="secondary" style={{ fontSize: token.fontSizeSM }}>{t("sets.languageHint")}</Typography.Paragraph>
       <Tooltip title={!images.length ? t("sets.needImage") : undefined}><span><Button block

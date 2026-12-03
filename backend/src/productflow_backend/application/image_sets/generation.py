@@ -135,12 +135,13 @@ def prepare_generation(session: Session, root_id: str, expected_version: int, pl
             if selected_position and position["kind"] == "white" and copy.strip():
                 raise BusinessValidationError("白底图不添加文案，请清空该图文案后确认")
             compiled = native_prompt(kind=position["kind"], language=language, copy=copy,
-                                     prompt=prompt, style_brief=plan.style_brief)
+                                     prompt=prompt, style_brief=plan.style_brief, version=plan.native_prompt_version)
             if selected_position and len(compiled) > provider["prompt_max_length"]:
                 raise BusinessValidationError("完整成图提示词超出模型限制，请缩短文案或画面说明")
             entries.append({**position, "render_mode": "native", "purpose": purpose,
                             "copy": copy, "user_prompt": prompt,
-                            "style_brief": plan.style_brief, "base_prompt": compiled, "size": size})
+                            "style_brief": plan.style_brief, "native_prompt_version": plan.native_prompt_version,
+                            "base_prompt": compiled, "size": size})
             continue
         layout = layout or manual_overlay_layout(position["width"], position["height"])
         base_prompt = slot_base_prompt(prompt, layout.negative_space)

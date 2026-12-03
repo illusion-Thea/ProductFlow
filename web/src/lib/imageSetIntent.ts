@@ -1,6 +1,7 @@
 import { executionPayloadHash, type IntentStorage } from "./executionIntent";
 import { isPlanEntry } from "./imageSetPlanContracts";
 import { generationWriteResponse } from "./imageSetGenerationContracts";
+import { isImageSetExports } from "./imageSetExportContracts";
 
 export interface ImageSetIntent {
   key: string; route: string; environment: string; payloadHash: string;
@@ -28,6 +29,10 @@ export async function beginImageSetIntent(storage: IntentStorage, environment: s
 }
 
 export function isImageSetWriteResponse(value: unknown, route?: string): boolean {
+  const parts = route?.split(":");
+  if (parts?.length === 5 && parts[2] === "composites" && parts[4] === "exports") {
+    return isImageSetExports(value, parts[1], parts[3]);
+  }
   const generationResponse = route ? generationWriteResponse(value, route) : null;
   if (generationResponse !== null) return generationResponse;
   if (!value || typeof value !== "object") return false;

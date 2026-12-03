@@ -11,6 +11,16 @@ Related contracts: [image-set-analysis.md](image-set-analysis.md), [local-compos
 
 User-approved new independent plans use planning prompt v5, `render_mode=native`, one shared `style_brief`, and per-image exact copy/visual direction. The image request renders the complete poster; no font, overlay layout or local composition is required. Missing historical modes remain `local_overlay`; the overlay-specific rules below continue for those records and formal production.
 
+Planning v6 retains the native response schema and writes `PlanDocument.native_prompt_version=2` on materialization.
+Historical documents default to 1. `native_prompt(..., version=1|2)` preserves v1 bytes; v2 supports actual apparel wear,
+type-specific presentation and plausible inferred structure. Unsupported compiler versions fail explicitly.
+Preserve this metadata through manual plan saves, generation entries, pending position recompilation and revision
+source inheritance. Missing historical slot/revision versions mean v1. Never replace the v1 constant globally: pending
+confirmation compares its frozen prompt with recompilation. Only newly planned v6 outputs opt into v2; old accepted
+work is not reinterpreted. No change to the database's allowed pending copy/prompt edits is needed.
+Tests in `test_image_set_native.py` and `test_image_set_creative.py` cover edits, revisions, pending positions and old
+default compilation; source, copy and reference ordering remain unchanged.
+
 Migration0043 permits native CompositeVersion rows without base/text/layout layers, linked to the actual `native_image` artifact and original image attempt. Preserve provider bytes and report actual dimensions. Native text/image edits use an explicit new image revision with selected poster plus original product evidence and optional `copy`; local composition drafts reject native sources. Each local queue consumer owns its broker middleware, separate from the model consumer.
 
 ## 2. Signatures

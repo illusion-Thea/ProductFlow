@@ -6,10 +6,10 @@ import type { ImageSetComposite, ImageSetFeedback } from "../../lib/types";
 import { ResultFeedbackActions } from "./ResultFeedbackActions";
 
 interface Props { id: string; itemId: string; roundId?: string; onClose: () => void; onSelect: (composite: ImageSetComposite) => void;
-  onSelectRound: (composite: ImageSetComposite) => void;
+  onSelectRound: (composite: ImageSetComposite) => void; onExport: (composite: ImageSetComposite) => void;
   disabled: boolean; onFeedback: (composite: ImageSetComposite, feedback: ImageSetFeedback) => void;
   onAudit: (composite: ImageSetComposite) => void }
-export function GenerationHistory({ id, itemId, roundId, onClose, onSelect, onSelectRound, disabled, onFeedback, onAudit }: Props) {
+export function GenerationHistory({ id, itemId, roundId, onClose, onSelect, onSelectRound, disabled, onFeedback, onAudit, onExport }: Props) {
   const { t } = useI18n();
   const query = useInfiniteQuery({ queryKey: ["image-set-composites", id, itemId], initialPageParam: 0, retry: false,
     queryFn: ({ pageParam }) => api.listImageSetComposites(id, itemId, pageParam),
@@ -33,7 +33,7 @@ export function GenerationHistory({ id, itemId, roundId, onClose, onSelect, onSe
           <ResultFeedbackActions composite={version} disabled={disabled} onFeedback={onFeedback} onHistory={onAudit} />
           <Button onClick={() => onSelect(version)}>{t("sets.generation.preview")}</Button>
           {version.generation_id !== roundId && <Button onClick={() => onSelectRound(version)}>{t("sets.result.openRound")}</Button>}
-          <Button href={api.toApiUrl(version.download_url)} download>{t("sets.generation.download")}</Button>
+          <Button onClick={() => onExport(version)}>{t("sets.export.open")}</Button>
         </Flex>
       </Flex>
     </Card>)}</Flex>

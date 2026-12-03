@@ -7,6 +7,7 @@ import type { ImageSetDraft } from "../../lib/types";
 export const INFO_FIELDS = ["name", "audience", "sellingPoints", "profile", "craft", "experience", "styling"] as const;
 export const KINDS = ["selling", "scene", "white", "detail"] as const;
 export const LANGUAGES = ["zh", "ms", "id", "fil"] as const;
+export const MARKETS = ["ID", "MY", "PH"] as const;
 export const RATIOS = ["1:1", "2:3", "3:4", "3:2", "custom"] as const;
 export type Kind = typeof KINDS[number];
 export type Group = "main" | "detail";
@@ -30,7 +31,7 @@ export const groupOf = (kind: Kind): Group => kind === "detail" ? "detail" : "ma
 export function createDraft(): Draft {
   const size: Size = { width: 2048, height: 2048, ratio: "1:1", locked: true };
   return {
-    platform: "TikTok Shop", language: "zh",
+    platform: "TikTok Shop", market: "ID", language: "zh",
     info: { name: "", audience: "", sellingPoints: "", profile: "", craft: "", experience: "", styling: "" },
     groups: { main: true, detail: true },
     types: { selling: { enabled: true, count: 3 }, scene: { enabled: true, count: 2 },

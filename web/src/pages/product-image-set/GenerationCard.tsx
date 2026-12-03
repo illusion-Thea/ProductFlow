@@ -5,6 +5,8 @@ import { useI18n } from "../../lib/preferences";
 import type { ImageSetComposite, ImageSetFeedback, ImageSetGenerationAction, ImageSetGenerationItem, ImageSetImageOperation } from "../../lib/types";
 import { operationInFlight, operationLabel } from "./generationState";
 import { ImageStage } from "./ImageWorkbench";
+import { ExportPreviewBar } from "./ResultInspector";
+import type { useImageSetExports } from "./useImageSetExports";
 
 interface Props {
   item: ImageSetGenerationItem; composite?: ImageSetComposite | null; loading: boolean; loadError: boolean;
@@ -13,9 +15,10 @@ interface Props {
   onAction: (operation: ImageSetImageOperation, action: ImageSetGenerationAction) => void;
   onRevise: (composite: ImageSetComposite) => void; onFeedback: (composite: ImageSetComposite, feedback: ImageSetFeedback) => void;
   onCurrent: (compositeId: string | null) => void; onAudit: (composite: ImageSetComposite) => void;
+  exports: ReturnType<typeof useImageSetExports>; onExport: () => void;
 }
 export function GenerationCard({ item, composite, loading, loadError, disabled, cancelled, onSelect, onHistory, onEdit, onAction,
-  onRevise, onFeedback, onCurrent, onAudit }: Props) {
+  onRevise, onFeedback, onCurrent, onAudit, exports, onExport }: Props) {
   const { t } = useI18n();
   const [modal, context] = Modal.useModal();
   const operation = item.operation;
@@ -46,8 +49,10 @@ export function GenerationCard({ item, composite, loading, loadError, disabled, 
       {!operation.is_mock && operation.cost_state === "unconfirmed" && <Typography.Text>{t("sets.generation.costUnknown")}</Typography.Text>}
     </Flex>, okText: t("sets.done"),
   }) });
-  return <ImageStage title={`${t(`sets.kind.${item.kind}`)} ${item.number}`} width={composite?.width ?? item.width}
-    height={composite?.height ?? item.height} src={composite ? api.toApiUrl(composite.preview_url) : undefined}
+  return <ImageStage title={`${t(`sets.kind.${item.kind}`)} ${item.number}`} width={exports.previewFile?.width ?? composite?.width ?? item.width}
+    height={exports.previewFile?.height ?? composite?.height ?? item.height}
+    src={composite ? api.toApiUrl(exports.previewFile?.preview_url ?? composite.preview_url) : undefined}
+    toolbar={composite && <ExportPreviewBar exports={exports} />}
     onPreview={() => { if (composite) onSelect(composite.id); }}
     status={<><Tag color={operation.state === "succeeded" ? "success" : operation.state === "failed" ? "error" : "processing"}>
       {t(operationLabel(operation))}</Tag>{operation.is_mock && <Tag color="warning">{t("sets.workspace.mock")}</Tag>}</>}
@@ -70,7 +75,7 @@ export function GenerationCard({ item, composite, loading, loadError, disabled, 
                 onClick={() => { onSelect(composite.id); onRevise(composite); }}>{t("sets.native.revise")}</Button>
             : <Button icon={<Pencil size={15} aria-hidden />} disabled={disabled || cancelled || active || composite.generation_id !== item.composite?.generation_id}
                 onClick={() => { onSelect(composite.id); onEdit(composite); }}>{t("sets.workspace.editText")}</Button>}
-          <Button type="primary" icon={<Download size={15} aria-hidden />} href={api.toApiUrl(composite.download_url)} download>{t("sets.workspace.download")}</Button>
+          <Button type="primary" icon={<Download size={15} aria-hidden />} onClick={onExport}>{t("sets.export.open")}</Button>
           <Dropdown menu={{ items: menu }} trigger={["click"]} placement="topRight">
             <Button aria-label={t("sets.workspace.moreResult")} icon={<Ellipsis size={18} aria-hidden />} />
           </Dropdown>

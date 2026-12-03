@@ -56,7 +56,9 @@ def check_route(route: str) -> None:
         if len(parts) == 5 and parts[2] == "generations" and parts[4] == "cancel":
             UUID(parts[3])
             return
-        if len(parts) == 5 and ((parts[2] == "composites" and parts[4] in {"edit", "feedback", "image-revisions"}) or (
+        if len(parts) == 5 and ((parts[2] == "composites" and parts[4] in {
+            "edit", "feedback", "image-revisions", "exports",
+        }) or (
             parts[2] in {"compositions", "image-revisions"} and parts[4] in {"update", "preflight", "confirm"}
         )):
             UUID(parts[3])

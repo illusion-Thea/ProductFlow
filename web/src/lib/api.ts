@@ -1,4 +1,6 @@
 import { normalizeApiErrorDetail } from "./apiErrors";
+import { isImageSetExports } from "./imageSetExportContracts";
+import type { ImageSetExports, ImageSetExportSize } from "./imageSetExportTypes";
 import { beginImageSetIntent, clearImageSetIntent, isImageSetWriteResponse, readImageSetIntent } from "./imageSetIntent";
 import type { ImageSetDraft, ImageSetDetail, ImageSetSummary, ImageSetStatus, ImageSetAccepted, ImageSetAction, ImageSetAnalysis } from "./types";
 import type { ImageSetPlanEdit, ImageSetPlanResponse, ImageSetPlanVersion } from "./types";
@@ -59,7 +61,7 @@ import type {
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") ?? "";
 type ImageSetWriteResult = ImageSetDetail | ImageSetAccepted | ImageSetPlanResponse | ImageSetGeneration
   | ImageSetCompositionDraft | ImageSetCompositionAccepted | ImageSetFeedbackResponse | ImageSetSelection
-  | ImageSetRevisionDraft | ImageSetRevisionAccepted;
+  | ImageSetRevisionDraft | ImageSetRevisionAccepted | ImageSetExports;
 export const verificationEnvironment = import.meta.env.VITE_VERIFICATION_ENVIRONMENT_ID as string | undefined;
 
 export class ApiError extends Error {
@@ -237,6 +239,24 @@ async function imageSetWrite<T>(path: string, route: string, payload: unknown, m
 }
 
 export const api = {
+  async getImageSetExports(id: string, compositeId: string): Promise<ImageSetExports> {
+    const result = await request<unknown>(`/api/image-sets/${id}/composites/${compositeId}/exports`);
+    if (!isImageSetExports(result, id, compositeId)) throw new ApiError(503, "导出规格响应不完整，请刷新重试。");
+    return result;
+  },
+  prepareImageSetExports(id: string, compositeId: string, specIds: ImageSetExportSize[]): Promise<ImageSetExports> {
+    return imageSetWrite(`/api/image-sets/${id}/composites/${compositeId}/exports`,
+      `image_sets:${id}:composites:${compositeId}:exports`, { spec_ids: specIds });
+  },
+  async downloadImageSetFile(path: string): Promise<Blob> {
+    const response = await fetch(toApiUrl(path), { credentials: "include", cache: "no-store" });
+    if (!response.ok) {
+      let detail: unknown = "下载失败，请重试。";
+      try { detail = (await response.json()).detail ?? detail; } catch { /* Use the readable fallback. */ }
+      throw new ApiError(response.status, detail);
+    }
+    return response.blob();
+  },
   getVerifiedSession(): Promise<SessionState> { return request("/api/auth/verified-session"); },
   loginVerifiedSession(adminKey: string): Promise<{ ok: boolean }> {
     return request("/api/auth/verified-session", { method: "POST", body: JSON.stringify({ admin_key: adminKey }) });

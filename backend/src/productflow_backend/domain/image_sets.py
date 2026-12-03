@@ -66,6 +66,7 @@ class ImageSetSizes(Contract):
 
 class ImageSetDraft(Contract):
     platform: Literal["TikTok Shop", "Shopee", "Lazada"] = "TikTok Shop"
+    market: Literal["ID", "MY", "PH"] = "ID"
     language: ImageSetLanguage = "zh"
     info: ProductInfo = Field(default_factory=ProductInfo)
     groups: ImageGroups = Field(default_factory=ImageGroups)
@@ -115,7 +116,8 @@ class ProductAnalysis(Contract):
     def product_info(self) -> ProductInfo:
         return ProductInfo(**{key: getattr(self, key).text for key in INFO_FIELDS})
 
-    def validate_sources(self, asset_ids: set[str], *, input_info: dict[str, str], provenance: dict) -> None:
+    def validate_sources(self, asset_ids: set[str], *, input_info: dict[str, str], provenance: dict,
+                         downgrade_unbacked_user_input: bool = False) -> None:
         for key in INFO_FIELDS:
             section = getattr(self, key)
             if not section.sources:
@@ -131,4 +133,9 @@ class ProductAnalysis(Contract):
                     or origin.get("origin") == "previous_analysis"
                     and not any(item["kind"] == "user_input" for item in origin.get("previous_sources", []))
                 ):
-                    raise BusinessValidationError("分析不能将未修改的 AI 建议或空输入标为用户提供的信息")
+                    if not downgrade_unbacked_user_input:
+                        raise BusinessValidationError("分析不能将未修改的 AI 建议或空输入标为用户提供的信息")
+                    # Preserve usable suggestions without elevating system context or AI content to human evidence.
+                    # The original provider response remains immutable in its accounted artifact.
+                    source.kind = "ai_suggestion"
+                    source.explanation = "此内容没有对应字段的人工输入依据，已按 AI 建议保留，不代表用户提供或核实。"

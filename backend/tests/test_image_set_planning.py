@@ -132,7 +132,8 @@ def test_direct_planning_uses_copy_model_one_request_and_preserves_analysis_inpu
     with get_session_factory()() as session:
         accepted = session.get(ExecutionOperation, operation_id).input_snapshot_json
         assert accepted["assets"][0]["normalized_sha256"] and accepted["planning_instructions"]
-        assert accepted["planning_prompt_version"] == 5
+        assert accepted["planning_prompt_version"] == 6
+        assert accepted["creative_context"]["market"] == "ID"
         assert accepted["info_provenance"]["name"]["origin"] == "user_input"
 
 
@@ -408,6 +409,8 @@ def test_planning_sdk_uses_frozen_multimodal_prompt_and_never_retries(client, mo
     content = request["input"][0]["content"]
     assert content[1]["type"] == "input_image" and content[1]["image_url"].startswith("data:image/png;base64,")
     inputs = json.loads(content[0]["text"])
+    assert inputs["creative_context"] == snapshot["creative_context"]
+    assert "内衣" in inputs["creative_context"]["category"]
     assert inputs["positions"] == snapshot["positions"] and inputs["existing_plan"] == snapshot["existing_plan"]
     assert status(client, root)["operation"]["state"] == {200: "succeeded", 429: "failed", 500: "unknown"}[http_status]
     with get_session_factory()() as session:

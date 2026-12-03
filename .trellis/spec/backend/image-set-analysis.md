@@ -36,7 +36,7 @@ returns 409. Browser writes include `X-Image-Set-Environment`, an opaque HMAC id
 database, storage, environment ID and session secret. Resolving a lost response never resubmits it;
 an unused key is transactionally closed so delayed work cannot commit afterwards.
 
-Draft fields remain `platform`, `language`, `info`, `groups`, `types`, `sizes`.
+Draft fields are `platform`, `market`, `language`, `info`, `groups`, `types`, `sizes`.
 Seven info fields: `name/audience/sellingPoints/profile/craft/experience/styling`.
 Languages: `zh/ms/id/fil`; analysis and UI are Chinese. Changing metadata does not call a model.
 Effective count can be zero while drafting and cannot exceed ten. Main/detail dimensions are
@@ -72,6 +72,34 @@ literal instructions/schema, provider/model/limits, credential revision, revisio
 `info_provenance` distinguishes manual input, edited suggestions, and unchanged previous analysis.
 Neither user editing nor AI output confirms facts. An unchanged AI-only suggestion cannot become
 `user_input`; image sources must reference this accepted input set.
+
+### 2026-12-03 creative direction for independent image sets
+
+1. **Scope / trigger:** applies to this flexible image-set trial's analysis and planning. The user's permissive
+   category/function/hidden-structure inference decision does not change formal garment fact-version contracts.
+2. **Signatures:** `ImageSetDraft.market: ID|MY|PH = ID`; analysis prompt v4, planning prompt v6; frozen
+   `creative_context` carries category, market and built-in platform/model direction to the actual multimodal payload.
+   Regions and copy languages remain independent. Existing JSON columns persist these fields without a migration.
+3. **Contracts:** seven sections distinguish buyer benefits, appearance anchors, construction, experience and scene
+   direction. Planning uses one call to assign distinct subjects/actions/framing/scenes/focal details/layouts before
+   writing each complete prompt. Apparel selling/scene images require actual adult-model wear; detail images vary
+   their focal part and shot type; white images remain single products. Common experiences, plausible style functions,
+   backs and interiors may be inferred as `ai_suggestion`, preserving visible identity. Numerical claims, certifications,
+   exact composition and medical effects still require support. Built-in context never claims live market research.
+   v4 demotes an unsupported `user_input` attribution to `ai_suggestion`, with an explicit explanation, before normal
+   validation. It never upgrades a suggestion to evidence. Raw responses remain immutable; pre-v4 snapshots still
+   reject the unsupported attribution. Foreign/missing visible-image references always fail.
+4. **Validation / errors:** unsupported market → 422; changing market → plan input stale with zero model calls;
+   switching back to unchanged inputs restores hash equality. Default ID omits the extra hash member to preserve old
+   accepted hashes. Changing platform/region never triggers model requests or translation.
+5. **Cases:** good: posture demonstrates a purchase benefit, followed by a distinct lifestyle shot and a local detail;
+   base: blank seven-section inputs still permit direct planning; bad: ten identical product cutouts with different text.
+6. **Tests:** `test_image_set_creative.py` covers default/hash compatibility, region-language independence and source
+   downgrade boundaries. Real-payload tests in analysis/planning assert frozen context reaches the SDK. Source downgrades
+   must retain raw evidence and preserve strict historic behavior; mock output cannot establish creative quality.
+7. **Wrong / correct:** adding context only to an Operation snapshot is insufficient: the text transport has an explicit
+   payload whitelist. Send the frozen context through that whitelist. Rejecting empty-field human attribution should
+   not discard usable v4 suggestions; lower its trust, while rejecting invalid image evidence.
 
 Acceptance saves Operation/Attempt/Stage/Outbox in one short transaction. Redis only delivers;
 source-specific actor/queue/protocol cannot consume another execution source. The request is outside
