@@ -1,29 +1,27 @@
 <p align="center">
-  <img src="docs/assets/productflow-brand-concept.png" alt="ProductFlow brand concept: product card connected to AI copy and image workflow nodes" width="168">
+  <img src="web/public/xingbo-mark.svg" alt="星波创坊" width="64" height="64">
 </p>
 
-# ProductFlow
+# 星波创坊
 
 [中文](README.md) | English
-<p align="center">
-  <a href="https://draw.devbin.de"><strong>Live Demo / 体验站</strong></a>
-</p>
+星波创坊 serves Xiamen Xingbo's cross-border e-commerce team. It brings product-source images, references, image planning and generation, editable copy layouts, version history, and downloads into an internal creative workspace for designers, operators, and managers.
 
-ProductFlow is an open-source, self-hosted product creative workspace for solo merchants and small teams. Its core flow covers product information, reference images, AI copywriting, AI/template posters, iterative image sessions, a generated image gallery, and a visual workflow.
-
-The entire project, including the garment extension, currently supports desktop browsers only. Phone/tablet and mobile adaptation are outside the development and acceptance scope. Use a desktop browser with a mouse and keyboard.
+The application UI is Chinese-only and currently supports desktop browsers only. Phone/tablet and mobile adaptation are outside the development and acceptance scope. Use a desktop browser with a mouse and keyboard.
 
 The current form is a private single-admin instance. A self-hosted deployment requires PostgreSQL, Redis, the backend API, Dramatiq worker, Web frontend, and usable text/image model providers.
 
-> **Scope and garment extension:** This document describes the existing application's capabilities and technical state. For garment-extension product behavior and acceptance, use [the garment PRD](docs/garment/PRD.md); implementation contracts are in [the technical design](docs/garment/TECH_DESIGN.md), and AI development starts with [DEVELOPMENT](docs/garment/DEVELOPMENT.md). The extension body is maintained in Chinese. Existing single-admin, local-storage, and legacy-execution descriptions are current-product context, not limits on the extension requirements.
+> **Documentation scope:** This document covers the foundational workbench and runtime. Formal garment-production behavior and acceptance are defined in the [product PRD](docs/garment/PRD.md), [technical design](docs/garment/TECH_DESIGN.md), and [development guide](docs/garment/DEVELOPMENT.md). The independent image-set trial is documented in the [image-set guide](docs/image-sets/DEVELOPMENT.md).
 >
-> **Verification status:** This merge checks documentation only. Current-state claims not reviewed in this round and without reusable evidence remain **pending verification**; cite existing task evidence where available. Update this document and its paired language version when the corresponding feature is implemented and verified; update user-guide operations at delivery. Detailed FR/AC rules stay in the garment PRD.
+> **Implementation and verification:** Available features, prototype checks, and formal production acceptance are recorded separately in task evidence for the relevant version. Current shared-login and local-storage behavior does not change the confirmed account, permission, or production requirements.
 
 ## Feature Overview
 
-M1-01 adds prototype tasks, request accounting and controlled dispatch for a dedicated synthetic instance. See the [M1-01 verification guide](docs/garment/M1-01-VERIFICATION.en.md) for operations and isolated commands. These features require verification gates and do not support real-provider or production use. Ten base images do not establish composites, adoption or first-round quality. Historical model evidence remains separate.
+### Product Image Sets (Trial)
 
-M1-02 adds Pillow composites, versioned text/layout/fonts, zero-model edits and finite local recovery in the same isolated prototype. See the [M1-02 guide](docs/garment/M1-02-VERIFICATION.en.md). Masks, full M1 acceptance, real input/model freezing and M2 remain subsequent stages.
+- Save product information and original images, explicitly request analysis and per-image planning, then confirm the selected plan before generating images.
+- Edit copy and layout, revise an individual image, record version feedback, choose current outputs, and download results.
+- This is an independent flexible image-set trial. Formal ten-slot batches, first-round quality, and production capacity require their own acceptance evidence. See the [image-set guide](docs/image-sets/DEVELOPMENT.md) for operations and limitations.
 
 ### Products / Workbench
 
@@ -63,36 +61,27 @@ M1-02 adds Pillow composites, versioned text/layout/fonts, zero-model edits and 
 
 ### In-Product Help
 
-- The top navigation provides a `/help` page.
+- The left sidebar provides a `/help` page.
 - Help is organized by real product areas: getting started, canvas workbench, gallery, text/image generation, and settings.
 - The help page includes left-side page navigation, a local table of contents, previous/next links, and local full-text search.
 
-### Preview
-
-![Product list example](images/preview1.png)
-
-![Product workbench example](images/preview2.png)
-
-![New product example](images/preview3.png)
-
-![Image-to-image panel example](images/preview4.png)
-
-![Dark mode and English mode example](images/preview5.png)
+![星波创坊 help overview](docs/assets/xingbo-help.png)
 
 ## Current Boundaries
 
-ProductFlow does not currently provide multi-user/multi-tenant support, team permissions, payments, hosted account systems, automatic ad placement/listing, video generation, Kubernetes/Helm/released container images, or other production orchestration packages. The in-repository Docker Compose self-hosting path is available.
+The project is in internal trial and ongoing development. Named accounts, team permissions, complete formal batches, and capacity/recovery targets still require implementation or verification. Video generation, public multi-tenancy, payments, and automatic ad placement/listing are not currently provided. The repository retains its Docker Compose self-hosting path.
 
 ## Product Entry Points and Docs
 
-- In-product help: top navigation **Help**, route `/help`
+- In-product help: left sidebar **Help**, route `/help`
 - New user guide reference: `docs/USER_GUIDE.en.md`
 - Architecture guide: `docs/ARCHITECTURE.en.md`
 - Current architecture health review: `docs/ARCHITECTURE_HEALTH_REVIEW.en.md`
 - Roadmap: `docs/ROADMAP.en.md`
 - Version history: `CHANGELOG.md`
-- Brand assets: `docs/assets/productflow-brand-concept.png`, `docs/assets/productflow-mark.svg`
-- Web metadata / favicon assets: `web/public/productflow-brand-concept.png`, `web/public/productflow-mark.svg`
+- Brand symbol / favicon: `web/public/xingbo-mark.svg`
+- Sharing image: `web/public/xingbo-brand.png`
+- Historical prototype checks: [M1-01](docs/garment/M1-01-VERIFICATION.en.md), [M1-02](docs/garment/M1-02-VERIFICATION.en.md), and [M1-03](docs/garment/M1-03-VERIFICATION.en.md). Each guide covers only its recorded prototype and evidence.
 
 ## Tech Stack
 
@@ -103,7 +92,7 @@ ProductFlow does not currently provide multi-user/multi-tenant support, team per
 
 ## Open Source Dependencies and Thanks
 
-Beyond ProductFlow's application code, this repository keeps a set of project workflow assets for AI-assisted collaboration. Special thanks first to the sincere, kind, united, and professional Linuxdo community.
+Beyond 星波创坊's application code, this repository keeps a set of project workflow assets for AI-assisted collaboration. Special thanks first to the sincere, kind, united, and professional Linuxdo community.
 
 <p>
   <a href="https://linux.do">
@@ -161,8 +150,8 @@ ProductFlow/
     ROADMAP.md
     ROADMAP.en.md
     assets/
-      productflow-brand-concept.png
-      productflow-mark.svg
+      xingbo-brand.png
+      xingbo-mark.svg
   backend/
     Dockerfile
     pyproject.toml
@@ -175,8 +164,8 @@ ProductFlow/
     nginx.conf
     package.json
     public/
-      productflow-brand-concept.png
-      productflow-mark.svg
+      xingbo-brand.png
+      xingbo-mark.svg
     src/
   .trellis/
     workflow.md
@@ -316,7 +305,7 @@ Startup validates the pinned code, resource identity and schema; it does not mig
 
 ## Model and Provider Configuration
 
-ProductFlow configures text and image capabilities separately. Infrastructure configuration (database, Redis, session, admin key) is still read only from environment variables. Business configuration can be written to the database from the frontend `/settings` page and override environment defaults.
+星波创坊 configures text and image capabilities separately. Infrastructure configuration (database, Redis, session, admin key) is still read only from environment variables. Business configuration can be written to the database from the frontend `/settings` page and override environment defaults.
 
 The login gate `admin_access_required` is enabled by default: normal workspace pages and private APIs require login with `ADMIN_ACCESS_KEY` first. Administrators can disable this gate after the secondary `/settings` unlock, allowing the ordinary workspace/API to be used without the admin key. `ADMIN_ACCESS_KEY` still must remain in the environment for future re-enabling, and `SETTINGS_ACCESS_TOKEN` always protects settings reads and writes independently.
 
@@ -331,7 +320,7 @@ Text providers:
 Image providers:
 
 - `IMAGE_PROVIDER_KIND=mock`: local fake image implementation.
-- `IMAGE_PROVIDER_KIND=openai_responses`: OpenAI Responses `image_generation` tool with reference image input. ProductFlow's current iterative image branch context is determined by the base image and reference images explicitly selected by the user; it does not automatically send the entire historical image chain to the provider.
+- `IMAGE_PROVIDER_KIND=openai_responses`: OpenAI Responses `image_generation` tool with reference image input. 星波创坊's current iterative image branch context is determined by the base image and reference images explicitly selected by the user; it does not automatically send the entire historical image chain to the provider.
 - Related variables: `IMAGE_API_KEY`, `IMAGE_BASE_URL`, `IMAGE_GENERATE_MODEL`, `IMAGE_RESPONSES_BACKGROUND_ENABLED`, `IMAGE_GENERATION_MAX_DIMENSION`, `IMAGE_MAIN_IMAGE_SIZE`, `IMAGE_PROMO_POSTER_SIZE`.
 - Advanced tool parameters: `IMAGE_TOOL_ALLOWED_FIELDS` controls which tool fields the frontend can show, the backend can persist, and the provider request can include. Optional defaults also include `IMAGE_TOOL_MODEL`, `IMAGE_TOOL_QUALITY`, `IMAGE_TOOL_OUTPUT_FORMAT`, `IMAGE_TOOL_OUTPUT_COMPRESSION`, `IMAGE_TOOL_BACKGROUND`, `IMAGE_TOOL_MODERATION`, `IMAGE_TOOL_ACTION`, `IMAGE_TOOL_INPUT_FIDELITY`, `IMAGE_TOOL_PARTIAL_IMAGES`, and `IMAGE_TOOL_N`.
 

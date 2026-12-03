@@ -163,7 +163,7 @@ class ImageChatService:
         history_image_count = len([turn for turn in history if turn.role == "assistant" and turn.image_data_url])
 
         lines = [
-            "ProductFlow Image Chat",
+            "Xingbo Image Chat",
             f"Turn: {len([turn for turn in history if turn.role == 'user']) + 1}",
             f"Refs: {len(manual_reference_images)} upload / {history_image_count} history",
             shorten(prompt, width=100, placeholder="..."),

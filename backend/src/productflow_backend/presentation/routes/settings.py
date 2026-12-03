@@ -221,7 +221,7 @@ def _build_settings_export_document(session: Session) -> SettingsExportDocument:
         metadata=SettingsExportMetadataResponse(
             schema_version=SETTINGS_EXPORT_SCHEMA_VERSION,
             exported_at=now_utc(),
-            app="ProductFlow",
+            app="星波创坊",
             app_version=__version__,
             compatibility=SETTINGS_EXPORT_COMPATIBILITY,
         ),

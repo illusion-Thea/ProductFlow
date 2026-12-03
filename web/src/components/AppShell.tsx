@@ -1,7 +1,7 @@
 import { Alert, Button, Dropdown, Flex, Layout, Menu, Tooltip, theme } from "antd";
 import {
   BookOpen, GalleryHorizontalEnd, Images, LayoutGrid, LogOut, MessagesSquare,
-  Monitor, Moon, PanelLeftClose, PanelLeftOpen, Settings, Sun, Wand2,
+  Monitor, Moon, PanelLeftClose, PanelLeftOpen, Settings, Sun,
 } from "lucide-react";
 import { Suspense, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
@@ -9,6 +9,7 @@ import { Link, Outlet, useLocation } from "react-router-dom";
 import { usePreferences } from "../lib/preferences";
 import { THEME_PREFERENCES, type ThemePreference } from "../lib/theme";
 import { AppLoading } from "./AppLoading";
+import { Brand } from "./Brand";
 
 interface AppShellProps {
   onLogout: () => void;
@@ -54,12 +55,11 @@ export function AppShell({ onLogout, loggingOut, logoutError }: AppShellProps) {
       >
         <Flex vertical style={{ minHeight: "100%" }}>
           <Flex align="center" justify="center" style={{ height: 64, flexShrink: 0 }}>
-            <Tooltip title={collapsed ? "ProductFlow" : undefined} placement="right">
+            <Tooltip title={collapsed ? t("brand.name") : undefined} placement="right">
               <Link to="/products" aria-label={t("nav.home")}
                 style={{ display: "flex", alignItems: "center", gap: token.marginXS, color: token.colorText,
                   fontSize: token.fontSizeLG, fontWeight: token.fontWeightStrong, whiteSpace: "nowrap" }}>
-                <Wand2 size={22} aria-hidden style={{ color: token.colorPrimary }} />
-                {!collapsed && <span>ProductFlow</span>}
+                <Brand compact={collapsed} />
               </Link>
             </Tooltip>
           </Flex>

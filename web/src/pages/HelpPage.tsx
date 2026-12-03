@@ -79,22 +79,22 @@ interface SearchResult {
 const DOC_PAGES: DocPage[] = [
   {
     slug: "overview",
-    title: "ProductFlow 文档概览",
-    description: "ProductFlow 是单管理员自托管的商品素材工作台，用于把商品资料、参考图、文案和图片生成流程组织在一个可追踪的工作台中。",
+    title: "星波创坊文档概览",
+    description: "星波创坊服务厦门星波跨境电商团队，辅助商品图片制作、参考素材整理与生成结果管理。",
     category: "入门",
     icon: BookOpen,
     sections: [
       {
         id: "what-is-productflow",
-        title: "ProductFlow 是什么",
+        title: "星波创坊是什么",
         blocks: [
           {
             type: "paragraph",
-            text: "ProductFlow 面向单人商家、小团队运营者和希望自托管 AI 素材链路的开发者。它把商品信息、图片素材、文案生成、图片生成、运行状态和画廊收藏放在同一个私有工作台中。",
+            text: "星波创坊面向厦门星波的设计、运营和管理人员，将商品资料、参考图、文案、图片生成、版本记录和素材收藏放在同一个内部工作台中，当前重点推进跨境商品图片与服饰模特详情图制作。",
           },
           {
             type: "paragraph",
-            text: "当前版本不是公开注册平台，也不是多租户 SaaS。部署者自己管理数据库、Redis、存储目录和模型密钥。",
+            text: "项目处于内部试用与持续迭代阶段。当前使用共享管理员密钥登录，模型与运行配置由管理员维护；独立账号、团队权限和完整正式生产流程仍需按阶段建设与验证。",
           },
         ],
       },
@@ -107,11 +107,26 @@ const DOC_PAGES: DocPage[] = [
             headers: ["页面", "用途"],
             rows: [
               ["商品/工作台", "创建商品，进入商品详情工作台，组织节点和运行工作流。"],
+              ["商品套图", "保存资料与原图，分析和策划图片方案，确认生成，编辑文案排版并查看版本、反馈与下载。"],
               ["文/图生图", "围绕图片结果连续生成、改图、比较候选，并回写商品。"],
               ["画廊", "集中保存满意的生成图，保留来源、提示词、尺寸、模型和下载入口。"],
               ["配置", "管理 provider、模型、尺寸、提示词模板、上传限制和密钥。"],
               ["帮助", "查看当前产品内操作文档。"],
             ],
+          },
+        ],
+      },
+      {
+        id: "current-capabilities",
+        title: "当前能力与建设范围",
+        blocks: [
+          {
+            type: "paragraph",
+            text: "商品工作台、商品套图、独立图片会话和画廊分别提供制作与管理入口。商品套图当前为灵活套图试用功能，其生成结果与局部验证不代表正式十位置生产批次、首轮质量或容量目标已经完成验收。",
+          },
+          {
+            type: "paragraph",
+            text: "当前提供图片创作能力，尚未提供视频生成。实际可用功能、待验证事项与后续需求分别记录，使用时以当前入口和明确提示为准。",
           },
         ],
       },
@@ -161,7 +176,7 @@ const DOC_PAGES: DocPage[] = [
           {
             type: "steps",
             items: [
-              "打开顶部导航中的“商品/工作台”。",
+              "打开左侧导航中的“商品/工作台”。",
               "点击“新建商品”。",
               "上传商品主图。",
               "填写商品名称。",
@@ -198,7 +213,7 @@ const DOC_PAGES: DocPage[] = [
   {
     slug: "workbench",
     title: "商品工作台",
-    description: "商品工作台是 ProductFlow 的核心操作界面。中间是画布，右侧是检查器和辅助面板。",
+    description: "商品工作台是星波创坊的核心操作界面。中间是画布，右侧是检查器和辅助面板。",
     category: "画布工作台",
     icon: GitBranch,
     sections: [
@@ -472,7 +487,7 @@ const DOC_PAGES: DocPage[] = [
           {
             type: "steps",
             items: [
-              "打开顶部导航中的“文/图生图”。",
+              "打开左侧导航中的“文/图生图”。",
               "点击左侧会话区域的“新建”按钮创建会话。",
               "创建或选择一个文/图生图会话，需要写回商品时再在生成设置里选择目标商品。",
               "点击会话卡片切换会话。卡片会显示最近结果缩略图、轮数和更新时间。",
@@ -779,7 +794,7 @@ const DOC_PAGES: DocPage[] = [
               ["Partial", "0-3；留空不发送。用于支持 partial images 的 provider。"],
               [
                 "Images API n（自动）",
-                "Images API 内部字段。ProductFlow 会按文/图生图候选数量或工作流下游 reference_image 承接数量自动计算；Responses `image_generation` tool 没有 n，会逐张请求。",
+                "Images API 内部字段。星波创坊会按文/图生图候选数量或工作流下游 reference_image 承接数量自动计算；Responses `image_generation` tool 没有 n，会逐张请求。",
               ],
             ],
           },

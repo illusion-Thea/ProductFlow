@@ -63,7 +63,7 @@ def create_app() -> FastAPI:
             recover_unfinished_image_session_generation_tasks()
         yield
 
-    app = FastAPI(title="ProductFlow API", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="星波创坊 API", version="0.1.0", lifespan=lifespan)
     register_exception_handlers(app)
     app.add_middleware(
         CORSMiddleware,

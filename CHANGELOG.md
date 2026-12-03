@@ -1,6 +1,12 @@
 # Changelog
 
-All notable changes for ProductFlow are recorded here.
+All notable changes for 星波创坊 are recorded here. Historical releases retain their original names.
+
+## Unreleased
+
+- Adopt the 星波创坊 name and blue star-and-wave logo for the application, browser metadata, and current documentation. The logo has no subtitle.
+- Describe the Xiamen Xingbo cross-border commerce use case and distinguish the image-set trial from formal production acceptance.
+- Rename settings export files while preserving the existing import format and original license notices.
 
 ## 0.1.0 - 2026-05-02
 

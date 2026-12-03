@@ -87,6 +87,19 @@ and empty/loading/error states, not tint or obscure product thumbnails.
 
 ## Internationalized UI Text
 
+### Product identity
+
+- The visible product name is `星波创坊`. Use `t("brand.name")` and the shared `Brand({ compact?, size? })`
+  component for the login header and sidebar. The approved lockup is the blue star-and-wave mark, a separator,
+  and the Chinese wordmark; it has no subtitle. The collapsed sidebar shows the mark with an accessible name.
+- `/xingbo-mark.svg` is the scalable icon and favicon. `/xingbo-brand.png` is the social preview; keep the
+  corresponding files in `docs/assets/` synchronized. Wordmark text inherits the theme's foreground color.
+- Company-purpose copy may describe 厦门星波's cross-border product image work. Label planned capabilities
+  explicitly; the brand does not establish video generation, formal-batch acceptance, or account permissions.
+- Branding does not rename technical identifiers: retain package/import names, persisted keys, deployment
+  scripts and the `productflow-settings-v1` settings format. The export's informational `metadata.app` may
+  use the new name; imports must still accept documents whose informational name is `ProductFlow`.
+
 User-visible UI chrome should use the local i18n helpers instead of hard-coded one-off strings:
 
 - Per the user's 2026-11-24 confirmation, the current workbench UI supports Chinese only. `PreferencesProvider`
