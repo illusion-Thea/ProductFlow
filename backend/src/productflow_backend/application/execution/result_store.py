@@ -362,12 +362,16 @@ def execute_local(stage_id: str, generation: int) -> None:
             # artifact; it must not create a second row or reset its provenance.
             artifact = existing
         else:
+            native = (operation.source_kind == "image_set"
+                      and operation.input_snapshot_json.get("render_mode") == "native"
+                      and mime_type.startswith("image/"))
             artifact = ExecutionArtifact(
                 attempt_id=attempt_id,
                 stage_id=stage.id,
                 artifact_index=1,
                 asset_kind=receipt_data.get("asset_kind", "base_image") if receipt_data else (
-                    "provider_text" if mime_type == "application/json" else "base_image"
+                    "provider_text" if mime_type == "application/json" else (
+                        "native_image" if native else "base_image")
                 ),
                 storage_path=destination,
                 sha256=digest,
@@ -380,6 +384,10 @@ def execute_local(stage_id: str, generation: int) -> None:
             )
             session.add(artifact)
         session.flush()
+        if artifact.asset_kind == "native_image":
+            from productflow_backend.application.image_sets.native_results import register_native_result
+
+            register_native_result(session, operation, attempt, artifact)
         if artifact.asset_kind == "composite_image":
             from productflow_backend.application.composition.execution import register_composite
 

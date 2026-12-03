@@ -72,6 +72,8 @@ def unique_positions(items: Sequence[PlanPosition]) -> None:
 
 class PlanDocument(Contract):
     language: ImageSetLanguage
+    render_mode: Literal["local_overlay", "native"] = "local_overlay"
+    style_brief: str = Field(default="", max_length=4000)
     # Disabled kinds/counts remain available for restoration, up to four kinds of ten.
     items: list[PlanEntry] = Field(default_factory=list, max_length=40)
 
@@ -140,6 +142,15 @@ class OverlayPlanSuggestions(PlanSuggestions):
     items: list[OverlayPlanSuggestion] = Field(min_length=1, max_length=10)
 
 
+class NativePlanSuggestion(PlanSuggestion):
+    layout: None = None
+
+
+class NativePlanSuggestions(PlanSuggestions):
+    style_brief: str = Field(min_length=1, max_length=4000)
+    items: list[NativePlanSuggestion] = Field(min_length=1, max_length=10)
+
+
 def active_plan_positions(draft: ImageSetDraft) -> list[dict[str, Any]]:
     positions = []
     for kind in IMAGE_KINDS:
@@ -167,8 +178,8 @@ def planning_input_hash(draft: ImageSetDraft, assets: list[dict], info_provenanc
     })
 
 
-def ordered_plan(language: ImageSetLanguage, items: dict[str, PlanEntry]) -> PlanDocument:
-    return PlanDocument(language=language, items=sorted(
+def ordered_plan(language: ImageSetLanguage, items: dict[str, PlanEntry], **metadata) -> PlanDocument:
+    return PlanDocument(language=language, **metadata, items=sorted(
         items.values(), key=lambda item: (IMAGE_KINDS.index(item.kind), item.number),
     ))
 
@@ -209,7 +220,7 @@ def apply_plan_edits(previous: PlanDocument, edits: PlanEdits, *, protect_manual
         for entry in items.values():
             for name in PLAN_FIELDS:
                 getattr(entry, field_attribute(name)).user_locked = False
-    return ordered_plan(previous.language, items)
+    return ordered_plan(previous.language, items, render_mode=previous.render_mode, style_brief=previous.style_brief)
 
 
 def merge_plan_suggestions(
@@ -275,4 +286,6 @@ def merge_plan_suggestions(
                 if name != "copy" and not section.text.strip():
                     raise BusinessValidationError("策划用途和提示词不能为空")
                 setattr(entry, attribute, PlanField(**section.model_dump(), origin="ai", user_locked=False))
-    return ordered_plan(draft.language, items)
+    return ordered_plan(draft.language, items,
+                        render_mode="native" if isinstance(suggestions, NativePlanSuggestions) else "local_overlay",
+                        style_brief=suggestions.style_brief if isinstance(suggestions, NativePlanSuggestions) else "")

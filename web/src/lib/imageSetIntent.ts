@@ -41,7 +41,9 @@ export function isImageSetWriteResponse(value: unknown, route?: string): boolean
     const version = item.version as Record<string, unknown>;
     if (typeof version.id !== "string" || version.language !== item.language || !version.document || typeof version.document !== "object") return false;
     const document = version.document as Record<string, unknown>;
-    return document.language === item.language && Array.isArray(document.items) && document.items.every(isPlanEntry);
+    return document.language === item.language && Array.isArray(document.items) && document.items.every(isPlanEntry)
+      && (document.render_mode === "native" ? typeof document.style_brief === "string" && document.style_brief.trim().length > 0
+        : document.render_mode === undefined || document.render_mode === "local_overlay");
   }
   if (typeof item.id === "string" && typeof item.row_version === "number" && Number.isInteger(item.row_version)
       && item.row_version > 0 && item.draft && Array.isArray(item.assets)) return true;

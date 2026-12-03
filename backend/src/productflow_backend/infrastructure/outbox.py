@@ -30,6 +30,16 @@ def execution_broker(source_kind: str | None = None) -> RedisBroker:
     return RedisBroker(url=settings.redis_url, namespace=settings.execution_redis_namespace)
 
 
+def delivery_target(source_kind: str | None, stage_kind: str) -> tuple[str, str]:
+    queue = get_settings().execution_queue_name
+    if source_kind == "image_set":
+        local = stage_kind in {"local_store", "local_compose"}
+        return queue + (".image_sets.local" if local else ".image_sets"), (
+            "image_set_execute_local" if local else "image_set_execute_stage"
+        )
+    return queue, "m101_execute_stage"
+
+
 def publish_one(*, source_kind: str | None = None) -> bool:
     settings = get_settings()
     now, owner = utcnow(), new_id()
@@ -61,6 +71,7 @@ def publish_one(*, source_kind: str | None = None) -> bool:
         attempt = session.get(ExecutionAttempt, stage.attempt_id)
         operation = session.get(ExecutionOperation, attempt.operation_id)
         identifier = event.id
+        queue_name, actor_name = delivery_target(source_kind, stage.kind)
         arguments = (
             stage.id,
             event.schedule_generation,
@@ -73,8 +84,8 @@ def publish_one(*, source_kind: str | None = None) -> bool:
         broker = execution_broker("image_set") if source_kind == "image_set" else execution_broker()
         broker.enqueue(
             Message(
-                queue_name=settings.execution_queue_name + (".image_sets" if source_kind == "image_set" else ""),
-                actor_name="image_set_execute_stage" if source_kind == "image_set" else "m101_execute_stage",
+                queue_name=queue_name,
+                actor_name=actor_name,
                 args=arguments,
                 kwargs={},
                 options={"max_retries": 0},

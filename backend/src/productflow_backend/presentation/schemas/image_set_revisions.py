@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from pydantic import Field, StrictBool
+from pydantic import ConfigDict, Field, StrictBool
 
 from productflow_backend.domain.image_sets import Contract
 from productflow_backend.presentation.schemas.image_set_generation import CompositeResponse, CompositionDraftVersion
 
 
 class RevisionDraftEdit(CompositionDraftVersion):
+    copy_text: str | None = Field(default=None, alias="copy", max_length=16000)
     prompt: str = Field(max_length=100000)
     selected_asset_ids: list[UUID] = Field(min_length=1, max_length=6)
 
@@ -28,6 +29,8 @@ class RevisionEvidenceResponse(Contract):
 
 
 class RevisionDraftResponse(Contract):
+    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
+    copy_text: str | None = Field(default=None, alias="copy")
     id: str
     image_set_id: str
     source_composite: CompositeResponse

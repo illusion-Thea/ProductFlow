@@ -56,6 +56,8 @@ export function PlanSlotWorkspace({ state, planning, canStart, hasRound, onGener
   const { t } = useI18n();
   const [selected, setSelected] = useState<string | null>(null);
   const plans = planning.plans;
+  const native = planning.version?.document.render_mode === "native";
+  const styleBrief = planning.version?.document.style_brief;
   const index = Math.max(0, plans.findIndex((plan) => plan.id === selected));
   const current = plans[index];
   return <ImageWorkbench count={plans.length} toolbar={<>
@@ -84,6 +86,9 @@ export function PlanSlotWorkspace({ state, planning, canStart, hasRound, onGener
           onSave={planning.save} onConfirm={() => onConfirm(current)}
           onPrevious={() => setSelected(plans[index - 1].id)} onNext={() => setSelected(plans[index + 1].id)}>
           <Typography.Text type="secondary">{t("sets.slot.language", { language: t(`sets.language.${state.draft.language}`) })}</Typography.Text>
+          {native && <Typography.Text type="secondary">{t("sets.native.planHint")}</Typography.Text>}
+          {native && styleBrief && <Typography.Paragraph ellipsis={{ rows: 2, expandable: true, symbol: t("sets.expand") }}
+            style={{ margin: 0 }}><Typography.Text strong>{t("sets.native.style")}：</Typography.Text>{styleBrief}</Typography.Paragraph>}
           {(planning.dirty || state.dirty) && <Typography.Text type="secondary">{t("sets.unsaved")}</Typography.Text>}
         </SlotEditor>} />;
 }

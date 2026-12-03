@@ -124,13 +124,15 @@ def test_direct_planning_uses_copy_model_one_request_and_preserves_analysis_inpu
     result = plan(client, root)
     assert result["stale"] is False
     assert len(result["version"]["document"]["items"]) == 10
-    assert all(entry["layout"] is not None and entry["layout_origin"] == "ai"
+    assert result["version"]["document"]["render_mode"] == "native"
+    assert result["version"]["document"]["style_brief"]
+    assert all(entry["layout"] is None and entry["layout_origin"] == "empty"
                for entry in result["version"]["document"]["items"])
     assert len(history(client, root)) == 1
     with get_session_factory()() as session:
         accepted = session.get(ExecutionOperation, operation_id).input_snapshot_json
         assert accepted["assets"][0]["normalized_sha256"] and accepted["planning_instructions"]
-        assert accepted["planning_prompt_version"] == 4
+        assert accepted["planning_prompt_version"] == 5
         assert accepted["info_provenance"]["name"]["origin"] == "user_input"
 
 

@@ -7,6 +7,12 @@ This is the independent 1–10-position workflow. Formal batches, adoption and R
 Shared verified administrator login remains the current authorization boundary; named-user/team isolation is separate work.
 Related contracts: [image-set-analysis.md](image-set-analysis.md), [local-composition.md](local-composition.md).
 
+### 2026-12-03 independent native output
+
+User-approved new independent plans use planning prompt v5, `render_mode=native`, one shared `style_brief`, and per-image exact copy/visual direction. The image request renders the complete poster; no font, overlay layout or local composition is required. Missing historical modes remain `local_overlay`; the overlay-specific rules below continue for those records and formal production.
+
+Migration0043 permits native CompositeVersion rows without base/text/layout layers, linked to the actual `native_image` artifact and original image attempt. Preserve provider bytes and report actual dimensions. Native text/image edits use an explicit new image revision with selected poster plus original product evidence and optional `copy`; local composition drafts reject native sources. Each local queue consumer owns its broker middleware, separate from the model consumer.
+
 ## 2. Signatures
 
 - `POST /api/image-sets/{id}/generations`: `expected_row_version`, `plan_version_id`, `language`,
@@ -140,7 +146,7 @@ local composition retains the same-base rule; prototype `m102_composition_guard`
 | Changed receipt payload or wrong environment/owner | Conflict/rejection; no cross-root write |
 | Pending position CAS / accepted or cancelled edit | 409; retain draft, no operation |
 | Layout outside canvas, glyph/font/overflow failure | Actionable diagnostics; retain input; zero model calls |
-| Definite provider 4xx except 408 | Failed call with known request ID; explicit retry only |
+| Definite provider 4xx except 408 | Failed call with provider request ID when supplied; retain private error response evidence; explicit retry only |
 | 408, 5xx or ambiguous transport | Unknown call/cost, no implicit retry |
 | Local rendering/storage failure | Finite local recovery then explicit resume/end; no model fallback |
 | Cancelled round | No new generation/composition; old and late artifacts retain original provenance |
@@ -169,6 +175,12 @@ pre-existing composition trigger definition across 0040. Existing prototype comp
 The desktop browser regression is `scripts/verify_image_sets.py ui-generation`; it complements upload and planning runs.
 Mock evidence does not establish real model fidelity, translation quality, R0 or capacity acceptance.
 
+`test_image_set_provider_diagnostics.py` verifies that definite HTTP refusals retain the provider response body
+in the existing private response spool, with the configured API key redacted and a 65,536-character limit plus
+an explicit truncation marker. Preserve error codes/messages instead of retaining only the HTTP status.
+Do not expose this raw evidence in public status responses or ordinary logs. HTTP 408/5xx remain unknown,
+and neither diagnostics nor repeated delivery may trigger another provider request.
+
 `test_image_set_image_revisions.py`, `test_image_set_results.py` and the HTTP SDK fixtures cover inherited input lineage,
 reference subsets, one-position admission, unknown acknowledgement, JPEG base-first transport and feedback/choice CAS.
 PG result tests cover concurrent revoke/select, protected audits, owner guards and cross-base/cross-round lineage.
@@ -188,3 +200,12 @@ Per-slot tests: `test_image_set_slots.py` in unit and integration suites cover o
 rounds, CAS conflicts, cancellation, immutable originals, Redis delivery, unknown accounting and accepted input guards.
 Wrong: dropping null-operation positions from a joined query or marking the round finished after its first image.
 Correct: outer join all positions and keep pending positions active until explicit confirmation/cancellation.
+
+Native pending positions retain `copy` at the snapshot top level; overlay positions retain `composition.copy`.
+Both save and confirmation compile from the visible copy/prompt. PostgreSQL migration 0043 permits the corresponding
+unaccepted copy field without permitting evidence changes or edits after acceptance. Unit `test_image_set_native.py`
+and PostgreSQL/Redis `test_image_set_native_postgres.py` cover first-position generation, pending copy changes,
+idempotent confirmation and byte-identical native preview/download, with no fabricated local layers.
+Managed `scripts/runtime_service.py` and standalone `image_set_worker.main` must use the same `start_workers` factory.
+Starting only the remote queue leaves local-store deliveries unconsumed even when model calls succeed. Managed startup
+retains a single-queue fallback only for older registered code snapshots that do not expose the factory.

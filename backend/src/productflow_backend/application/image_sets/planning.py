@@ -24,6 +24,7 @@ from productflow_backend.application.image_sets.drafts import (
 from productflow_backend.application.image_sets.plans import advance_head, current_plan, plan_document
 from productflow_backend.domain.errors import BusinessValidationError
 from productflow_backend.domain.image_set_plans import (
+    NativePlanSuggestions,
     OverlayPlanSuggestions,
     PlanDocument,
     PlanSuggestions,
@@ -56,7 +57,7 @@ def prepare_planning(session: Session, root_id: str, expected_version: int) -> d
     assets = [asset_snapshot(asset) for asset in active_assets(session, root.id)]
     provenance = info_provenance(session, root)
     snapshot = {
-        "schema_version": 1, "text_task": "planning", "planning_prompt_version": 4, "planning_mode": "candidate",
+        "schema_version": 1, "text_task": "planning", "planning_prompt_version": 5, "planning_mode": "candidate",
         "planning_instructions": PLANNING_INSTRUCTIONS, "response_schema": planning_response_schema(),
         "source_kind": "image_set", "image_set_id": root.id, "source_draft_revision": root.draft_revision,
         "draft": draft.model_dump(), "info": draft.info.model_dump(), "info_provenance": provenance,
@@ -109,7 +110,10 @@ def materialize_planning(
     mode = snapshot.get("planning_mode", "preserve_manual")
     if mode not in {"preserve_manual", "candidate"}:
         raise BusinessValidationError("未知的策划版本处理方式")
-    contract = OverlayPlanSuggestions if snapshot.get("planning_prompt_version", 1) >= 4 else PlanSuggestions
+    prompt_version = snapshot.get("planning_prompt_version", 1)
+    contract = NativePlanSuggestions if prompt_version >= 5 else (
+        OverlayPlanSuggestions if prompt_version >= 4 else PlanSuggestions
+    )
     suggestions = contract.model_validate(response_document(payload))
     document = merge_plan_suggestions(
         PlanDocument.model_validate(snapshot["existing_plan"]), suggestions,
