@@ -6,7 +6,7 @@ import type { ImageSetRevisionDraft, ImageSetRevisionInput } from "../../lib/typ
 import type { useImageSet } from "./useImageSet";
 
 interface Editor { baseVersion: number; input: ImageSetRevisionInput }
-const inputOf = (draft: ImageSetRevisionDraft): ImageSetRevisionInput => ({ prompt: draft.prompt, selected_asset_ids: draft.selected_asset_ids });
+const inputOf = (draft: ImageSetRevisionDraft): ImageSetRevisionInput => ({ prompt: draft.prompt, copy: draft.copy ?? null, selected_asset_ids: draft.selected_asset_ids });
 const signature = (input: ImageSetRevisionInput) => JSON.stringify(input);
 function readEditor(key: string, draft: ImageSetRevisionDraft): Editor {
   const raw = sessionStorage.getItem(key);
@@ -15,10 +15,11 @@ function readEditor(key: string, draft: ImageSetRevisionDraft): Editor {
   if (!value || typeof value !== "object") throw new Error("invalid_revision_cache");
   const saved = value as Editor;
   if (!Number.isInteger(saved.baseVersion) || saved.baseVersion < 1 || typeof saved.input?.prompt !== "string"
+    || (draft.source_composite.render_mode === "native" && typeof saved.input.copy !== "string")
     || !Array.isArray(saved.input.selected_asset_ids) || !saved.input.selected_asset_ids.every((id) => typeof id === "string")) {
     throw new Error("invalid_revision_cache");
   }
-  return saved;
+  return { ...saved, input: { ...saved.input, copy: saved.input.copy ?? null } };
 }
 
 export function useImageSetRevision(state: ReturnType<typeof useImageSet>, initial: ImageSetRevisionDraft, onAccepted: (roundId: string) => void) {

@@ -132,6 +132,13 @@ class CompositeVersion(Base, Record, ImageSetCompositionOwner):
     __tablename__ = "composite_versions"
     __table_args__ = (
         *composition_owner_constraints("composite_versions", "source_plan_id"),
+        CheckConstraint(
+            "(render_mode = 'native' AND image_set_id IS NOT NULL AND base_artifact_id IS NULL "
+            "AND text_layer_version_id IS NULL AND layout_version_id IS NULL) OR "
+            "(render_mode = 'local_overlay' AND base_artifact_id IS NOT NULL "
+            "AND text_layer_version_id IS NOT NULL AND layout_version_id IS NOT NULL)",
+            name="ck_composite_render_mode",
+        ),
         UniqueConstraint("item_id", "version_no", name="uq_item_composite_version"),
         UniqueConstraint("image_set_item_id", "version_no", name="uq_image_set_item_composite_version"),
         Index(
@@ -145,9 +152,10 @@ class CompositeVersion(Base, Record, ImageSetCompositionOwner):
     task_id: Mapped[str | None] = mapped_column(ForeignKey("production_tasks.id", ondelete="RESTRICT"), index=True)
     item_id: Mapped[str | None] = mapped_column(ForeignKey("production_items.id", ondelete="RESTRICT"))
     artifact_id: Mapped[str] = mapped_column(ForeignKey("execution_artifacts.id", ondelete="RESTRICT"), unique=True)
-    base_artifact_id: Mapped[str] = mapped_column(ForeignKey("execution_artifacts.id", ondelete="RESTRICT"))
-    text_layer_version_id: Mapped[str] = mapped_column(ForeignKey("text_layer_versions.id", ondelete="RESTRICT"))
-    layout_version_id: Mapped[str] = mapped_column(ForeignKey("layout_versions.id", ondelete="RESTRICT"))
+    render_mode: Mapped[str] = mapped_column(String(24), default="local_overlay", server_default="local_overlay")
+    base_artifact_id: Mapped[str | None] = mapped_column(ForeignKey("execution_artifacts.id", ondelete="RESTRICT"))
+    text_layer_version_id: Mapped[str | None] = mapped_column(ForeignKey("text_layer_versions.id", ondelete="RESTRICT"))
+    layout_version_id: Mapped[str | None] = mapped_column(ForeignKey("layout_versions.id", ondelete="RESTRICT"))
     parent_composite_id: Mapped[str | None] = mapped_column(ForeignKey("composite_versions.id", ondelete="RESTRICT"))
     execution_attempt_id: Mapped[str] = mapped_column(ForeignKey("execution_attempts.id", ondelete="RESTRICT"))
     origin_base_attempt_id: Mapped[str] = mapped_column(ForeignKey("execution_attempts.id", ondelete="RESTRICT"))

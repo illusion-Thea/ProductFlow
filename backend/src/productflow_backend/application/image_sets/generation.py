@@ -23,6 +23,7 @@ from productflow_backend.application.image_sets.rendering import COPY_LANGUAGES,
 from productflow_backend.config import get_settings
 from productflow_backend.domain.errors import BusinessValidationError, NotFoundError
 from productflow_backend.domain.image_set_layouts import manual_overlay_layout
+from productflow_backend.domain.image_set_native import native_prompt
 from productflow_backend.domain.image_set_plans import active_plan_positions
 from productflow_backend.domain.image_sets import ImageSetDraft
 from productflow_backend.domain.model_execution import ExecutionConflict, canonical_hash
@@ -93,7 +94,9 @@ def prepare_generation(session: Session, root_id: str, expected_version: int, pl
         raise ExecutionConflict("策划所依据的商品信息、原图或尺寸已变化，请重新策划并选用后生成")
     draft = ImageSetDraft.model_validate(root.draft_json)
     positions = active_plan_positions(draft)
-    document = plan_document(selected, language).by_key()
+    plan = plan_document(selected, language)
+    document = plan.by_key()
+    native = plan.render_mode == "native"
     if not positions:
         raise BusinessValidationError("请至少选择一张图片")
     if position_key and position_key not in {f"{p['kind']}-{p['number']}" for p in positions}:
@@ -107,25 +110,39 @@ def prepare_generation(session: Session, root_id: str, expected_version: int, pl
         "language": language, "input_hash": selected.input_hash, "provider": provider, "assets": assets,
         "confirmation_mode": "per_slot" if position_key else "all", "position_key": position_key,
         "release_id": get_settings().execution_release_id,
+        "render_mode": plan.render_mode,
     }
     session.rollback()
-    font, font_bytes = prepare_font()
+    font, font_bytes = (None, None) if native else prepare_font()
     entries = []
     for position in positions:
         entry = document.get(f"{position['kind']}-{position['number']}")
         selected_position = not position_key or position_key == f"{position['kind']}-{position['number']}"
         if not position_key and (entry is None or not entry.purpose.text.strip() or not entry.prompt.text.strip()):
-            raise BusinessValidationError("所有待生成位置必须填写用途和底图提示词")
+            raise BusinessValidationError("所有待生成位置必须填写用途和画面提示词")
         prompt = entry.prompt.text if entry else ""
         if selected_position and not prompt.strip():
             raise BusinessValidationError("请先填写当前图片的提示词或生成并选用 AI 方案")
         layout = entry.layout if entry else None
-        if layout is None and not position_key:
+        if layout is None and not position_key and not native:
             raise BusinessValidationError("旧方案缺少文字布局，请补充布局或明确重新策划后再生成")
-        layout = layout or manual_overlay_layout(position["width"], position["height"])
         size = f"{position['width']}x{position['height']}"
         if selected_position and provider["allowed_sizes"] and size not in provider["allowed_sizes"]:
             raise BusinessValidationError("当前所选尺寸不在供应商配置的支持列表中，请先调整尺寸并重新策划")
+        purpose = (entry.purpose.text if entry else "") or f"{position['kind']}-{position['number']}"
+        if native:
+            copy = entry.copy_text.text if entry else ""
+            if selected_position and position["kind"] == "white" and copy.strip():
+                raise BusinessValidationError("白底图不添加文案，请清空该图文案后确认")
+            compiled = native_prompt(kind=position["kind"], language=language, copy=copy,
+                                     prompt=prompt, style_brief=plan.style_brief)
+            if selected_position and len(compiled) > provider["prompt_max_length"]:
+                raise BusinessValidationError("完整成图提示词超出模型限制，请缩短文案或画面说明")
+            entries.append({**position, "render_mode": "native", "purpose": purpose,
+                            "copy": copy, "user_prompt": prompt,
+                            "style_brief": plan.style_brief, "base_prompt": compiled, "size": size})
+            continue
+        layout = layout or manual_overlay_layout(position["width"], position["height"])
         base_prompt = slot_base_prompt(prompt, layout.negative_space)
         if selected_position and len(base_prompt) > provider["prompt_max_length"]:
             raise BusinessValidationError("拼接后的底图提示词超出限制，请缩短策划提示词")
@@ -137,7 +154,6 @@ def prepare_generation(session: Session, root_id: str, expected_version: int, pl
         }
         if selected_position:
             preflight_overlay(composition, font_bytes)
-        purpose = (entry.purpose.text if entry else "") or f"{position['kind']}-{position['number']}"
         entries.append({**position, "purpose": purpose,
                         "base_prompt": base_prompt, "user_prompt": prompt,
                         "size": size, "composition": composition})
@@ -163,10 +179,12 @@ def accept_generation(
         raise ExecutionConflict("方案、原图或模型配置已变化，请刷新后重新确认")
     unknown_ids = acknowledged_unknowns(session, root_id, acknowledge_possible_duplicate_charge)
     validate_real_budget(session, snapshot["provider"])
-    resource = register_template(session, snapshot["font"])
-    accepted = {**snapshot, "entries": [
-        {**entry, "composition": {**entry["composition"], **resource}} for entry in snapshot["entries"]
-    ]}
+    accepted = snapshot
+    if snapshot.get("render_mode") != "native":
+        resource = register_template(session, snapshot["font"])
+        accepted = {**snapshot, "entries": [
+            {**entry, "composition": {**entry["composition"], **resource}} for entry in snapshot["entries"]
+        ]}
     generation = ImageSetGeneration(
         id=new_id(), image_set_id=root_id, plan_version_id=selected.id, language=snapshot["language"],
         confirmation_mode=snapshot.get("confirmation_mode", "all"),

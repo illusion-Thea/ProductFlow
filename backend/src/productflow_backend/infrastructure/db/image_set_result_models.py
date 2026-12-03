@@ -21,6 +21,7 @@ class ImageSetImageRevisionDraft(Base, Record):
     image_set_id: Mapped[str] = mapped_column(ForeignKey("image_sets.id", ondelete="RESTRICT"), index=True)
     source_composite_id: Mapped[str] = mapped_column(ForeignKey("composite_versions.id", ondelete="RESTRICT"))
     prompt: Mapped[str] = mapped_column(Text)
+    copy_override: Mapped[str | None] = mapped_column(Text)
     selected_asset_ids_json: Mapped[list[str]] = mapped_column(JSON)
     row_version: Mapped[int] = mapped_column(Integer, default=1)
     preflight_input_sha256: Mapped[str | None] = mapped_column(String(64))

@@ -68,7 +68,8 @@ def save_draft(image_set_id: UUID, draft_id: UUID, payload: RevisionDraftEdit, i
                actor: str = Depends(require_verified_admin), session: Session = Depends(get_session)) -> JSONResponse:
     def action():
         draft = image_revisions.update_draft(session, str(image_set_id), str(draft_id),
-            payload.expected_draft_version, payload.prompt, [str(value) for value in payload.selected_asset_ids])
+            payload.expected_draft_version, payload.prompt, [str(value) for value in payload.selected_asset_ids],
+            payload.copy_text)
         return 200, draft_json(session, draft)
 
     code, response = idempotent(session, actor=actor,

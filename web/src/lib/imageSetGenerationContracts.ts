@@ -10,9 +10,12 @@ export function isOverlayLayout(v: unknown): v is ImageSetOverlayLayout {
     && [v.text_color, v.background_color].every((c) => typeof c === "string" && /^#[0-9a-fA-F]{6}$/.test(c));
 }
 const language = (v: unknown) => typeof v === "string" && ["zh", "ms", "id", "fil"].includes(v);
+const validRendering = (v: Record<string, unknown>) => v.render_mode === "native" ? v.layout === null
+  : (v.render_mode === undefined || v.render_mode === "local_overlay") && isOverlayLayout(v.layout);
 export function isComposite(v: unknown): v is ImageSetComposite {
-  return object(v) && ["id", "item_id", "generation_id", "generation_item_id", "copy", "sha256", "preview_url", "download_url", "prompt", "base_artifact_id"].every(
-    (key) => typeof v[key] === "string") && language(v.language) && isOverlayLayout(v.layout)
+  return object(v) && ["id", "item_id", "generation_id", "generation_item_id", "copy", "sha256", "preview_url", "download_url", "prompt"].every(
+    (key) => typeof v[key] === "string") && language(v.language) && validRendering(v)
+    && (v.render_mode === "native" ? v.base_artifact_id === null : typeof v.base_artifact_id === "string")
     && integer(v.version_no, 1, Number.MAX_SAFE_INTEGER) && integer(v.width, 1, 8192) && integer(v.height, 1, 8192)
     && typeof v.is_late === "boolean" && ["undecided", "adopted", "discarded"].includes(String(v.feedback))
     && integer(v.feedback_version, 0, Number.MAX_SAFE_INTEGER);
@@ -24,7 +27,7 @@ export function isGeneration(v: unknown): v is ImageSetGeneration {
     && integer(v.status_version, 1, Number.MAX_SAFE_INTEGER) && ["active", "finished", "cancelled"].includes(String(v.state))
     && (v.kind === "whole" && v.source_composite_id === null || v.kind === "single_revision" && typeof v.source_composite_id === "string")
     && typeof v.cancel_requested === "boolean" && Array.isArray(v.items) && v.items.length > 0 && v.items.every((item) =>
-      object(item) && typeof item.id === "string" && typeof item.item_id === "string" && isOverlayLayout(item.layout)
+      object(item) && typeof item.id === "string" && typeof item.item_id === "string" && validRendering(item)
       && ["purpose", "copy", "prompt"].every((key) => typeof item[key] === "string")
       && integer(item.width, 1, 8192) && integer(item.height, 1, 8192)
       && (item.row_version === undefined && v.confirmation_mode !== "per_slot" || integer(item.row_version, 1, Number.MAX_SAFE_INTEGER))
@@ -43,6 +46,7 @@ export function isSelection(v: unknown): v is ImageSetSelection {
 export function isRevisionDraft(v: unknown): v is ImageSetRevisionDraft {
   return object(v) && typeof v.id === "string" && typeof v.image_set_id === "string" && typeof v.prompt === "string"
     && integer(v.row_version, 1, Number.MAX_SAFE_INTEGER) && isComposite(v.source_composite)
+    && (v.source_composite.render_mode === "native" ? typeof v.copy === "string" : v.copy == null)
     && typeof v.source_base_url === "string" && typeof v.model === "string" && typeof v.is_mock === "boolean"
     && typeof v.creates_new_round === "boolean" && integer(v.input_max_count, 1, 6)
     && typeof v.has_uncertain_request === "boolean"

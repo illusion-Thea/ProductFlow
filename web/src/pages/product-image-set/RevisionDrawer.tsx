@@ -14,8 +14,9 @@ export function RevisionDrawer({ state, draft, onClose, onAccepted }: Props) {
   const [modal, context] = Modal.useModal();
   const [acknowledge, setAcknowledge] = useState(false);
   const source = editor.server.source_composite;
+  const native = source.render_mode === "native";
   const diagnostics = Array.isArray(editor.server.preflight?.diagnostics) ? editor.server.preflight.diagnostics : [];
-  return <Drawer open title={t("sets.revision.title")} size={760} onClose={onClose}
+  return <Drawer open title={t(native ? "sets.native.revise" : "sets.revision.title")} size={760} onClose={onClose}
     styles={{ wrapper: { maxWidth: "calc(100vw - 48px)" } }} footer={<Flex gap="small" justify="space-between" wrap>
       <Button onClick={onClose}>{t("sets.back")}</Button>
       <Button loading={state.busy} disabled={editor.disabled || editor.conflict || editor.capacityBlocked} onClick={editor.save}>{t("sets.revision.save")}</Button>
@@ -26,7 +27,7 @@ export function RevisionDrawer({ state, draft, onClose, onAccepted }: Props) {
     </Flex>}>
     {context}
     <Flex vertical gap="middle">
-      <Alert type="info" showIcon title={t("sets.revision.hint")} />
+      <Alert type="info" showIcon title={t(native ? "sets.native.revisionHint" : "sets.revision.hint")} />
       {editor.server.creates_new_round && <Alert type="warning" showIcon title={t("sets.revision.cancelledHint")} />}
       {(editor.error || state.error) && <Alert type="error" showIcon title={editor.error || state.error} role="alert" />}
       {state.pending && <Alert type="warning" showIcon title={t("sets.pendingWrite")} description={
@@ -39,15 +40,19 @@ export function RevisionDrawer({ state, draft, onClose, onAccepted }: Props) {
       <Flex gap="middle" align="start" wrap>
         <Flex vertical gap="small"><Typography.Text strong>{t("sets.revision.source")}</Typography.Text>
           <Image src={api.toApiUrl(source.preview_url)} width={220} alt={t("sets.revision.source")} preview={false} /></Flex>
-        <Flex vertical gap="small"><Typography.Text strong>{t("sets.revision.base")}</Typography.Text>
-          <Image src={api.toApiUrl(editor.server.source_base_url)} width={220} alt={t("sets.revision.base")} preview={false} /></Flex>
+        {!native && <Flex vertical gap="small"><Typography.Text strong>{t("sets.revision.base")}</Typography.Text>
+          <Image src={api.toApiUrl(editor.server.source_base_url)} width={220} alt={t("sets.revision.base")} preview={false} /></Flex>}
       </Flex>
       <Flex gap="small" wrap><Tag>{t("sets.generation.version", { version: source.version_no })}</Tag>
         <Tag>{t(`sets.language.${source.language}`)}</Tag><Tag>{source.width} × {source.height}</Tag>
         <Tag>{editor.server.model}</Tag>{editor.server.is_mock && <Tag color="warning">{t("sets.generation.mock")}</Tag>}</Flex>
-      <Typography.Paragraph style={{ whiteSpace: "pre-wrap", margin: 0 }}>{source.copy || t("sets.generation.copyEmpty")}</Typography.Paragraph>
-      <Typography.Text type="secondary">{t("sets.layout.fontSize")}：{source.layout.font_size} · {t("sets.layout.x")}：{source.layout.x} · {t("sets.layout.y")}：{source.layout.y}</Typography.Text>
+      {!native && <Typography.Paragraph style={{ whiteSpace: "pre-wrap", margin: 0 }}>{source.copy || t("sets.generation.copyEmpty")}</Typography.Paragraph>}
+      {source.layout && <Typography.Text type="secondary">{t("sets.layout.fontSize")}：{source.layout.font_size} · {t("sets.layout.x")}：{source.layout.x} · {t("sets.layout.y")}：{source.layout.y}</Typography.Text>}
       <Form layout="vertical">
+        {native && <Form.Item label={`${t("sets.copy")} · ${t(`sets.language.${source.language}`)}`} htmlFor="image-revision-copy">
+          <Input.TextArea id="image-revision-copy" value={editor.input.copy ?? ""} disabled={editor.disabled}
+            autoSize={{ minRows: 3, maxRows: 10 }} onChange={(event) => editor.change({ ...editor.input, copy: event.target.value })} />
+        </Form.Item>}
         <Form.Item label={t("sets.revision.prompt")} htmlFor="image-revision-prompt">
           <Input.TextArea id="image-revision-prompt" value={editor.input.prompt} disabled={editor.disabled}
             autoSize={{ minRows: 4, maxRows: 10 }} onChange={(event) => editor.change({ ...editor.input, prompt: event.target.value })} />

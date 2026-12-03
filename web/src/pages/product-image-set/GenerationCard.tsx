@@ -24,7 +24,7 @@ export function GenerationCard({ item, composite, loading, loadError, disabled, 
   if (!operation) return null;
   const current = composite?.id === item.current_composite?.id;
   const menu: MenuProps["items"] = composite ? [
-    { key: "revise", label: t(cancelled ? "sets.revision.newRound" : "sets.revision.title"), disabled: disabled || active,
+    { key: "revise", label: t(cancelled ? "sets.revision.newRound" : composite?.render_mode === "native" ? "sets.native.revise" : "sets.revision.title"), disabled: disabled || active,
       onClick: () => { onSelect(composite.id); onRevise(composite); } },
     { type: "divider" },
     ...(["adopted", "discarded", "undecided"] as const).filter((value) => value !== composite.feedback).map((value) => ({
@@ -65,8 +65,11 @@ export function GenerationCard({ item, composite, loading, loadError, disabled, 
           {oldVersion && <Typography.Text type="secondary">{t("sets.workspace.historyVersion")}</Typography.Text>}
         </Flex>
         <Flex gap="small">
-          <Button icon={<Pencil size={15} aria-hidden />} disabled={disabled || cancelled || active || composite.generation_id !== item.composite?.generation_id}
-            onClick={() => { onSelect(composite.id); onEdit(composite); }}>{t("sets.workspace.editText")}</Button>
+          {composite.render_mode === "native"
+            ? <Button icon={<Pencil size={15} aria-hidden />} disabled={disabled || active}
+                onClick={() => { onSelect(composite.id); onRevise(composite); }}>{t("sets.native.revise")}</Button>
+            : <Button icon={<Pencil size={15} aria-hidden />} disabled={disabled || cancelled || active || composite.generation_id !== item.composite?.generation_id}
+                onClick={() => { onSelect(composite.id); onEdit(composite); }}>{t("sets.workspace.editText")}</Button>}
           <Button type="primary" icon={<Download size={15} aria-hidden />} href={api.toApiUrl(composite.download_url)} download>{t("sets.workspace.download")}</Button>
           <Dropdown menu={{ items: menu }} trigger={["click"]} placement="topRight">
             <Button aria-label={t("sets.workspace.moreResult")} icon={<Ellipsis size={18} aria-hidden />} />

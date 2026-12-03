@@ -56,6 +56,8 @@ def lock_draft(session: Session, root_id: str, draft_id: str) -> CompositionDraf
 
 def create_draft(session: Session, root_id: str, composite_id: str) -> CompositionDraft:
     parent = get_composite(session, root_id, composite_id)
+    if parent.render_mode == "native":
+        raise ExecutionConflict("此版本是完整成图，修改文字或画面请使用修改图文并确认新的图片请求")
     require_local_edit(session, root_id, parent.image_set_generation_id)
     text = session.get(TextLayerVersion, parent.text_layer_version_id)
     layout = session.get(LayoutVersion, parent.layout_version_id)

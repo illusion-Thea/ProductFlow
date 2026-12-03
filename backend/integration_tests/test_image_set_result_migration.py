@@ -74,10 +74,10 @@ def test_result_migration_preserves_populated_0040_and_prototype_guard(monkeypat
             after = history_hashes(engine, columns)
             assert before == after
             report = {"columns": columns, "before": before, "after": after, "generation": generation,
-                          "prototype_guard": original_guard, "from": "20261202_0040", "to": "20261203_0042"}
+                          "prototype_guard": original_guard, "from": "20261202_0040", "to": "20261203_0043"}
             evidence.write_text(json.dumps(report, indent=2), encoding="utf-8")
         with engine.connect() as connection:
-            assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == "20261203_0042"
+            assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == "20261203_0043"
             assert connection.scalar(sa.text(
                 "SELECT count(*) FROM image_set_generations WHERE confirmation_mode <> 'all'",
             )) == 0

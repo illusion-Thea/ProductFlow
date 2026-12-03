@@ -42,20 +42,22 @@ def editable_prompt(snapshot: dict) -> str:
 
 
 def image_operation(session: Session, composite: CompositeVersion) -> tuple[ExecutionArtifact, ExecutionOperation]:
-    base = session.get(ExecutionArtifact, composite.base_artifact_id)
+    native = composite.render_mode == "native"
+    base = session.get(ExecutionArtifact, composite.artifact_id if native else composite.base_artifact_id)
     attempt = session.get(ExecutionAttempt, base.attempt_id) if base else None
     operation = session.get(ExecutionOperation, attempt.operation_id) if attempt else None
-    if (base is None or base.asset_kind != "base_image" or operation is None or operation.kind != "image"
+    if (base is None or base.asset_kind != ("native_image" if native else "base_image")
+            or operation is None or operation.kind != "image"
             or operation.image_set_id != composite.image_set_id
             or operation.image_set_item_id != composite.image_set_item_id):
-        raise ExecutionConflict("所选版本的底图来源不完整，请核对历史")
+        raise ExecutionConflict("所选版本的图片来源不完整，请核对历史")
     return base, operation
 
 
 def inherited_inputs(session: Session, composite: CompositeVersion) -> dict:
     base, operation = image_operation(session, composite)
     if base.availability != "available":
-        raise ExecutionConflict("所选版本的无字底图不可用")
+        raise ExecutionConflict("所选版本的来源图片不可用")
     original = operation.input_snapshot_json
     pool = deepcopy(original.get("evidence_pool", original.get("assets", [])))
     if not pool or len(pool) > 6 or len({asset["id"] for asset in pool}) != len(pool):
@@ -67,6 +69,18 @@ def inherited_inputs(session: Session, composite: CompositeVersion) -> dict:
             for key in ("normalized_path", "normalized_sha256", "original_sha256", "width", "height")
         ):
             raise ExecutionConflict("历史商品原图归属或校验信息不一致")
+    if composite.render_mode == "native":
+        return {
+            "render_mode": "native", "source_composite_id": composite.id, "source_operation_id": operation.id,
+            "source_base": {key: getattr(base, key) for key in (
+                "id", "sha256", "storage_path", "attempt_id", "byte_size", "mime_type", "width", "height",
+            )},
+            "evidence_pool": pool, "user_prompt": editable_prompt(original),
+            "source_draft_revision": original.get("source_draft_revision"),
+            "language": original["language"], "copy": original["copy"],
+            "style_brief": original.get("style_brief", ""),
+            "output_spec": {"width": base.width, "height": base.height},
+        }
     text = session.get(TextLayerVersion, composite.text_layer_version_id)
     layout = session.get(LayoutVersion, composite.layout_version_id)
     template = session.get(CompositionTemplateVersion, layout.template_version_id)

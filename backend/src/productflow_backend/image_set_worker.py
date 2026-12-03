@@ -6,6 +6,7 @@ import argparse
 import time
 
 import dramatiq
+from dramatiq.brokers.redis import RedisBroker
 from sqlalchemy import select
 
 from productflow_backend.application.composition.execution import execute_compose
@@ -22,7 +23,7 @@ from productflow_backend.infrastructure.db.execution_models import (
     OutboxEvent,
 )
 from productflow_backend.infrastructure.db.session import get_session_factory
-from productflow_backend.infrastructure.outbox import execution_broker, publish_one
+from productflow_backend.infrastructure.outbox import delivery_target, execution_broker, publish_one
 
 
 def execute(
@@ -70,6 +71,22 @@ def execute(
         execute_stage(stage_id, generation, environment_id, release_id)
 
 
+def start_workers() -> list[dramatiq.Worker]:
+    """Start both delivery queues for standalone and managed-runtime entry points."""
+    workers = []
+    for stage_kind in ("model_image", "local_store"):
+        # Each worker owns its middleware and consumer; only Redis is shared between lanes.
+        settings = get_settings()
+        broker = (execution_broker("image_set") if stage_kind == "model_image" else
+                  RedisBroker(url=settings.redis_url, namespace=settings.execution_redis_namespace))
+        queue_name, actor_name = delivery_target("image_set", stage_kind)
+        dramatiq.actor(broker=broker, actor_name=actor_name, queue_name=queue_name, max_retries=0)(execute)
+        worker = dramatiq.Worker(broker, queues=[queue_name], worker_threads=1)
+        worker.start()
+        workers.append(worker)
+    return workers
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("role", choices=["worker", "publisher", "scanner"])
@@ -80,20 +97,13 @@ def main() -> None:
     elif role == "scanner":
         run_polling_loop(lambda: scan_deadlines(source_kind="image_set"), 0.5)
     else:
-        broker = execution_broker("image_set")
-        dramatiq.actor(
-            broker=broker,
-            actor_name="image_set_execute_stage",
-            queue_name=get_settings().execution_queue_name + ".image_sets",
-            max_retries=0,
-        )(execute)
-        worker = dramatiq.Worker(broker, worker_threads=1)
-        worker.start()
+        workers = start_workers()
         try:
             while True:
                 time.sleep(1)
         finally:
-            worker.stop(timeout=5000)
+            for worker in workers:
+                worker.stop(timeout=5000)
 
 
 if __name__ == "__main__":

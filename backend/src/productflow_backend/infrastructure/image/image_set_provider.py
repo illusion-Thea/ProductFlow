@@ -169,8 +169,15 @@ class ImageSetImageTransport:
         except RuntimeError as error:
             cause = error.__cause__
             if isinstance(cause, APIStatusError) and 400 <= cause.status_code < 500 and cause.status_code != 408:
-                # Store a sanitized, definite rejection with its actual request id. Never retry the call here.
-                envelope = {"status": "failed", "http_status": cause.status_code}
+                # Keep the same private response evidence as text analysis. A status code
+                # alone cannot distinguish invalid inputs from a content-policy refusal.
+                body = cause.response.text
+                if self.api_key:
+                    body = body.replace(self.api_key, "[redacted]")
+                envelope = {
+                    "status": "failed", "http_status": cause.status_code,
+                    "provider_response": {"body": body[:65536], "truncated": len(body) > 65536},
+                }
                 return TransportResult(cause.request_id, json.dumps(envelope).encode(), "application/json")
             raise UnknownProviderOutcome(
                 "image_provider_outcome_unknown",

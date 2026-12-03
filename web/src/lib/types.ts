@@ -671,7 +671,10 @@ export interface ImageSetPlanField extends ImageSetPlanSection { user_locked: bo
 export type ImageSetPlanEntry = ImageSetPlanPosition & Record<ImageSetPlanFieldName, ImageSetPlanField> & {
   layout?: ImageSetOverlayLayout | null; layout_origin?: "empty" | "manual" | "ai";
 };
-export interface ImageSetPlanDocument { language: ImageSetDraft["language"]; items: ImageSetPlanEntry[] }
+export interface ImageSetPlanDocument {
+  language: ImageSetDraft["language"]; items: ImageSetPlanEntry[];
+  render_mode?: "local_overlay" | "native"; style_brief?: string;
+}
 export type ImageSetPlanEdit = ImageSetPlanPosition & Record<ImageSetPlanFieldName, string> & {
   release_fields: ImageSetPlanFieldName[]; layout?: ImageSetOverlayLayout | null;
 };
@@ -679,7 +682,7 @@ export interface ImageSetPlanVersion {
   id: string; language: ImageSetDraft["language"]; parent_version_id: string | null; source: "manual" | "ai";
   operation_id: string | null; input_revision: number; input_hash: string; schema_version: number; created_at: string;
   document: ImageSetPlanDocument;
-  suggestions: { language: ImageSetDraft["language"]; items: (ImageSetPlanPosition & { width: number; height: number }
+  suggestions: { language: ImageSetDraft["language"]; style_brief?: string; items: (ImageSetPlanPosition & { width: number; height: number }
     & Record<ImageSetPlanFieldName, ImageSetPlanSection>)[] } | null;
 }
 export interface ImageSetPlanResponse {

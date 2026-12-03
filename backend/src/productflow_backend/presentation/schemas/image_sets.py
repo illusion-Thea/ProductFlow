@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from productflow_backend.domain.image_set_plans import PlanDocument, PlanEdits, PlanSuggestions
+from productflow_backend.domain.image_set_plans import NativePlanSuggestions, PlanDocument, PlanEdits, PlanSuggestions
 from productflow_backend.domain.image_sets import ImageSetDraft, ImageSetLanguage, ProductAnalysis
 
 
@@ -128,7 +128,7 @@ class ImageSetPlanVersionResponse(BaseModel):
     input_hash: str
     schema_version: int
     document: PlanDocument
-    suggestions: PlanSuggestions | None
+    suggestions: NativePlanSuggestions | PlanSuggestions | None
     created_at: datetime
 
 

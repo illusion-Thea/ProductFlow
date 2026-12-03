@@ -17,6 +17,16 @@ const draft: ImageSetRevisionDraft = { id: "draft", image_set_id: "root", source
   input_sha256: "a".repeat(64), preflight: { ready: true }, accepted_operation_id: null };
 
 describe("image-set result write receipts", () => {
+  it("accepts native posters without fake layers and requires editable copy in native revision receipts", () => {
+    const route = "image_sets:root:composites:composite:image-revisions";
+    const native = { ...composite, render_mode: "native", layout: null, base_artifact_id: null };
+    const revised = { ...draft, source_composite: native, copy: "Judul\nLabel" };
+    expect(isImageSetWriteResponse(revised, route)).toBe(true);
+    expect(isImageSetWriteResponse({ ...revised, copy: undefined }, route)).toBe(false);
+    expect(isImageSetWriteResponse({ ...revised, source_composite: { ...native, layout: composite.layout } }, route)).toBe(false);
+    expect(isImageSetWriteResponse({ ...revised, source_composite: { ...native, render_mode: "unknown" } }, route)).toBe(false);
+    expect(isImageSetWriteResponse({ ...revised, source_composite: { ...native, base_artifact_id: "fictional" } }, route)).toBe(false);
+  });
   it("keeps uncertainty for wrong source/draft/owner and malformed historical evidence", () => {
     const route = "image_sets:root:composites:composite:image-revisions";
     expect(isImageSetWriteResponse(draft, route)).toBe(true);
