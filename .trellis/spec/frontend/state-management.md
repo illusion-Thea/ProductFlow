@@ -66,8 +66,9 @@ When writing mutations, update/invalidate every key that can show stale data.
 
 `ProductImageSetPage` persists files, configuration and seven information fields through `useImageSet` and TanStack
 Query. Explicit analysis saves inputs before submission; follow [Image-Set Analysis](image-set-analysis.md) for locks,
-autofill, provenance and uncertain writes. Per-language plan drafts, example feedback and example version history
-remain ephemeral UI state in this stage. Label examples and unavailable server actions clearly; an example edit is
+autofill, provenance, planning versions and uncertain writes. Per-language plans are saved server-side through
+`useImageSetPlans`; only unsaved plan edits remain local with a root/language backup. Example feedback and example
+image version history remain ephemeral UI state. Label examples and unavailable server actions clearly; an example edit is
 not a generated image or a saved business record. Formal prototype batches remain separate.
 
 Keep example results separate from the user's upload/configuration draft. Switching content language preserves each

@@ -1,6 +1,11 @@
 import { normalizeApiErrorDetail } from "./apiErrors";
 import { beginImageSetIntent, clearImageSetIntent, isImageSetWriteResponse, readImageSetIntent } from "./imageSetIntent";
 import type { ImageSetDraft, ImageSetDetail, ImageSetSummary, ImageSetStatus, ImageSetAccepted, ImageSetAction, ImageSetAnalysis } from "./types";
+import type { ImageSetPlanEdit, ImageSetPlanResponse, ImageSetPlanVersion } from "./types";
+import type { ImageSetFeedback, ImageSetFeedbackEvent, ImageSetFeedbackResponse, ImageSetSelection,
+  ImageSetSelectionEvent, ImageSetRevisionDraft, ImageSetRevisionInput, ImageSetRevisionAccepted } from "./types";
+import type { ImageSetGeneration, ImageSetGenerationSummary, ImageSetGenerationStatus, ImageSetImageOperation,
+  ImageSetGenerationAction, ImageSetComposite, ImageSetCompositionDraft, ImageSetCompositionInput, ImageSetCompositionAccepted } from "./types";
 import { clearExecutionIntent, executionIntent, executionPayloadHash, readExecutionIntent } from "./executionIntent";
 import type { ExecutionIntent } from "./executionIntent";
 import type { ExecutionRequestOutcome, SubmissionResolution } from "./types";
@@ -53,6 +58,9 @@ import type {
 } from "./types";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") ?? "";
+type ImageSetWriteResult = ImageSetDetail | ImageSetAccepted | ImageSetPlanResponse | ImageSetGeneration
+  | ImageSetCompositionDraft | ImageSetCompositionAccepted | ImageSetFeedbackResponse | ImageSetSelection
+  | ImageSetRevisionDraft | ImageSetRevisionAccepted;
 export const verificationEnvironment = import.meta.env.VITE_VERIFICATION_ENVIRONMENT_ID as string | undefined;
 
 export class ApiError extends Error {
@@ -218,7 +226,7 @@ async function imageSetWrite<T>(path: string, route: string, payload: unknown, m
   try {
     const response = await request<T>(path, { method, body: form ?? JSON.stringify(payload),
       headers: { "Idempotency-Key": intent.key, "X-Image-Set-Environment": intent.environment } });
-    if (!isImageSetWriteResponse(response)) throw new ApiError(503, "套图提交响应不完整，请核验原提交。");
+    if (!isImageSetWriteResponse(response, route)) throw new ApiError(503, "套图提交响应不完整，请核验原提交。");
     clearImageSetIntent(sessionStorage, intent.key);
     return response;
   } catch (error) {
@@ -235,15 +243,15 @@ export const api = {
     return request("/api/auth/verified-session", { method: "POST", body: JSON.stringify({ admin_key: adminKey }) });
   },
   pendingImageSetWrite() { return readImageSetIntent(sessionStorage); },
-  async resolveImageSetWrite(): Promise<ExecutionRequestOutcome<ImageSetDetail | ImageSetAccepted>> {
+  async resolveImageSetWrite(): Promise<ExecutionRequestOutcome<ImageSetWriteResult>> {
     const intent = readImageSetIntent(sessionStorage);
     if (!intent) throw new ApiError(409, "上次提交已核验，请刷新查看结果。");
-    const outcome = await request<ExecutionRequestOutcome<ImageSetDetail | ImageSetAccepted>>(
+    const outcome = await request<ExecutionRequestOutcome<ImageSetWriteResult>>(
       `/api/image-sets/requests/${intent.key}/resolve`, { method: "POST", body: JSON.stringify({
         route: intent.route, payload_sha256: intent.payloadHash, environment: intent.environment,
       }) },
     );
-    if (outcome.status !== "closed" && !(outcome.status === "committed" && isImageSetWriteResponse(outcome.response)
+    if (outcome.status !== "closed" && !(outcome.status === "committed" && isImageSetWriteResponse(outcome.response, intent.route)
       && Number.isInteger(outcome.response_status) && outcome.response_status >= 200 && outcome.response_status < 300)) {
       throw new ApiError(503, "提交尚未核验，请稍后使用同一提交编号核验。");
     }
@@ -284,14 +292,147 @@ export const api = {
     return imageSetWrite(`/api/image-sets/${current.id}/analyses`, `image_sets:${current.id}:analyses`,
       { expected_row_version: current.row_version, acknowledge_possible_duplicate_charge: acknowledge });
   },
+  getImageSetPlan(id: string, language: ImageSetDraft["language"]): Promise<ImageSetPlanResponse> {
+    return request(`/api/image-sets/${id}/plans?language=${language}`);
+  },
+  listImageSetPlans(id: string, language: ImageSetDraft["language"], offset = 0): Promise<ImageSetPlanVersion[]> {
+    return request(`/api/image-sets/${id}/plans/history?language=${language}&offset=${offset}&limit=30`);
+  },
+  saveImageSetPlan(current: ImageSetDetail, expectedPlanId: string | null, items: ImageSetPlanEdit[]): Promise<ImageSetPlanResponse> {
+    return imageSetWrite(`/api/image-sets/${current.id}/plans`, `image_sets:${current.id}:plans`, {
+      expected_row_version: current.row_version, expected_plan_id: expectedPlanId,
+      edits: { language: current.draft.language, items },
+    });
+  },
+  planImageSet(current: ImageSetDetail, acknowledge = false): Promise<ImageSetAccepted> {
+    return imageSetWrite(`/api/image-sets/${current.id}/planning`, `image_sets:${current.id}:planning`,
+      { expected_row_version: current.row_version, acknowledge_possible_duplicate_charge: acknowledge });
+  },
+  selectImageSetPlan(current: ImageSetDetail, expectedPlanId: string | null, selectedVersionId: string): Promise<ImageSetPlanResponse> {
+    return imageSetWrite(`/api/image-sets/${current.id}/plan-selection`, `image_sets:${current.id}:plan-selection`, {
+      expected_row_version: current.row_version, expected_plan_id: expectedPlanId, selected_version_id: selectedVersionId,
+    });
+  },
   imageSetAction(current: ImageSetStatus, action: ImageSetAction, acknowledge = false): Promise<ImageSetAccepted> {
-    if (!current.operation) return Promise.reject(new ApiError(409, "分析操作不存在"));
+    if (!current.operation) return Promise.reject(new ApiError(409, "文本操作不存在"));
     return imageSetWrite(`/api/image-sets/${current.id}/operations/${current.operation.id}/${action}`,
       `image_sets:${current.id}:${current.operation.id}:${action}`,
       { expected_row_version: current.row_version, expected_operation_version: current.operation.row_version,
         acknowledge_possible_duplicate_charge: acknowledge });
   },
   toApiUrl,
+  listImageSetGenerations(id: string, offset = 0): Promise<ImageSetGenerationSummary[]> {
+    return request(`/api/image-sets/${id}/generations?offset=${offset}&limit=20`);
+  },
+  getImageSetGeneration(id: string, round: string): Promise<ImageSetGeneration> {
+    return request(`/api/image-sets/${id}/generations/${round}`);
+  },
+  getImageSetGenerationStatus(id: string, round: string): Promise<ImageSetGenerationStatus> {
+    return request(`/api/image-sets/${id}/generations/${round}/status`);
+  },
+  getActiveImageSetGeneration(id: string): Promise<ImageSetGenerationStatus | null> {
+    return request(`/api/image-sets/${id}/generations/active`);
+  },
+  generateImageSet(current: ImageSetDetail, planId: string, acknowledge = false, positionKey?: string): Promise<ImageSetGeneration> {
+    return imageSetWrite(`/api/image-sets/${current.id}/generations`, `image_sets:${current.id}:generations`, {
+      expected_row_version: current.row_version, plan_version_id: planId, language: current.draft.language,
+      acknowledge_possible_duplicate_charge: acknowledge,
+      ...(positionKey ? { position_key: positionKey } : {}),
+    });
+  },
+  saveImageSetSlot(round: ImageSetGeneration, positionId: string, version: number, copy: string, prompt: string): Promise<ImageSetGeneration> {
+    return imageSetWrite(`/api/image-sets/${round.image_set_id}/generations/${round.id}/items/${positionId}`,
+      `image_sets:${round.image_set_id}:slots:${round.id}:${positionId}:save`,
+      { expected_item_version: version, copy, prompt }, "PATCH");
+  },
+  confirmImageSetSlot(round: ImageSetGeneration, positionId: string, version: number, acknowledge: boolean): Promise<ImageSetGeneration> {
+    return imageSetWrite(`/api/image-sets/${round.image_set_id}/generations/${round.id}/items/${positionId}/confirm`,
+      `image_sets:${round.image_set_id}:slots:${round.id}:${positionId}:confirm`,
+      { expected_item_version: version, acknowledge_possible_duplicate_charge: acknowledge });
+  },
+  cancelImageSetGeneration(round: ImageSetGeneration): Promise<ImageSetGeneration> {
+    return imageSetWrite(`/api/image-sets/${round.image_set_id}/generations/${round.id}/cancel`,
+      `image_sets:${round.image_set_id}:generations:${round.id}:cancel`, { expected_generation_version: round.row_version });
+  },
+  imageSetGenerationAction(round: ImageSetGeneration, operation: ImageSetImageOperation,
+    action: ImageSetGenerationAction, acknowledge = false): Promise<ImageSetGeneration> {
+    return imageSetWrite(`/api/image-sets/${round.image_set_id}/generations/${round.id}/operations/${operation.id}/${action}`,
+      `image_sets:${round.image_set_id}:generations:${round.id}:${operation.id}:${action}`, {
+        expected_operation_version: operation.row_version, acknowledge_possible_duplicate_charge: acknowledge, reason: "",
+      });
+  },
+  listImageSetComposites(id: string, itemId: string, offset = 0): Promise<ImageSetComposite[]> {
+    return request(`/api/image-sets/${id}/items/${itemId}/composites?offset=${offset}&limit=20`);
+  },
+  getImageSetComposite(id: string, compositeId: string): Promise<ImageSetComposite> {
+    return request(`/api/image-sets/${id}/composites/${compositeId}`);
+  },
+  setImageSetFeedback(id: string, composite: ImageSetComposite, feedback: ImageSetFeedback): Promise<ImageSetFeedbackResponse> {
+    return imageSetWrite(`/api/image-sets/${id}/composites/${composite.id}/feedback`,
+      `image_sets:${id}:composites:${composite.id}:feedback`, { expected_feedback_version: composite.feedback_version, feedback }, "PUT");
+  },
+  selectImageSetComposite(id: string, roundId: string, positionId: string, version: number, compositeId: string | null): Promise<ImageSetSelection> {
+    return imageSetWrite(`/api/image-sets/${id}/generations/${roundId}/items/${positionId}/selection`,
+      `image_sets:${id}:generations:${roundId}:items:${positionId}:selection`, { expected_selection_version: version, composite_id: compositeId }, "PUT");
+  },
+  imageSetFeedbackHistory(id: string, compositeId: string, offset = 0): Promise<ImageSetFeedbackEvent[]> {
+    return request(`/api/image-sets/${id}/composites/${compositeId}/feedback-history?offset=${offset}&limit=20`);
+  },
+  imageSetSelectionHistory(id: string, roundId: string, positionId: string, offset = 0): Promise<ImageSetSelectionEvent[]> {
+    return request(`/api/image-sets/${id}/generations/${roundId}/items/${positionId}/selection-history?offset=${offset}&limit=20`);
+  },
+  createImageSetRevision(id: string, compositeId: string): Promise<ImageSetRevisionDraft> {
+    return imageSetWrite(`/api/image-sets/${id}/composites/${compositeId}/image-revisions`,
+      `image_sets:${id}:composites:${compositeId}:image-revisions`, {});
+  },
+  getImageSetRevision(id: string, draftId: string): Promise<ImageSetRevisionDraft> {
+    return request(`/api/image-sets/${id}/image-revisions/${draftId}`);
+  },
+  saveImageSetRevision(draft: ImageSetRevisionDraft, input: ImageSetRevisionInput): Promise<ImageSetRevisionDraft> {
+    return imageSetWrite(`/api/image-sets/${draft.image_set_id}/image-revisions/${draft.id}`,
+      `image_sets:${draft.image_set_id}:image-revisions:${draft.id}:update`, { ...input, expected_draft_version: draft.row_version }, "PATCH");
+  },
+  preflightImageSetRevision(draft: ImageSetRevisionDraft): Promise<ImageSetRevisionDraft> {
+    return imageSetWrite(`/api/image-sets/${draft.image_set_id}/image-revisions/${draft.id}/preflight`,
+      `image_sets:${draft.image_set_id}:image-revisions:${draft.id}:preflight`, { expected_draft_version: draft.row_version });
+  },
+  confirmImageSetRevision(draft: ImageSetRevisionDraft, acknowledge: boolean): Promise<ImageSetRevisionAccepted> {
+    return imageSetWrite(`/api/image-sets/${draft.image_set_id}/image-revisions/${draft.id}/confirm`,
+      `image_sets:${draft.image_set_id}:image-revisions:${draft.id}:confirm`, { expected_draft_version: draft.row_version,
+        input_sha256: draft.input_sha256, acknowledge_possible_duplicate_charge: acknowledge });
+  },
+  editImageSetComposite(id: string, compositeId: string): Promise<ImageSetCompositionDraft> {
+    return imageSetWrite(`/api/image-sets/${id}/composites/${compositeId}/edit`, `image_sets:${id}:composites:${compositeId}:edit`, {});
+  },
+  getImageSetComposition(id: string, draftId: string): Promise<ImageSetCompositionDraft> {
+    return request(`/api/image-sets/${id}/compositions/${draftId}`);
+  },
+  saveImageSetComposition(draft: ImageSetCompositionDraft, input: ImageSetCompositionInput): Promise<ImageSetCompositionDraft> {
+    return imageSetWrite(`/api/image-sets/${draft.image_set_id}/compositions/${draft.id}`,
+      `image_sets:${draft.image_set_id}:compositions:${draft.id}:update`, { ...input, expected_draft_version: draft.row_version }, "PATCH");
+  },
+  preflightImageSetComposition(draft: ImageSetCompositionDraft): Promise<ImageSetCompositionDraft> {
+    return imageSetWrite(`/api/image-sets/${draft.image_set_id}/compositions/${draft.id}/preflight`,
+      `image_sets:${draft.image_set_id}:compositions:${draft.id}:preflight`, { expected_draft_version: draft.row_version });
+  },
+  confirmImageSetComposition(draft: ImageSetCompositionDraft): Promise<ImageSetCompositionAccepted> {
+    return imageSetWrite(`/api/image-sets/${draft.image_set_id}/compositions/${draft.id}/confirm`,
+      `image_sets:${draft.image_set_id}:compositions:${draft.id}:confirm`, {
+        expected_draft_version: draft.row_version, input_sha256: draft.input_sha256, language: draft.language,
+      });
+  },
+  async previewImageSetComposition(draft: ImageSetCompositionDraft, input: ImageSetCompositionInput, signal?: AbortSignal): Promise<Blob> {
+    const response = await fetch(toApiUrl(`/api/image-sets/${draft.image_set_id}/compositions/${draft.id}/preview`), {
+      method: "POST", credentials: "include", signal, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...input, expected_draft_version: draft.row_version }),
+    });
+    if (!response.ok) {
+      const body: unknown = await response.json().catch(() => null);
+      throw new ApiError(response.status, body && typeof body === "object" && "detail" in body ? body.detail : "排版预览失败");
+    }
+    if (!response.headers.get("Content-Type")?.startsWith("image/png")) throw new ApiError(502, "排版预览返回无效图片");
+    return response.blob();
+  },
   getCompositionTemplates(): Promise<{ items: CompositionTemplate[] }> { return request("/api/composition-templates"); },
   prepareMask(task: PrototypeTask, itemId: string, input: MaskInput): Promise<MaskAsset> {
     return controlledWrite(`/api/prototype-tasks/${task.id}/items/${itemId}/masks`, `mask:${itemId}:prepare`, { ...input, expected_row_version: task.row_version });

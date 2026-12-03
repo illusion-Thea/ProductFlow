@@ -14,6 +14,7 @@ from productflow_backend.infrastructure.db.execution_models import (
 )
 
 ERROR_MESSAGES = {
+    "invalid_image_set_plan": "已收到模型响应，但策划条目、尺寸、语言标记或来源校验未通过。原始响应和费用信息已保留。",
     "invalid_image_set_analysis": "已收到模型响应，但七段结构或来源校验未通过。原始响应和计费信息已保留。",
     "analysis_provider_auth_failed": "分析供应商拒绝了凭据或权限，请联系管理员检查配置后重新分析。",
     "analysis_provider_rate_limited": "分析供应商限流或额度不足，请检查供应商额度后再显式重试。",
@@ -34,7 +35,7 @@ def analysis_status(session: Session, root_id: str) -> dict:
     root = get_image_set(session, root_id)
     operation = session.scalar(
         select(ExecutionOperation)
-        .where(ExecutionOperation.image_set_id == root.id)
+        .where(ExecutionOperation.image_set_id == root.id, ExecutionOperation.kind == "text")
         .options(
             defer(ExecutionOperation.input_snapshot_json),
             defer(ExecutionOperation.authorization_snapshot_json),
@@ -47,6 +48,7 @@ def analysis_status(session: Session, root_id: str) -> dict:
         "row_version": root.row_version,
         "draft_revision": root.draft_revision,
         "active_analysis_operation_id": root.active_analysis_operation_id,
+        "active_planning_operation_id": root.active_planning_operation_id,
         "latest_analysis_id": root.latest_analysis_id,
         "operation": None,
         "has_uncertain_request": has_uncertain_request(session, root.id),
@@ -62,11 +64,12 @@ def analysis_status(session: Session, root_id: str) -> dict:
             defer(ModelCall.model_snapshot_json),
         )
     )
-    provider = session.scalar(
-        select(ExecutionOperation.input_snapshot_json["provider"]).where(
+    provider, task_kind = session.execute(
+        select(ExecutionOperation.input_snapshot_json["provider"],
+               ExecutionOperation.input_snapshot_json["text_task"].as_string()).where(
             ExecutionOperation.id == operation.id,
         )
-    )
+    ).one()
     event_type = session.scalar(
         select(ExecutionEvent.event_type)
         .where(
@@ -79,10 +82,12 @@ def analysis_status(session: Session, root_id: str) -> dict:
     error_code = attempt.outcome_reason or event_type
     result["operation"] = {
         "id": operation.id,
+        "text_task": task_kind or "analysis",
         "state": operation.state,
         "row_version": operation.row_version,
         "cancel_requested": is_cancelled(session, operation),
-        "error": ERROR_MESSAGES.get(error_code),
+        "error": (ERROR_MESSAGES.get(error_code, "").replace("分析", "策划") or None
+                  if task_kind == "planning" else ERROR_MESSAGES.get(error_code)),
         "wait_closed": operation.wait_closed_at is not None,
         "model": provider["model"],
         "is_mock": provider["transport_kind"] == "stub",

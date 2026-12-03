@@ -12,6 +12,7 @@ from productflow_backend.application.image_sets.analysis import (
 )
 from productflow_backend.application.image_sets.drafts import lock_image_set, require_editable
 from productflow_backend.domain.errors import NotFoundError
+from productflow_backend.domain.image_sets import text_task_kind
 from productflow_backend.domain.model_execution import ExecutionConflict, require_retry, require_version
 from productflow_backend.infrastructure.db.base import utcnow
 from productflow_backend.infrastructure.db.execution_models import (
@@ -33,18 +34,21 @@ def action_on_analysis(
 ) -> ExecutionOperation:
     root = lock_image_set(session, root_id)
     operation = session.get(ExecutionOperation, operation_id)
-    if operation is None or operation.image_set_id != root.id:
-        raise NotFoundError("套图分析操作不存在")
+    if operation is None or operation.image_set_id != root.id or operation.kind != "text":
+        raise NotFoundError("套图文本操作不存在")
     operation = lock_operation(session, operation.id)
     require_version(root.row_version, payload["expected_row_version"])
     require_version(operation.row_version, payload["expected_operation_version"])
     attempt = session.scalar(select(ExecutionAttempt).where(ExecutionAttempt.operation_id == operation.id))
+    kind = text_task_kind(operation.input_snapshot_json)
+    pointer = "active_planning_operation_id" if kind == "planning" else "active_analysis_operation_id"
+    label = "策划" if kind == "planning" else "分析"
     if action == "cancel":
-        if root.active_analysis_operation_id != operation.id:
-            raise ExecutionConflict("此分析已经结束，请刷新套图")
+        if getattr(root, pointer) != operation.id:
+            raise ExecutionConflict(f"此{label}已经结束，请刷新套图")
         append_event(
             session,
-            "image_set_analysis_cancelled",
+            f"image_set_{kind}_cancelled",
             f"image-set-cancel:{operation.id}",
             operation_id=operation.id,
             actor_label=actor,
@@ -81,7 +85,14 @@ def action_on_analysis(
             attempt.terminal_at,
         )
         if root.draft_revision != operation.source_draft_revision:
-            raise ExecutionConflict("输入已修改，请使用当前草稿重新分析")
+            raise ExecutionConflict(f"输入已修改，请使用当前草稿重新{label}")
+        if kind == "planning":
+            from productflow_backend.application.image_sets.plans import current_plan
+
+            snapshot = operation.input_snapshot_json
+            head = current_plan(session, root.id, snapshot["language"])
+            if (head.id if head else None) != snapshot["parent_plan_id"]:
+                raise ExecutionConflict("方案已修改，请使用当前方案重新策划")
         validate_real_budget(session, operation.input_snapshot_json["provider"])
         new_operation, _ = accept_operation(
             session,
@@ -98,15 +109,15 @@ def action_on_analysis(
                 "acknowledge_possible_duplicate_charge": payload.get("acknowledge_possible_duplicate_charge", False),
             },
         )
-        root.active_analysis_operation_id = new_operation.id
+        setattr(root, pointer, new_operation.id)
         root.row_version += 1
         root.updated_at = utcnow()
         return new_operation
     elif action in {"close-wait", "resume-local", "end-local"}:
         if action == "resume-local":
             require_execution_enabled()
-        if root.active_analysis_operation_id != operation.id:
-            raise ExecutionConflict("此操作不再是套图当前分析，请刷新")
+        if getattr(root, pointer) != operation.id:
+            raise ExecutionConflict(f"此操作不再是套图当前{label}，请刷新")
         result = act_on_operation(
             session,
             operation.id,
@@ -115,10 +126,10 @@ def action_on_analysis(
             actor,
         )
         if action == "close-wait":
-            root.active_analysis_operation_id = None
+            setattr(root, pointer, None)
             root.row_version += 1
             root.updated_at = utcnow()
         return result
     else:
-        raise ExecutionConflict("不支持的套图分析操作")
+        raise ExecutionConflict("不支持的套图文本操作")
     return operation

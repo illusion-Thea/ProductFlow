@@ -2,8 +2,8 @@
 
 ## 1. Scope / Trigger
 
-Read when changing flexible image-set drafts, evidence uploads, analysis, or execution delivery.
-This is the shared-login functional trial approved in decisions Q1–Q7. It does not implement named
+Read when changing flexible image-set drafts, evidence uploads, analysis, planning, or execution delivery.
+This is the shared-login functional trial approved in decisions Q1–Q12. It does not implement named
 accounts, formal ten-slot production, R0, image generation, composition, or product attachment.
 
 ## 2. Signatures
@@ -144,3 +144,98 @@ the root lock only when the accepted operation/revision is still current. Cancel
 
 Wrong: remove only the uploader's 25 MiB label while the controller, HTTP reader, processor or proxy rejects it.
 Correct: admit originals end-to-end and apply the size cap to the final normalized PNG before preview/model use.
+
+## 8. Language-specific candidates and explicit selection
+
+`domain/image_set_plans.py` owns active kind/number/dimension matching and snapshot-specific merge rules.
+`application/image_sets/plans.py` owns immutable saves/heads; `planning.py` accepts and materializes AI plans.
+Migration `20261202_0039` adds `image_set_plan_versions`, `image_set_plan_heads` and
+`image_sets.active_planning_operation_id`. Parent/head composite foreign keys require the same root and
+language. PostgreSQL rejects version updates/deletes, mismatched execution/artifact provenance, and
+simultaneous analysis/planning pointers. Existing 0038 records remain unchanged.
+
+- `GET /{id}/plans?language=zh|ms|id|fil` returns current head, root row version and staleness.
+- `POST /{id}/plans` takes `expected_row_version`, required nullable `expected_plan_id`, and
+  `edits: {language, items:[{kind,number,purpose,copy,prompt,release_fields:[]}]}`.
+  Both root CAS and expected head must match. A newer root read cannot authorize overwriting an old plan.
+- `GET /{id}/plans/history?language=...` is paginated; `GET /{id}/plans/{version_id}` checks ownership.
+- `POST /{id}/plan-selection` takes `selected_version_id`, `expected_row_version`, and required nullable
+  `expected_plan_id`. Under the root lock, require editable state, same root/language and matching current
+  head, then only advance the head and root row_version. UUID receipts retain the actor and selected ID.
+  Selection never calls a model, rewrites a version, changes product inputs, or refreshes old evidence.
+- `POST /{id}/planning` accepts `expected_row_version` and duplicate-charge acknowledgement, returns 202.
+  These writes use the existing UUID intent/receipt and digest-only resolution protocol.
+
+Each plan stores up to 40 retained positions (four kinds × ten), while AI output must match exactly the
+current 1–10 active positions, accepted dimensions and language. Reducing/disabling positions retains drafts.
+Each purpose/copy/prompt field stores text, manual lock, origin, sources and unknowns. Python uses the
+`copy_text` attribute with JSON alias `copy` to avoid shadowing Pydantic's inherited method.
+The latest Q10 decision supersedes field protection for new work: every newly accepted plan uses
+`planning_mode=candidate`, prompt version 4 with overlay layout, and produces a complete new candidate containing exactly
+the active positions. Existing fields are context, not locks. Materialization appends the version and
+`image_set_plan_candidate_created` event without advancing the head, including the first AI result.
+The user explicitly selects a candidate or an older version. Manual saves keep provenance and empty
+values, clear legacy lock flags only in the new immutable document, and never rewrite old versions.
+Unchanged AI text never becomes manual merely by saving. Purpose/prompt must be nonempty in a new
+AI candidate; copy may be empty (for example, a white-background view).
+
+Keep `user_locked` and `release_fields` in the schemas for old records/clients. Frozen snapshots without
+`planning_mode`, or explicitly using `preserve_manual`, retain the old merge/manual-lock/conditional
+head-advance behavior; unknown modes fail closed. New saves send empty release lists. Never reinterpret
+accepted work or bulk-edit history to implement a changed user decision. Raw suggestions remain separate.
+
+Planning sources include `info_fields` and `plan_fields` references. A `user_input` source must identify
+actual manual fields in the accepted input. An empty manual field may reference itself only when
+the suggested value for that same position/field is also empty; it records an editing decision, not a fact.
+Empty references from another position/field and nonempty claims based on empty inputs are rejected.
+Legacy `preserve_manual` additionally requires its original manual lock; released empty legacy fields
+cannot supply evidence. Regression coverage must include a provider echoing the empty field's manual source,
+not only a mock that returns different AI text for every field. Prompt version 3 states the candidate rule;
+accepted earlier snapshots and responses remain unchanged. The presence of an unrelated manual product name
+does not permit relabelling an untouched AI material/performance suggestion as user evidence. Image sources
+must reference accepted assets; edits still do not confirm facts. Schema language validation only checks
+the language identifier; it does not prove translation accuracy or factual correctness.
+
+Freeze `text_task=planning`, `planning_mode`, literal planning prompt/schema, positions, existing plan, parent
+plan ID, product evidence/provenance, and the configured text binding's **copy_model**. Analysis continues
+using **brief_model**. Missing task markers in old snapshots mean analysis; unknown markers fail closed.
+Dispatch, local result materialization, cancellation, retry and lightweight status discriminate the task.
+Reuse the same multimodal transport, ledger, quotas, Outbox and zero-implicit-retry rules. No route calls a model.
+
+Manual plan saves advance root row_version but not product draft_revision. They preserve inherited AI
+input hashes rather than claiming refreshed evidence. Staleness compares canonical actual inputs, including
+language/evidence/provenance/active dimensions, excluding UI ratio-lock preferences and revision counters.
+A language round trip with unchanged actual inputs restores the original head without permanent staleness.
+Plan acceptance locks product inputs, assets and plan edits until cancellation is acknowledged. Late results
+after cancellation or wait closure stay historical. Retrying an old operation after the plan head changes
+conflicts; explicit replanning snapshots the current manual fields. Local recovery adds zero model calls.
+
+Required checks: `test_image_set_plans.py` (complete candidates, legacy empty locks/release, provenance, input hashes),
+`test_image_set_planning.py` (HTTP/CAS/receipts, direct planning, language heads, cancel/late, unknown,
+local recovery and mocked HTTP SDK accounting), `test_image_set_plan_selection.py` (selection receipts,
+ownership/language/stale input, duplicate materialization and legacy accepted snapshot compatibility),
+and `integration_tests/test_image_set_planning_postgres.py` (concurrent saves/selections,
+immutable/same-root-language constraints and real Redis duplicate delivery without auto-selection).
+The migration fixture also compares every existing 0038 column across the 0039 upgrade.
+Prompt version 4 adds initial overlay layout in that same request; prior accepted snapshots keep their original schema.
+See [image-set-generation.md](image-set-generation.md) for layout validation, explicit generation and local composition.
+
+### Strict planning schema and rejected-response evidence
+
+1. **Scope:** layouts have local defaults, but the strict provider schema must require every output property.
+2. **Signature:** `planning_response_schema() -> dict` in `infrastructure/text/image_set_planning.py`
+   uses the installed SDK's `to_strict_json_schema(OverlayPlanSuggestions)`, as existing text adapters do.
+3. **Contract:** `prepare_planning` freezes that schema in `input_snapshot.response_schema`; transport sends it
+   unchanged with `strict=true`. Never rebuild an already accepted schema at dispatch or rewrite old snapshots.
+4. **Errors:** a definite 4xx rejection except 408 remains failed with no retry. Retain the response body under
+   `provider_response.body` in the private response artifact, replacing the configured API key with `[redacted]`
+   and limiting it to 65,536 characters; `truncated` reports clipping. Do not surface the body in UI or logs.
+   HTTP 408/5xx remain unknown under the existing dispatch rules.
+5. **Cases:** a valid object requires all properties and `additionalProperties=false`, including nested layout
+   definitions. Local defaults still support old/manual records. A missing required layout property can cause
+   HTTP 400; a status code without the original error body does not establish its unique cause.
+6. **Tests:** the planning SDK fixture must inspect the actual transmitted schema recursively and reject invalid
+   strict objects. Assert equality with the accepted snapshot and one request. Analysis SDK 400/429 cases assert
+   failed accounting, retained error details and key redaction. Mock success alone does not prove gateway acceptance.
+7. **Wrong / correct:** sending `OverlayPlanSuggestions.model_json_schema()` directly with `strict=true` leaves
+   defaulted fields optional. Normalize before acceptance with the existing SDK helper; retain the frozen result.

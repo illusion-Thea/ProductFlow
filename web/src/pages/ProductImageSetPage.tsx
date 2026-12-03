@@ -5,16 +5,21 @@ import { PageHeader } from "../components/PageHeader";
 import { useI18n } from "../lib/preferences";
 import { ConfigurationPanel, InformationFields } from "./product-image-set/ConfigurationPanel";
 import { SizeDialog } from "./product-image-set/SizeDialog";
-import { PlanDrawer } from "./product-image-set/PlanDrawer";
+import { PlanSlotWorkspace } from "./product-image-set/SlotWorkspace";
+import type { PlanView } from "./product-image-set/planDraft";
 import { ResultsPanel } from "./product-image-set/ResultsPanel";
 import { AssociationDialog, EditDrawer, HistoryDrawer, type EditDraft } from "./product-image-set/ResultDrawers";
 import { createDemoResults } from "./product-image-set/demo";
-import { addDemoVersion, buildPlans, totalCount, updateFeedback,
-  type Draft, type Group, type Info, type Plan, type ResultItem } from "./product-image-set/model";
+import { addDemoVersion, totalCount, updateFeedback,
+  type Group, type Info, type ResultItem } from "./product-image-set/model";
 import { ImageSetAccess } from "./product-image-set/ImageSetAccess";
 import { useImageSet } from "./product-image-set/useImageSet";
 import { SavedSets } from "./product-image-set/SavedSets";
 import { AnalysisHistory } from "./product-image-set/AnalysisHistory";
+import { PlanHistory } from "./product-image-set/PlanHistory";
+import { useImageSetPlans } from "./product-image-set/useImageSetPlans";
+import { useImageSetGeneration } from "./product-image-set/useImageSetGeneration";
+import { GenerationPanel } from "./product-image-set/GenerationPanel";
 import "./product-image-set/productImageSet.css";
 
 export function ProductImageSetPage() {
@@ -25,6 +30,8 @@ function ImageSetWorkbench() {
   const { t } = useI18n();
   const { token } = theme.useToken();
   const state = useImageSet();
+  const planning = useImageSetPlans(state);
+  const generation = useImageSetGeneration(state);
   const { draft, images, error, setError, changeDraft } = state;
   const disabled = state.busy || state.locked || !state.loaded;
   const [modal, modalContext] = Modal.useModal();
@@ -33,7 +40,7 @@ function ImageSetWorkbench() {
   const [sizeGroup, setSizeGroup] = useState<Group | null>(null);
   const [infoDraft, setInfoDraft] = useState<Info | null>(null);
   const [planOpen, setPlanOpen] = useState(false);
-  const [plansByLanguage, setPlansByLanguage] = useState<Partial<Record<Draft["language"], Record<string, Plan>>>>({});
+  const [planHistoryOpen, setPlanHistoryOpen] = useState(false);
   const [demo, setDemo] = useState(false);
   const [results, setResults] = useState<ResultItem[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -42,14 +49,14 @@ function ImageSetWorkbench() {
   const [editDrafts, setEditDrafts] = useState<Record<string, EditDraft>>({});
   const [resetOpen, setResetOpen] = useState(false);
   const count = totalCount(draft);
-  const plans = buildPlans(draft, plansByLanguage[draft.language] ?? {});
+  const planningOperation = state.status?.operation?.text_task === "planning";
   const editing = results.find((item) => item.id === editId);
   const editVersion = editing?.versions.find((version) => version.id === editing.selected);
   const editKey = `${editId}:${editVersion?.id}`;
   const editDraft = editDrafts[editKey] ?? editVersion;
 
   async function confirmDiscard() {
-    return !state.dirty || await modal.confirm({ title: t("sets.discardDraftTitle"), content: t("sets.discardDraftBody"),
+    return (!state.dirty && !planning.dirty) || await modal.confirm({ title: t("sets.discardDraftTitle"), content: t("sets.discardDraftBody"),
       okText: t("sets.done"), cancelText: t("sets.cancel") });
   }
   async function analyze() {
@@ -57,6 +64,26 @@ function ImageSetWorkbench() {
     if (acknowledge && !await modal.confirm({ title: t("sets.duplicateTitle"), content: t("sets.duplicateBody"),
       okText: t("sets.duplicateConfirm"), cancelText: t("sets.cancel") })) return;
     state.analyze(acknowledge);
+  }
+  async function plan() {
+    const acknowledge = Boolean(state.status?.has_uncertain_request);
+    if (acknowledge && !await modal.confirm({ title: t("sets.planDuplicateTitle"), content: t("sets.planDuplicateBody"),
+      okText: t("sets.planDuplicateConfirm"), cancelText: t("sets.cancel") })) return;
+    planning.generate(acknowledge);
+  }
+  async function reloadPlan() {
+    if (await modal.confirm({ title: t("sets.discardDraftTitle"), content: t("sets.discardDraftBody"),
+      okText: t("sets.reloadPlan"), cancelText: t("sets.cancel") })) planning.reload();
+  }
+  async function generateImages(plan: PlanView) {
+    if (!generation.canStart || planning.blocked || !plan.prompt.trim()) return;
+    const acknowledge = Boolean(state.status?.has_uncertain_request);
+    if (acknowledge && !await modal.confirm({ title: t("sets.duplicateTitle"),
+      content: t("sets.generation.unknownRetry"), okText: t("sets.duplicateConfirm"), cancelText: t("sets.cancel") })) return;
+    planning.forGeneration(async (record, planId) => {
+      await generation.start(record, planId, acknowledge, plan.id);
+      setDemo(false); setPlanOpen(false);
+    });
   }
   function toggleDemo() {
     if (!demo && !results.length) setResults(createDemoResults(t, {
@@ -68,7 +95,7 @@ function ImageSetWorkbench() {
     setResults((current) => current.map((item) => item.id === id ? { ...item, selected } : item));
   }
   function reset() {
-    state.selectSet(null); setPlansByLanguage({});
+    planning.discard(); state.selectSet(null); setPlanOpen(false); setPlanHistoryOpen(false);
     setError(""); setResetOpen(false); setDemo(false); setResults([]); setEditDrafts({});
   }
 
@@ -100,14 +127,14 @@ function ImageSetWorkbench() {
               description={<Button disabled={state.busy} onClick={async () => { if (await confirmDiscard()) state.reloadDraft(); }}>{t("sets.reloadDraft")}</Button>} />}
             {state.status?.operation && <>
               <Alert type={state.status.operation.error ? "warning" : "info"} showIcon
-                title={t(`sets.analysis.${state.status.operation.cancel_requested ? "cancelled" : state.status.operation.state}`)}
+                title={t(`sets.${planningOperation ? "planning" : "analysis"}.${state.status.operation.cancel_requested ? "cancelled" : state.status.operation.state}`)}
                 description={state.status.operation.error} />
-              {state.status.operation.is_mock && <Typography.Text type="secondary">{t("sets.analysisMock")}</Typography.Text>}
+              {state.status.operation.is_mock && <Typography.Text type="secondary">{t(planningOperation ? "sets.planningMock" : "sets.analysisMock")}</Typography.Text>}
               {state.status.operation.cost_state === "unconfirmed" && <Typography.Text type="warning">{t("sets.costUnknown")}</Typography.Text>}
             </>}
             {state.locked && <>
-              <Typography.Text>{t("sets.analysisLocked")}</Typography.Text>
-              <Button disabled={state.busy || state.pending} onClick={() => state.action("cancel")}>{t("sets.cancelAnalysis")}</Button>
+              <Typography.Text>{t(planningOperation ? "sets.planningLocked" : "sets.analysisLocked")}</Typography.Text>
+              <Button disabled={state.busy || state.pending} onClick={() => state.action("cancel")}>{t(planningOperation ? "sets.cancelPlanning" : "sets.cancelAnalysis")}</Button>
             </>}
             {state.status?.operation?.state === "awaiting_local_decision" && <Flex gap="small" wrap>
               <Button disabled={state.busy || state.pending} onClick={() => state.action("resume-local")}>{t("sets.resumeLocal")}</Button>
@@ -137,10 +164,16 @@ function ImageSetWorkbench() {
           </Tooltip>
         </div>
       </aside>
-      <ResultsPanel demo={demo} items={results} hasImages={images.length > 0}
+      {demo ? <ResultsPanel demo={demo} items={results} hasImages={images.length > 0}
         onDemo={toggleDemo} onHistory={() => setHistoryOpen(true)} onAssociate={() => setAssociationOpen(true)}
         onEdit={setEditId} onVersion={selectVersion}
         onFeedback={(id, feedback) => setResults((current) => current.map((item) => item.id === id ? updateFeedback(item, feedback) : item))} />
+        : planOpen || (!generation.loading && !generation.rounds.length) ? <PlanSlotWorkspace key={state.id ?? "draft"}
+          state={state} planning={planning} canStart={generation.canStart} hasRound={Boolean(generation.rounds.length)}
+          onGeneratePlan={() => void plan()} onHistory={() => setPlanHistoryOpen(true)} onReload={() => void reloadPlan()}
+          onConfirm={(plan) => void generateImages(plan)} onBack={() => setPlanOpen(false)} />
+        : <GenerationPanel key={state.id ?? "draft"} state={state} generation={generation} onDemo={toggleDemo}
+          onNextDraft={() => setPlanOpen(true)} onPlanHistory={() => setPlanHistoryOpen(true)} />}
     </div>
     {sizeGroup && <SizeDialog group={sizeGroup} value={draft.sizes[sizeGroup]} onClose={() => setSizeGroup(null)}
       maxDimension={state.runtime?.image_generation_max_dimension} disabled={disabled}
@@ -152,8 +185,10 @@ function ImageSetWorkbench() {
       <Typography.Paragraph type="secondary">{t("sets.unknown")}</Typography.Paragraph>
       {infoDraft && <InformationFields idPrefix="set-info-expanded" value={infoDraft} disabled={disabled} onChange={setInfoDraft} />}
     </Drawer>
-    <PlanDrawer open={planOpen} draft={draft} plans={plans} onClose={() => setPlanOpen(false)} onChange={(plan) =>
-      setPlansByLanguage((current) => ({ ...current, [draft.language]: { ...current[draft.language], [plan.id]: plan } }))} />
+    {planHistoryOpen && state.id && <PlanHistory id={state.id} language={draft.language} currentId={planning.version?.id}
+      disabled={planning.blocked} dirty={planning.dirty || state.dirty} onSelect={planning.select}
+      pending={state.pending} notice={planning.notice} error={planning.error || error} onResolve={state.resolveWrite}
+      onClose={() => setPlanHistoryOpen(false)} />}
     <HistoryDrawer open={historyOpen} demo={demo} items={results} onClose={() => setHistoryOpen(false)} onVersion={selectVersion} />
     {associationOpen && <AssociationDialog onClose={() => setAssociationOpen(false)} />}
     {editing && editDraft && <EditDrawer item={editing} draft={editDraft} onClose={() => setEditId(null)}
@@ -166,7 +201,7 @@ function ImageSetWorkbench() {
       <Typography.Paragraph>{t("sets.resetDescription")}</Typography.Paragraph>
     </Modal>
     {savedOpen && <SavedSets onClose={() => setSavedOpen(false)} onSelect={async (selected) => {
-      if (await confirmDiscard()) { state.selectSet(selected); setSavedOpen(false); setPlansByLanguage({}); }
+      if (await confirmDiscard()) { planning.discard(); state.selectSet(selected); setSavedOpen(false); setPlanOpen(false); }
     }} />}
     {analysisHistoryOpen && state.id && <AnalysisHistory id={state.id} currentId={state.server?.latest_analysis_id}
       onClose={() => setAnalysisHistoryOpen(false)} />}

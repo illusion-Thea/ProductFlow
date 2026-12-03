@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { createDraft } from "../pages/product-image-set/model";
 import { beginImageSetIntent, clearImageSetIntent, readImageSetIntent } from "./imageSetIntent";
+import { executionPayloadHash } from "./executionIntent";
+import type { ImageSetDetail, ImageSetPlanResponse } from "./types";
 
 function storage() {
   const values = new Map<string, string>();
@@ -48,5 +50,44 @@ describe("image-set uncertain writes", () => {
       beginImageSetIntent(sessionStorage, "isolated", "image_sets:create", {}),
     ]);
     expect(results.filter((item) => item.status === "fulfilled")).toHaveLength(1);
+  });
+  it("resolves a lost plan save without repeating it and hashes the exact expected head and release fields", async () => {
+    const record = { id: "root", row_version: 2, draft: createDraft() } as ImageSetDetail;
+    const saved: ImageSetPlanResponse = { image_set_id: "root", language: "zh", row_version: 3,
+      current_input_hash: "digest", stale: false, version: null };
+    const fetch = vi.fn().mockResolvedValueOnce(json({ environment: "isolated" }))
+      .mockRejectedValueOnce(new TypeError("lost plan receipt"));
+    vi.stubGlobal("fetch", fetch);
+    await expect(api.saveImageSetPlan(record, "previous", [{ kind: "selling", number: 1,
+      purpose: "用途", copy: "", prompt: "提示词", release_fields: ["copy"] }])).rejects.toThrow("lost plan receipt");
+    const intent = readImageSetIntent(sessionStorage)!;
+    expect(intent.route).toBe("image_sets:root:plans");
+    const payload = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(payload.expected_plan_id).toBe("previous");
+    expect(payload.edits.items[0].release_fields).toEqual(["copy"]);
+    expect(intent.payloadHash).toBe(await executionPayloadHash(payload));
+    fetch.mockResolvedValueOnce(json({ status: "committed", response_status: 200, response: saved }));
+    expect((await api.resolveImageSetWrite()).status).toBe("committed");
+    expect(readImageSetIntent(sessionStorage)).toBeNull();
+    expect(fetch.mock.calls.filter(([url]) => url === "/api/image-sets/root/plans")).toHaveLength(1);
+  });
+  it("resolves an unknown version selection without selecting again or issuing planning", async () => {
+    const record = { id: "root", row_version: 4, draft: createDraft() } as ImageSetDetail;
+    const fetch = vi.fn().mockResolvedValueOnce(json({ environment: "isolated" }))
+      .mockRejectedValueOnce(new TypeError("lost selection receipt"));
+    vi.stubGlobal("fetch", fetch);
+    await expect(api.selectImageSetPlan(record, "old-head", "candidate")).rejects.toThrow("lost selection receipt");
+    const intent = readImageSetIntent(sessionStorage)!;
+    expect(intent.route).toBe("image_sets:root:plan-selection");
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+      expected_row_version: 4, expected_plan_id: "old-head", selected_version_id: "candidate",
+    });
+    const saved: ImageSetPlanResponse = { image_set_id: "root", language: "zh", row_version: 5,
+      current_input_hash: "digest", stale: false, version: null };
+    fetch.mockResolvedValueOnce(json({ status: "committed", response_status: 200, response: saved }));
+    expect((await api.resolveImageSetWrite()).status).toBe("committed");
+    expect(readImageSetIntent(sessionStorage)).toBeNull();
+    expect(fetch.mock.calls.filter(([url]) => url === "/api/image-sets/root/plan-selection")).toHaveLength(1);
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/planning"))).toBe(false);
   });
 });

@@ -9,7 +9,16 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_
 from productflow_backend.domain.errors import BusinessValidationError
 
 INFO_FIELDS = ("name", "audience", "sellingPoints", "profile", "craft", "experience", "styling")
+IMAGE_KINDS = ("selling", "scene", "white", "detail")
 ImageKind = Literal["selling", "scene", "white", "detail"]
+ImageSetLanguage = Literal["zh", "ms", "id", "fil"]
+
+
+def text_task_kind(snapshot: dict) -> Literal["analysis", "planning"]:
+    kind = snapshot.get("text_task", "analysis")  # Accepted phase-one snapshots did not carry a discriminator.
+    if kind not in {"analysis", "planning"}:
+        raise BusinessValidationError("不支持的套图文本任务类型")
+    return kind
 
 
 class Contract(BaseModel):
@@ -57,7 +66,7 @@ class ImageSetSizes(Contract):
 
 class ImageSetDraft(Contract):
     platform: Literal["TikTok Shop", "Shopee", "Lazada"] = "TikTok Shop"
-    language: Literal["zh", "ms", "id", "fil"] = "zh"
+    language: ImageSetLanguage = "zh"
     info: ProductInfo = Field(default_factory=ProductInfo)
     groups: ImageGroups = Field(default_factory=ImageGroups)
     types: ImageTypes = Field(default_factory=ImageTypes)
@@ -67,7 +76,7 @@ class ImageSetDraft(Contract):
     def bounded_count(self) -> ImageSetDraft:
         total = sum(
             value.count
-            for kind in ("selling", "scene", "white", "detail")
+            for kind in IMAGE_KINDS
             if (value := getattr(self.types, kind)).enabled
             and getattr(self.groups, "detail" if kind == "detail" else "main")
         )

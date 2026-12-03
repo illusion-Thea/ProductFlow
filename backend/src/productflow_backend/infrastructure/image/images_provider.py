@@ -92,6 +92,7 @@ class OpenAIImagesClient:
         self.model = resolved_config.model
         self.quality = resolved_config.images_quality
         self.style = resolved_config.images_style
+        self.request_timeout_seconds = resolved_config.request_timeout_seconds
 
     def _client(self) -> OpenAI:
         if not self.api_key:
@@ -101,6 +102,8 @@ class OpenAIImagesClient:
         }
         if self.base_url:
             kwargs["base_url"] = self.base_url
+        if self.request_timeout_seconds is not None:
+            kwargs["timeout"] = self.request_timeout_seconds
         return OpenAI(**kwargs)
 
     def _parse_response(
@@ -113,6 +116,14 @@ class OpenAIImagesClient:
         provider_output_json: dict[str, Any] | None = None,
     ) -> list[ImagesAPIResult]:
         results: list[ImagesAPIResult] = []
+        usage = getattr(response, "usage", None)
+        receipt_metadata = {
+            "request_id": getattr(response, "_request_id", None),
+            "response_id": getattr(response, "id", None),
+            "usage": usage.model_dump(mode="json") if hasattr(usage, "model_dump") else usage,
+        }
+        provider_output_json = {**(provider_output_json or {}),
+                                **{key: value for key, value in receipt_metadata.items() if value is not None}}
         now = datetime.now(UTC)
         for item in getattr(response, "data", []) or []:
             b64 = getattr(item, "b64_json", None)

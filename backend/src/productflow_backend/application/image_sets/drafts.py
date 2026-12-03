@@ -37,6 +37,8 @@ def require_editable(root: ImageSet, expected_version: int) -> None:
         raise ExecutionConflict("套图已归档，请先恢复后再修改")
     if root.active_analysis_operation_id is not None:
         raise ExecutionConflict("分析期间不能修改输入，请先取消分析")
+    if root.active_planning_operation_id is not None:
+        raise ExecutionConflict("策划期间不能修改输入和方案，请先取消策划")
 
 
 def validate_draft(draft: ImageSetDraft) -> None:

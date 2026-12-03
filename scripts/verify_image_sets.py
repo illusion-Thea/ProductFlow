@@ -47,7 +47,7 @@ class ImageSetDeliveryGate(verification.BrowserDeliveryGate):
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["prepare", "migrate", "start", "start-web", "stop", "test",
-                                          "restart", "ui", "pause-worker", "resume-worker"])
+                                          "restart", "ui", "ui-planning", "ui-generation", "pause-worker", "resume-worker"])
     parser.add_argument("--run-id", default="image-set-phase1")
     parser.add_argument("--tests", nargs="+", default=["backend/integration_tests/test_image_set_postgres.py",
                                                      "backend/integration_tests/test_image_set_migration.py"])
@@ -68,14 +68,17 @@ def main() -> int:
         return verification.run_command(data, ["python", "-m", "alembic", "-c", "backend/alembic.ini", "upgrade", "head"])
     if args.action == "test":
         return verification.run_command(data, ["python", "-m", "pytest", "-q", *args.tests, *extra])
-    if args.action == "ui":
-        from PIL import Image
+    if args.action in {"ui", "ui-planning", "ui-generation"}:
+        script = {"ui": "image_set_ui_regression.mjs", "ui-planning": "image_set_plan_ui_regression.mjs",
+                  "ui-generation": "image_set_generation_ui_regression.mjs"}[args.action]
+        if args.action == "ui":
+            from PIL import Image
 
-        # Actual pixels above the legacy 16 MP ceiling, with no file-size padding.
-        with Image.new("RGB", (6000, 4000), (120, 60, 150)) as image:
-            image.save(root / "tmp/high-resolution.png", format="PNG")
+            # Actual pixels above the legacy 16 MP ceiling, with no file-size padding.
+            with Image.new("RGB", (6000, 4000), (120, 60, 150)) as image:
+                image.save(root / "tmp/high-resolution.png", format="PNG")
         command = [str(verification.binary_root() / "node-v22.23.5-win-x64/node.exe"),
-                   str(verification.WORKSPACE / "scripts/image_set_ui_regression.mjs")]
+                   str(verification.WORKSPACE / "scripts" / script)]
         result = verification.run_supervised_browser(data, command, verification.WORKSPACE,
             image_set_environment(data), gate=ImageSetDeliveryGate(data))
         output = result.stdout.decode("utf-8", errors="replace")

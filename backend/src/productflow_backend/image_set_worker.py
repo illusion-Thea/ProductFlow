@@ -8,6 +8,7 @@ import time
 import dramatiq
 from sqlalchemy import select
 
+from productflow_backend.application.composition.execution import execute_compose
 from productflow_backend.application.execution.dispatch import execute_stage
 from productflow_backend.application.execution.recovery import scan_deadlines
 from productflow_backend.application.execution.result_store import execute_local
@@ -63,7 +64,9 @@ def execute(
         )
     if kind == "local_store":
         execute_local(stage_id, generation)
-    elif kind == "model_text":
+    elif kind == "local_compose":
+        execute_compose(stage_id, generation)
+    elif kind in {"model_text", "model_image"}:
         execute_stage(stage_id, generation, environment_id, release_id)
 
 

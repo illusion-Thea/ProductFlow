@@ -25,6 +25,7 @@ These files document the backend conventions that are actually present in this r
 | [Local Composition](./local-composition.md) | M1-02 immutable fonts/layers/composites and zero-model recovery | Filled |
 | [Mask Editing](./mask-editing.md) | M1-03 normalized Alpha inputs, single-slot revisions and original-layer reuse | Filled |
 | [Image-Set Analysis](./image-set-analysis.md) | Independent flexible drafts, verified shared login, immutable evidence and cancellable analysis | Filled |
+| [Image-Set Generation](./image-set-generation.md) | Accepted rounds, image revisions, editable overlays, feedback/current selection and completed downloads | Filled |
 
 ---
 

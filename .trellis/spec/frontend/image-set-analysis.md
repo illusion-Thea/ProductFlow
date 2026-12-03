@@ -35,7 +35,7 @@ just-created editor while its URL is committing, or a rapid upload can create a 
 
 Runtime limits drive upload count, displayed original-pixel ceiling, seven-field length and dimensions. Keep failed
 uploads for explicit retry. Metadata changes, save and upload add zero model calls. Mock status
-is explicit. Phase-one planning/results remain labelled as later-stage/interaction examples.
+is explicit. Image generation/results remain labelled as later-stage/interaction examples.
 
 Upload selected files serially with one file/request and the latest accepted row_version. Continue
 after definite per-file validation errors, retaining successes and per-file errors. Auth, version
@@ -109,3 +109,56 @@ from the still-old URL during React Router's transition.
 
 Correct: detect actual route changes with a separate previous-route reference; preserve the accepted
 record until navigation commits and base the next write on that record's current row version.
+
+## 8. Planning editor and version history
+
+`useImageSetPlans` owns plan editor drafts; `useImageSet.planActions` coordinates writes with the existing
+single mutation guard. Do not create an independent mutation queue that races upload/save/cancel.
+Query keys: `['image-set-plan', id, language]` and `['image-set-plan-history', id, language]`.
+Only status is polled while analysis **or planning** is active. Root version changes invalidate affected
+detail/head/history records; histories load only on demand.
+
+The slot workspace explicitly saves inputs and manual plan edits before requesting AI planning. A completed
+request creates a full candidate without replacing the current editor, including the first request.
+`PlanHistory` offers explicit selection; save pending manual edits before selecting another version.
+Opening the slot sidebar, switching language, saving, selecting or inspecting history causes zero model calls. Generation
+uses explicit confirmation after saving the selected plan; see [image-set-generation.md](image-set-generation.md).
+Chinese UI/purpose/prompt and the four
+independent copy languages remain distinct; language selection restores its own head without translating.
+
+Explain the analysis-to-planning flow in the slot workspace: analysis fills product information; explicit AI planning uses
+that information, original images and active positions to create a candidate. When a loaded, idle plan has any
+empty prompt, show the missing-plan notice with planning and history-selection actions. Empty copy alone
+does not mean an incomplete plan. Input changes retain the old plan and explain explicit replanning/selection;
+do not populate placeholders as real content or trigger a request merely by opening the preview. Browser checks
+must cover empty preview, completed but unselected candidate, explicit selection and populated prompt fields.
+
+Local plan backups use root ID plus language. Preserve the base plan ID and base fields with unsaved edits;
+never silently rebase these onto a background-fetched head. API saves send both expected_row_version and
+expected_plan_id, including explicit empty release_fields lists in the hashed payload. A head conflict
+retains the local editor and offers history comparison plus confirmed reload. Unknown plan saves/selections use the
+shared pending receipt resolver and do not replay. Resolving a historical receipt refreshes current records
+without replacing a newer local draft. Corrupt local backups block writes and require explicit reload.
+
+Stable kind-number positions retain hidden edits across reduced counts and disabled groups in the current
+manuscript. New AI candidates contain only their accepted active positions; the previous manuscript keeps
+its own full history. Manual empty values remain in that version. Keep source metadata server-side;
+the simplified slot UI and plan history hide provenance. New planning may update every field in its separate
+candidate. Server origin/sources/unknowns remain separate from local unsaved changes. The separate product-analysis
+history retains its source labels; do not relabel AI-analysis inputs as manually confirmed facts.
+
+During accepted analysis/planning, all plan inputs lock. The configuration panel exposes cancel-before-edit and pending write resolution. Keep old results and manual edits after failure/cancellation. `PlanHistory` shows saved versions with only copy and prompt; selection only changes the current language's head.
+Pass both expected root version and expected plan ID. Preserve stale evidence warnings after selecting
+an old plan. Failed or unknown selection cannot discard a newer local manuscript or replay a model request.
+
+Checks: `planDraft.test.ts`, the plan-write case in `imageSetIntent.test.ts`, and
+CUA checks against isolated mock API/PG/Redis. The historical `ui-planning` script targets the retired drawer;
+adapt its selectors before reusing it. Cover direct planning,
+complete candidates, retained empty/old manuscripts, save-before-selection, reload, restored positions,
+language isolation, cancellation, lost saves and selections,
+cross-window conflict and desktop light/dark display. These do not prove actual model or translation quality.
+
+Freeze frontend source for each browser run. A Vite hot update during an in-flight mutation can preserve
+an obsolete busy snapshot across Fast Refresh; such a run is not release evidence. The planning harness
+records Vite websocket updates/full reloads and rejects affected runs. Keep failed screenshots/results,
+then rerun stable source; do not add application state resets to conceal a development hot-refresh artifact.
