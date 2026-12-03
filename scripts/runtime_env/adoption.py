@@ -117,8 +117,7 @@ def adopt_develop(registry: Registry, source_path: Path, code: Path, stopped_pat
             for key in ("admin_access", "settings_access", "session"):
                 if source.get("credentials", {}).get(key):
                     private[key] = source["credentials"][key]
-            if private["admin_access"] == private["settings_access"]:
-                raise Refused("Login and settings credentials must differ")
+            private.update(registry.access_defaults())
             write_json(Path(value["root"]) / "secrets.json", private)
             resources.restore_empty_database(registry, value, dump, read_json(evidence / "source.json")["dump_sha256"])
             if resources.verify_database(registry, value) != source["revision"]:

@@ -26,6 +26,11 @@ production and unregistered historical instances are outside automatic managemen
 - Registration starts empty. Only explicit first-dev adoption may copy legacy `productflow_dev`; it verifies
   the current controlled merge receipt, stopped process births/ports, no clients/work, dump digest, restored row
   counts and storage hashes. Successful adoption records the same deployment evidence and cleanup as later updates.
+- Login and settings-unlock values may match; the two session operations remain separate. A private state-root
+  `access-defaults.json` may provide exactly `admin_access` and `settings_access` (trimmed strings, at least 8 characters).
+  New registration and first adoption inherit these values. Missing defaults retain random generation; invalid defaults
+  fail before provisioning. Database, Redis and session secrets stay separately generated. Existing instances require
+  an explicit idle stop, compatible code, private credential update and restart; defaults never rotate them implicitly.
 - Public source is clean and pinned. Task previews may be dirty and log that fact. Installed control code and
   its interpreter live outside disposable worktrees. Preserve the previous interpreter during an update.
   `start` validates source identity even when reusing a live supervisor; changed HEAD/branch or dirty public code

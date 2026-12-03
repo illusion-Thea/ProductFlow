@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
+from pydantic import Field, ValidationError, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -261,12 +261,6 @@ class Settings(BaseSettings):
     @classmethod
     def _normalize_image_tool_allowed_fields(cls, value: Any) -> str:
         return normalize_image_tool_allowed_fields(value)
-
-    @model_validator(mode="after")
-    def _validate_distinct_settings_token(self) -> Settings:
-        if self.settings_access_token and self.settings_access_token.strip() == self.admin_access_key:
-            raise ValueError("SETTINGS_ACCESS_TOKEN 必须与 ADMIN_ACCESS_KEY 分开设置")
-        return self
 
     @property
     def cors_origins(self) -> list[str]:
