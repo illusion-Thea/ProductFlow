@@ -1,29 +1,27 @@
 <p align="center">
-  <img src="docs/assets/productflow-brand-concept.png" alt="ProductFlow brand concept: product card connected to AI copy and image workflow nodes" width="168">
+  <img src="web/public/xingbo-mark.svg" alt="星波创坊" width="64" height="64">
 </p>
 
-# ProductFlow
+# 星波创坊
 
 [中文](README.md) | [English](README.en.md)
-<p align="center">
-  <a href="https://draw.devbin.de"><strong>体验站 / Live Demo</strong></a>
-</p>
+星波创坊服务厦门星波跨境电商团队，辅助商品图片制作与素材管理。设计、运营和管理人员可以整理商品原图与参考素材，策划和生成图片，编辑文案排版，并查看历史版本和下载结果。
 
-ProductFlow 是面向单人或小团队商家的开源自托管商品素材工作台。核心链路覆盖商品资料、参考图、AI 文案、AI/模板海报、连续生图会话、生成图画廊和可视化工作流。
-
-当前整个项目（含服饰二开）仅支持桌面浏览器；手机、平板及移动端适配不在开发与验收范围。请使用桌面浏览器配合鼠标和键盘操作。
+当前界面使用中文，仅支持桌面浏览器；手机、平板及移动端适配不在开发与验收范围。请使用桌面浏览器配合鼠标和键盘操作。
 
 当前形态为私有单管理员实例。自托管部署需要 PostgreSQL、Redis、后端 API、Dramatiq worker、Web 前端，以及可用的文本/图片模型供应商。
 
-> **适用范围与服饰二开：** 本文说明原项目当前功能与技术状态。服饰二开的产品行为与验收以 [二开 PRD](docs/garment/PRD.md) 为准，实现约束见 [技术设计](docs/garment/TECH_DESIGN.md)，AI 开发从 [DEVELOPMENT](docs/garment/DEVELOPMENT.md) 进入。二开正文先维护中文。本文中的单管理员、本地存储及旧执行行为说明原有状态，不限制二开目标。
+> **文档范围：** 本文记录基础工作台的功能与运行方式。服饰正式生产的产品规则和验收标准见 [产品 PRD](docs/garment/PRD.md)，技术契约见 [技术设计](docs/garment/TECH_DESIGN.md)，阶段安排见 [开发入口](docs/garment/DEVELOPMENT.md)。独立商品套图的当前操作和边界见 [套图说明](docs/image-sets/DEVELOPMENT.md)。
 >
-> **验证状态：** 本轮仅核对文档接入；未在本轮复核且无可复用证据的现状内容均标记为 **待验证**，已有结论以具体任务证据为准。对应功能实现并验证后，同步本文及中英文对应文件，用户指南的具体操作随功能交付更新；详细 FR/AC 规则只维护在二开 PRD 中。
+> **实现与验证：** 功能可用、原型验证、正式生产验收分别记录，以对应版本的任务和测试证据为准。共享登录、本地存储等当前实现描述不改变已确认的账号、权限和生产要求。
 
 ## 功能概览
 
-M1-01 已增加仅用于独立替身实例的原型任务、请求账本与受控派发，操作与隔离验证命令见 [M1-01 验证指南](docs/garment/M1-01-VERIFICATION.md)。这部分需验证环境标记，尚不支持真实模型或生产部署；十张底图不代表成品、采用或首轮质量通过。历史模型验证记录保持独立。
+### 商品套图（试用）
 
-M1-02 在同一隔离原型中增加 Pillow 本地成品、文字/布局/字体版本、零模型修改和有限本地恢复，操作与验收入口见 [M1-02 指南](docs/garment/M1-02-VERIFICATION.md)。蒙版、完整 M1、真实样本/模型冻结及 M2 仍属后续阶段。
+- 保存商品资料与原图，显式发起商品分析和逐图策划，确认所选方案后生成图片。
+- 支持编辑文案排版、单张画面修改、版本反馈、当前成品选择和下载。
+- 当前为独立的灵活套图试用功能；正式固定十位置批次、首轮质量和生产容量仍需按产品基线独立验收。操作与限制见 [商品套图说明](docs/image-sets/DEVELOPMENT.md)。
 
 ### 商品/工作台
 
@@ -63,36 +61,27 @@ M1-02 在同一隔离原型中增加 Pillow 本地成品、文字/布局/字体�
 
 ### 产品内帮助
 
-- 顶部导航提供 `/help` 帮助页。
+- 左侧导航提供 `/help` 帮助页。
 - 帮助页按真实页面域组织：入门、画布工作台、画廊、文/图生图、配置。
 - 文档页包含左侧分页导航、本页目录、上一页/下一页和本地全文搜索。
 
-### 界面预览
-
-![商品列表示例](images/preview1.png)
-
-![商品工作台示例](images/preview2.png)
-
-![新建商品示例](images/preview3.png)
-
-![图生图面板示例](images/preview4.png)
-
-![暗色模式与英文模式示例](images/preview5.png)
+![星波创坊帮助总览](docs/assets/xingbo-help.png)
 
 ## 当前边界
 
-暂不提供多用户/多租户、团队权限、支付、托管账号体系、自动投放/自动上架、视频生成、Kubernetes/Helm/发布版容器镜像等生产编排包。仓库内 Docker Compose 自托管路径已可用。
+项目处于内部试用与持续迭代阶段。独立账号、团队权限、完整正式批次及容量/恢复目标仍需建设或验证；当前不提供视频生成、公共多租户、支付、自动投放或自动上架。仓库保留 Docker Compose 自托管路径。
 
 ## 产品入口与文档
 
-- 产品内帮助：顶部导航 **帮助**，路由 `/help`
+- 产品内帮助：左侧导航 **帮助**，路由 `/help`
 - 新手操作参考：`docs/USER_GUIDE.md`
 - 架构说明：`docs/ARCHITECTURE.md`
 - 当前架构健康度复审：`docs/ARCHITECTURE_HEALTH_REVIEW.md`
 - 路线图：`docs/ROADMAP.md`
 - 版本记录：`CHANGELOG.md`
-- 品牌资产：`docs/assets/productflow-brand-concept.png`、`docs/assets/productflow-mark.svg`
-- Web metadata / favicon 资产：`web/public/productflow-brand-concept.png`、`web/public/productflow-mark.svg`
+- 品牌标志 / favicon：`web/public/xingbo-mark.svg`
+- 分享图片：`web/public/xingbo-brand.png`
+- 历史原型验证：[M1-01](docs/garment/M1-01-VERIFICATION.md)、[M1-02](docs/garment/M1-02-VERIFICATION.md)、[M1-03](docs/garment/M1-03-VERIFICATION.md)。各指南只代表对应原型和证据范围。
 
 ## 技术栈
 
@@ -103,7 +92,7 @@ M1-02 在同一隔离原型中增加 Pillow 本地成品、文字/布局/字体�
 
 ## 开源依赖与致谢
 
-ProductFlow 的应用代码之外，仓库还保留了一套面向 AI 协作的项目工作流资产。特别感谢**真诚、友善、团结、专业**的 Linuxdo 社区。
+星波创坊 的应用代码之外，仓库还保留了一套面向 AI 协作的项目工作流资产。特别感谢**真诚、友善、团结、专业**的 Linuxdo 社区。
 <p>
   <a href="https://linux.do">
     <img src="https://img.shields.io/badge/LinuxDo-community-1f6feb" alt="LinuxDo">
@@ -157,8 +146,8 @@ ProductFlow/
     ROADMAP.md
     ROADMAP.en.md
     assets/
-      productflow-brand-concept.png
-      productflow-mark.svg
+      xingbo-brand.png
+      xingbo-mark.svg
   backend/
     Dockerfile
     pyproject.toml
@@ -171,8 +160,8 @@ ProductFlow/
     nginx.conf
     package.json
     public/
-      productflow-brand-concept.png
-      productflow-mark.svg
+      xingbo-brand.png
+      xingbo-mark.svg
     src/
   .trellis/
     workflow.md
@@ -328,7 +317,7 @@ $tools = Get-Content -LiteralPath "$runtime/tools.json" -Raw | ConvertFrom-Json
 
 ## 模型与供应商配置
 
-ProductFlow 把文本和图片能力分开配置。基础设施配置（数据库、Redis、session、管理员密钥）仍然只从环境变量读取；业务配置可在前端 `/settings` 页面写入数据库并覆盖环境变量默认值。
+星波创坊 把文本和图片能力分开配置。基础设施配置（数据库、Redis、session、管理员密钥）仍然只从环境变量读取；业务配置可在前端 `/settings` 页面写入数据库并覆盖环境变量默认值。
 
 托管任务和公共开发环境强制使用 mock；下述真实供应商配置用于单独管理的试用或部署环境。
 
@@ -342,8 +331,8 @@ ProductFlow 把文本和图片能力分开配置。基础设施配置（数据�
 - `TEXT_PROVIDER_KIND`、`TEXT_API_KEY`、`TEXT_BASE_URL`、`TEXT_BRIEF_MODEL`、`TEXT_COPY_MODEL`、`IMAGE_PROVIDER_KIND`、`IMAGE_API_KEY`、`IMAGE_BASE_URL`、`IMAGE_GENERATE_MODEL`、`IMAGE_RESPONSES_BACKGROUND_ENABLED`、`IMAGE_IMAGES_QUALITY`、`IMAGE_IMAGES_STYLE` 是升级迁移输入。升级后的首次启动会读取这些值并创建 `provider_profiles` / `provider_bindings`；新配置请在 `/settings` 修改。
 - Docker Compose 会把上述 legacy provider 变量传入 backend 和 worker 容器，保证旧 `.env` 中的真实 provider 能参与首次 bootstrap。默认值保持 mock，适合本地开发和无外部 API Key 的部署。
 - 文案用途支持 `mock` 和 `openai`。图片用途支持 `mock`、`openai_responses`、`openai_images`。
-- `openai_responses` 使用 OpenAI Responses `image_generation` 工具，支持参考图输入。ProductFlow 当前的连续生图分支上下文由用户显式选择的基图和参考图决定，不会自动把整段历史图片都传给 provider。
-- `openai_images` 使用 OpenAI Images API 兼容接口，适合直接生成/编辑图片；连续生图由 ProductFlow 显式传入所选基图和参考图，不使用 `previous_response_id`。
+- `openai_responses` 使用 OpenAI Responses `image_generation` 工具，支持参考图输入。星波创坊 当前的连续生图分支上下文由用户显式选择的基图和参考图决定，不会自动把整段历史图片都传给 provider。
+- `openai_images` 使用 OpenAI Images API 兼容接口，适合直接生成/编辑图片；连续生图由 星波创坊 显式传入所选基图和参考图，不使用 `previous_response_id`。
 - 图片尺寸默认值仍可通过 `IMAGE_MAIN_IMAGE_SIZE`、`IMAGE_PROMO_POSTER_SIZE` 提供，并可在 `/settings` 中覆盖。
 - 高级 tool 参数：`IMAGE_TOOL_ALLOWED_FIELDS` 控制前端可展示、后端可持久化并发送给 provider 的 tool 字段；可选默认值还包括 `IMAGE_TOOL_MODEL`、`IMAGE_TOOL_QUALITY`、`IMAGE_TOOL_OUTPUT_FORMAT`、`IMAGE_TOOL_OUTPUT_COMPRESSION`、`IMAGE_TOOL_BACKGROUND`、`IMAGE_TOOL_MODERATION`、`IMAGE_TOOL_ACTION`、`IMAGE_TOOL_INPUT_FIDELITY`、`IMAGE_TOOL_PARTIAL_IMAGES`、`IMAGE_TOOL_N`。
 

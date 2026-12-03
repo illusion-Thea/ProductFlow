@@ -365,7 +365,8 @@ def test_settings_export_includes_migratable_runtime_config_provider_secrets_and
     assert exported.status_code == 200
     payload = exported.json()
     assert payload["metadata"]["schema_version"] == 1
-    assert payload["metadata"]["app"] == "ProductFlow"
+    assert payload["metadata"]["app"] == "星波创坊"
+    assert payload["metadata"]["compatibility"] == "productflow-settings-v1"
     assert payload["metadata"]["app_version"]
     assert payload["runtime_config"]["generation_max_concurrent_tasks"] == 2
     assert payload["runtime_config"]["deletion_enabled"] is True
@@ -406,6 +407,8 @@ def test_settings_import_preview_and_commit_replaces_runtime_and_provider_config
     exported = client.get("/api/settings/export")
     assert exported.status_code == 200
     document = exported.json()
+    # Existing exports retain the old informational brand and remain importable.
+    document["metadata"]["app"] = "ProductFlow"
     imported_profile_id = "11111111-1111-4111-8111-111111111111"
     document["runtime_config"]["generation_max_concurrent_tasks"] = 4
     document["runtime_config"]["deletion_enabled"] = True

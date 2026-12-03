@@ -4,7 +4,7 @@ import { getHelpDocs, getHelpNavGroups } from "./HelpPage";
 
 describe("Chinese help documents", () => {
   it("preserves the Chinese overview and navigation", () => {
-    expect(getHelpDocs()[0].title).toBe("ProductFlow 文档概览");
+    expect(getHelpDocs()[0].title).toBe("星波创坊文档概览");
     expect(getHelpNavGroups()[0].title).toBe("入门");
   });
 

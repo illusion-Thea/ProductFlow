@@ -1,6 +1,8 @@
-# ProductFlow Beginner Tutorial and Reference
+# 星波创坊 Beginner Tutorial and Reference
 
 [中文](USER_GUIDE.md) | English
+
+星波创坊 serves Xiamen Xingbo's cross-border e-commerce team and currently focuses on product images and asset management. The independent image-set trial supports saved inputs, analysis/planning, image generation, copy layouts, version feedback, and downloads; see the [image-set guide](image-sets/DEVELOPMENT.md). Formal batches and account permissions require further implementation or verification. Video generation is not currently available. The application UI is Chinese-only.
 
 The project currently supports desktop browsers only. Use a mouse and keyboard; phone/tablet and mobile adaptation are outside the current support scope.
 
@@ -9,11 +11,11 @@ This document has two parts:
 1. **Beginner tutorial**: minimal jargon, follow the clicks and fields, and generate one usable product image first.
 2. **Reference**: after completing one run, read more about workbench cards, prompt configuration, model settings, and common questions.
 
-The product now provides a **Help** page in the top navigation for quick access to workflows, templates, supported operations, and common troubleshooting. This Markdown document remains as repository text reference and should stay aligned with the in-product help page.
+The product now provides a **Help** page in the left sidebar for quick access to workflows, templates, supported operations, and common troubleshooting. This Markdown document remains as repository text reference and should stay aligned with the in-product help page.
 
 Dedicated synthetic instances also expose prototype/local-composition controls: select a slot/base, save text/layout, preflight, confirm composition, then select a version to preview/download. Edits and local recovery add no model requests and retain previous composites. See the [M1-02 guide](garment/M1-02-VERIFICATION.en.md); ordinary business instances do not expose this verification entry.
 
-The current workbench is the **ProductFlow workbench**: the middle area is a zoomable and draggable node canvas. The right side is a compact sidebar that switches between **Details / Runs / Library / Templates** with a small rail. Normal use does not require understanding the internal DAG. Just remember: product, reference image, copy, and image generation are cards; edges mean "downstream generation refers to upstream data".
+The current workbench is the **星波创坊 workbench**: the middle area is a zoomable and draggable node canvas. The right side is a compact sidebar that switches between **Details / Runs / Library / Templates** with a small rail. Normal use does not require understanding the internal DAG. Just remember: product, reference image, copy, and image generation are cards; edges mean "downstream generation refers to upstream data".
 
 ---
 
@@ -23,7 +25,7 @@ Goal: upload one product image, add a little information, generate copy, then ge
 
 ### 1. Create a Product
 
-1. Click **Products / Workbench** in the top navigation.
+1. Click **Products / Workbench** in the left sidebar.
 2. Click **New product**.
 3. Upload a clear product main image.
 4. Fill in a product name, for example: `cream white commuter tote bag`.
@@ -103,7 +105,7 @@ Copyable rewrite example:
 Make the background cleaner, keep only the laptop and coffee; the bag texture should be clear and the shadow soft.
 ```
 
-Download the image when you are satisfied. If you want to continue fine-tuning iteratively, click **Image chat** in the top navigation. If this image came from Image chat, you can also save it to **Gallery** for centralized browsing later.
+Download the image when you are satisfied. If you want to continue fine-tuning iteratively, click **Image chat** in the left sidebar. If this image came from Image chat, you can also save it to **Gallery** for centralized browsing later.
 
 ### Canvas Basics
 
@@ -126,7 +128,7 @@ Saving a user template stores only reusable node configuration and internal edge
 
 ### 7. Use Iterative Image Generation for Detail Tuning
 
-1. Click **Image chat** in the top navigation.
+1. Click **Image chat** in the left sidebar.
 2. Select a product, or generate freely first.
 3. The first image can be generated directly from a text description. For later edits, first click a completed image in history as the base image.
 4. Request changes conversationally, for example:
@@ -203,7 +205,7 @@ The image-generation card now distinguishes between "generate directly from prod
 
 ## Reference: Prompt Configuration
 
-Open **Settings** in the top navigation and find the **Prompts** group. You can adjust four long-term default prompt templates:
+Open **Settings** in the left sidebar and find the **Prompts** group. You can adjust four long-term default prompt templates:
 
 - `prompt_brief_system`: default prompt for product understanding.
 - `prompt_copy_system`: default prompt for copy generation.
