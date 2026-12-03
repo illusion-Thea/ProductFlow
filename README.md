@@ -98,7 +98,7 @@ M1-02 在同一隔离原型中增加 Pillow 本地成品、文字/布局/字体�
 
 - 后端：Python 3.12、FastAPI、SQLAlchemy、Alembic、Dramatiq、Redis、PostgreSQL、Pillow、OpenAI Python SDK。
 - 前端：React 19、Vite、TypeScript、React Router、TanStack Query、Tailwind CSS 4。
-- 本地开发入口：根目录 `justfile`；无 `just` 时可直接执行下文列出的原始命令。
+- 本地开发入口：已登记的运行环境；具体命令见下文和环境隔离说明。
 - 文档：`docs/PRD.md`、`docs/USER_GUIDE.md`、`docs/ARCHITECTURE.md`、`docs/ARCHITECTURE_HEALTH_REVIEW.md`、`docs/ROADMAP.md`、`CHANGELOG.md`。
 
 ## 开源依赖与致谢

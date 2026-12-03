@@ -29,6 +29,8 @@ python scripts/environment.py --state-root C:/ProductFlowRuntime install-control
 
 控制程序必须来自干净且已提交的源码。安装会在状态目录保留该提交的控制代码和冻结依赖，后续后台进程从此启动，避免清理任务工作区时删除控制程序。更新控制代码后重新安装；已有服务继续使用原控制版本，正常停止后再启动即可采用新版本。
 
+根工作区的 main 保存正式版本，公共 dev 使用登记的 develop 快照，任务在各自分支开发；它们可以处于不同提交。判断实际运行版本应查看 `status` 的 `source_sha` 和 `code_root`，不要从终端当前目录或本地分支名称推断。启动不执行 git pull，也不代替合并后的更新流程。已有实例存活时，重复启动仍检查登记源码 SHA、任务分支和公共源码干净状态；发现漂移时报错并保留现有进程。
+
 之后读取本机工具配置并调用安装入口：
 
 ```powershell
@@ -44,7 +46,9 @@ $tools = Get-Content -LiteralPath "$runtime/tools.json" -Raw | ConvertFrom-Json
 
 `Run-ProductFlow.ps1 -StateRoot <目录> -Action start -Environment <ID>` 是同一入口的 PowerShell 包装。`list` 可查看已登记状态，`dependencies` 只启动并核验专用 mock PostgreSQL。任务提交变化后，停止本任务服务，再执行 `rebind`、必要的 `prepare` / `migrate`、`start`。启动本身不执行迁移。
 
-`start --foreground` 将各服务日志同时输出到当前终端；Ctrl+C 请求同样的空闲停止，仍有任务时保留服务。后台运行仍完整捕获各子进程 stdout/stderr；用 `status` 返回的日志目录读取或跟踪文件。旧 `with_dev_env.sh`、无环境参数的 `backend-run/backend-worker/web-dev` 已拒绝执行。`just` 不再自动加载 dotenv；新 recipes 为 `runtime-start/runtime-stop/runtime-status <state_root> <environment>`、`backend-migrate <state_root> <environment>`。直接运行未登记的 Python/Vite 服务不属于受支持的本机环境管理入口。
+`start --foreground` 将各服务日志同时输出到当前终端；Ctrl+C 请求同样的空闲停止，仍有任务时保留服务。后台运行仍完整捕获各子进程 stdout/stderr；用 `status` 返回的日志目录读取或跟踪文件。旧 `with_dev_env.sh`、无环境参数的 `backend-run/backend-worker/web-dev`，以及本机 `backend-run-prod/backend-worker-prod/backend-migrate-prod/web-preview-prod` 均拒绝执行。`just` 不再自动加载 dotenv；新 recipes 为 `runtime-start/runtime-stop/runtime-status <state_root> <environment>`、`backend-migrate <state_root> <environment>`。
+
+本版本的后端缺少受管或验证契约时，在读取 dotenv 前拒绝 development/verification 启动。离线单测显式使用 `APP_ENV=test`；独立 Compose 部署显式传入 `APP_ENV=production`，不由本机快捷命令代替。Vite 开发和 preview 服务均要求登记契约，正常静态构建不受影响。旧 Git 检出仍包含当时的代码，不能据此承诺同一 Windows 账号无法手工运行历史版本；本机入口必须指向已安装控制器，历史配置仅供恢复，禁止作为开发配置自动加载。
 
 ## 首次迁入公共开发数据
 

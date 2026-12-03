@@ -29,7 +29,7 @@ React/Vite web
 
 生产更新入口是 `just release`，底层调用 `scripts/release.sh` 执行 Compose 配置校验、停止 legacy user-level systemd 服务（`productflow-backend.service`、`productflow-worker.service`、`productflow-web.service`，用于释放旧发布占用的 29280/29281 端口）、`docker compose up -d --build --remove-orphans` 和 HTTP health checks。`just release-dry-run` 只做配置校验与计划输出，不停止旧服务、不构建、不启动容器。普通更新不会删除 Docker volumes。
 
-本地热重载开发仍由根目录 `justfile` 驱动：可以只启动 `productflow-postgres` 与 `productflow-redis`，API、worker、前端分别由 `just backend-run`、`just backend-worker`、`just web-dev` 启动。开发环境使用 `.env.dev` 中的 `STORAGE_ROOT=./backend/storage-dev`，与生产 Compose storage 隔离；不要通过 shell-sourcing 生产 `.env` 来启动本地开发进程。
+本机开发由[环境管理入口](agents/environment-isolation.md)启动同一登记环境的 API、worker 和前端。公共 develop 绑定固定提交；并行任务各自使用独立 mock 数据库账号、Redis、存储和端口。配置按进程显式注入，不补读工作区 `.env` / `.env.dev`。Compose 自托管部署保持独立入口。
 
 ## 2. 后端分层
 

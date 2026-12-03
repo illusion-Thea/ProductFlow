@@ -96,8 +96,8 @@ Use the root `justfile` where possible so local env loading and ports match the 
 - `STORAGE_HOST_PATH` is host-only Compose interpolation for production bind mounts. When unset, `/app/storage` is backed
   by the named volume `productflow-storage`; when set, it may point at an existing host directory such as
   `/home/cot/ProductFlow-release/shared/storage` for old systemd production storage reuse.
-- Local hot-reload development must stay isolated on `.env.dev` / `STORAGE_ROOT=./backend/storage-dev`; do not depend on
-  shell-sourcing production `.env` for development commands.
+- Local development uses the registered mock runtime described in [Managed Runtime](runtime-environments.md).
+  Its launcher supplies per-process variables and storage; it does not source `.env` or `.env.dev`.
 - Web self-host runtime must serve Vite build output as static files and proxy same-origin `/api/*` to the backend service.
 - Runtime must not require host `uv`, `pnpm`, or `just`; those tools are only for local development.
 

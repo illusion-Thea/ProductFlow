@@ -28,6 +28,12 @@ production and unregistered historical instances are outside automatic managemen
   counts and storage hashes. Successful adoption records the same deployment evidence and cleanup as later updates.
 - Public source is clean and pinned. Task previews may be dirty and log that fact. Installed control code and
   its interpreter live outside disposable worktrees. Preserve the previous interpreter during an update.
+  `start` validates source identity even when reusing a live supervisor; changed HEAD/branch or dirty public code
+  raises `Refused` without stopping or starting services. It never fetches or implicitly deploys a newer commit.
+- Without `PF_RUNTIME_CONTRACT` or `M101_MANIFEST`, backend settings require an explicit process-level
+  `APP_ENV=production` or `APP_ENV=test` before any dotenv read. Development/verification defaults fail closed.
+  Pytest selects test configuration explicitly and ignores workspace dotenv. Compose supplies production mode itself; local `*-prod` recipes
+  are retired. Vite serve, including preview, requires a runtime contract; production builds stay available.
 - Development authorization covers new task mock resources. Promotion still needs current exact PR/head/base
   approval. Wait up to 600 seconds without disabling the old API; pin backup/migration; retain later updates.
   For separate remote freeze/PR rulesets, temporarily remove only develop from the shared freeze's explicit include
@@ -50,6 +56,8 @@ production and unregistered historical instances are outside automatic managemen
 | --- | --- |
 | Ambient DB/provider/VITE variables or workspace dotenv | Not inherited/read by managed children |
 | Wrong role, source SHA, port, DB marker or storage | Refuse; no fallback environment |
+| Repeated start after source drift while supervisor is alive | Refuse; retain the running services |
+| Unregistered development/verification or Vite preview | Reject before dotenv/server startup |
 | Enabled real provider in managed DB | Refuse; no paid fallback or silent config rewrite |
 | Busy work / unknown outcome / local recovery decision | Keep old service, bounded wait then report |
 | Missing/incompatible/destructive migration evidence | Stop before public migration |
@@ -69,6 +77,9 @@ production and unregistered historical instances are outside automatic managemen
 - `tests/runtime_env`: injection boundaries, source/resource drift, signatures and merge tree/parent binding,
   migration evidence, backup ordering, busy stop, freeze restoration and actual Git cleanup with retained evidence.
 - `backend/tests/test_managed_runtime.py`: no dotenv fallback, mismatch rejection, mock-only providers and logging.
+  Include missing-contract rejection before dotenv loading and explicit offline-test/Compose configuration.
+- `tests/runtime_env/test_contracts.py`: live-instance reuse validates real Git HEAD, branch and public dirty state;
+  unchanged repeated start leaves the same run active without restarting dependencies.
 - `web/verification.config.test.mjs`: frontend credential/proxy/source/cache validation.
 - Opt-in `tests/runtime_env/native_probe.py`: new PostgreSQL/Redis fixtures, cross-DB/DDL/ACL denials, concurrent
   mock completion, busy stop, dump restore/count/hash checks and owned process shutdown. No real model calls.

@@ -19,7 +19,7 @@ from git_governance.policy import Refused
 from runtime_env.cleanup import archive_evidence, register_artifacts, verify_clean_worktree
 from runtime_env.configuration import child_environment
 from runtime_env.logs import ProcessLog, expire_logs, redact
-from runtime_env.services import alive, process_birth, request_stop, stop_signals
+from runtime_env.services import alive, process_birth, request_stop, start, stop_signals
 from runtime_env.state import contained, git, lock, system_environment
 from support import fixture
 
@@ -82,6 +82,45 @@ class Contracts(unittest.TestCase):
         git(self.code, "commit", "-m", "test: change")
         with self.assertRaises(Refused):
             self.registry.code(self.value)
+
+    def running_record(self):
+        return {"pid": os.getpid(), "birth": process_birth(os.getpid()), "run": "test", "state": "running",
+                "source_sha": self.value["source_sha"]}
+
+    def test_repeated_start_rejects_changed_head_without_touching_services(self):
+        (self.code / "new.txt").write_text("new")
+        git(self.code, "add", ".")
+        git(self.code, "commit", "-m", "test: change")
+        with patch("runtime_env.services.runtime_record", return_value=self.running_record()), \
+                patch("runtime_env.services.start_cluster") as cluster, \
+                self.assertRaisesRegex(Refused, "SHA changed"):
+            start(self.registry, self.value)
+        cluster.assert_not_called()
+
+    def test_repeated_start_rejects_dirty_public_code(self):
+        self.value["kind"] = "develop"
+        git(self.code, "switch", "--detach")
+        (self.code / "backend/src/productflow_backend/config.py").write_text("changed\n")
+        with patch("runtime_env.services.runtime_record", return_value=self.running_record()), \
+                patch("runtime_env.services.start_cluster") as cluster, \
+                self.assertRaisesRegex(Refused, "must be clean"):
+            start(self.registry, self.value)
+        cluster.assert_not_called()
+
+    def test_repeated_start_rejects_switched_task_branch(self):
+        git(self.code, "switch", "-c", "feat/other")
+        with patch("runtime_env.services.runtime_record", return_value=self.running_record()), \
+                self.assertRaisesRegex(Refused, "branch changed"):
+            start(self.registry, self.value)
+
+    def test_repeated_start_keeps_unchanged_instance_running(self):
+        record = self.running_record()
+        with patch("runtime_env.services.runtime_record", return_value=record), \
+                patch("runtime_env.services.start_cluster") as cluster:
+            result = start(self.registry, self.value)
+        self.assertEqual(result["state"], "running")
+        self.assertEqual(result["source_sha"], self.value["source_sha"])
+        cluster.assert_not_called()
 
     def test_resource_identity_cannot_be_swapped(self):
         self.value["database"]["app"] = "pf_" + "b" * 12 + "_app"
