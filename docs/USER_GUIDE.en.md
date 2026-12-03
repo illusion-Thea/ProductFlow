@@ -148,6 +148,10 @@ Image chat provides the following actions:
 
 Image chat results can be saved to **Gallery**. The gallery keeps image source, prompt, size, and model information, and provides a download entrypoint.
 
+The gallery shows complete images in four columns, reducing the column count in narrower desktop windows. Click a card, or focus it with Tab and press Enter/Space, to view the full image, prompt, source session, and saved time. **Download original** retrieves that image version. Press Escape or the close button to return to browsing.
+
+The **Saved date** control at the upper right filters by the date an image was saved to the gallery. Selecting both dates refreshes automatically and includes both days in Beijing time. Clear the range to show all images; an empty result is indicated explicitly.
+
 Good gallery candidates:
 
 - Backgrounds or compositions that may be reused later but should not be attached to a product yet.

@@ -4,6 +4,11 @@
 
 > Actual database, ORM, migration, and query patterns used by ProductFlow.
 
+Local development and task resource ownership now follows [Managed Runtime](./runtime-environments.md).
+Use the explicit registry and dedicated mock cluster with per-database application/migration roles. Startup verifies
+database identity and Alembic revision; migration is separate. Existing `.env.dev` examples do not authorize a database
+connection, schema change, data copy or use of the reserved/trial databases.
+
 ## Scenario: Confirmed garment production records (planned)
 
 ### 1. Scope / Trigger
@@ -235,6 +240,62 @@ failed runs/nodes on inactive workflows do not affect product state.
 
 Keep the response shape unchanged. If product state semantics change, update both `derive_product_state(...)` and the SQL
 status filter together, then add a query behavior test. Do not reintroduce full-table product loads for list pages.
+
+### Gallery saved-date query contract
+
+#### 1. Scope / Trigger
+
+Changes to gallery listing, date filtering or saved-time display. This is browsing saved gallery entries; filtering
+does not change source assets, generation timestamps, feedback or download state.
+
+#### 2. Signatures
+
+- `GET /api/gallery?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+- `application.gallery.list_gallery_entries(session, *, start_date: date | None = None, end_date: date | None = None)`
+- `api.listGalleryEntries(range?: GalleryDateRange, signal?: AbortSignal)`
+- SQL owner: `ImageGalleryEntry.created_at`; response remains `{ items: GalleryEntry[] }` in descending saved-time order.
+
+#### 3. Contracts
+
+Omit both dates for the full list. Supply both for an inclusive calendar-date range in Beijing (UTC+08:00).
+Application code converts it to a UTC half-open interval `[start midnight, day after end midnight)` and filters in SQL
+before materializing entries. Keep eager loading, existing authentication, metadata and download URLs.
+No schema or environment changes are required. New dates do not depend on browser, server or database local timezone.
+
+The frontend uses `['gallery', range ?? null]`; writes still invalidate the `['gallery']` prefix. A completed
+`DatePicker.RangePicker` selection automatically queries, and clearing restores all items. New range requests must not
+display the previous range's results. Gallery saved-time labels use `Asia/Shanghai`; legacy timestamps without a timezone
+are UTC. The Chinese-only UI uses shared translation helpers.
+
+#### 4. Validation & Error Matrix
+
+| Input | Result |
+| --- | --- |
+| Neither date | 200, full list |
+| Same start/end date | 200, that entire Beijing day |
+| Valid range without matches | 200, empty items |
+| Only one date | 400, both dates required |
+| Start later than end | 400, invalid order |
+| Unrepresentable UTC boundary or day after end | 400, unsupported date range |
+| Invalid date | FastAPI 422, normalized by the frontend API helper |
+| Missing required session | Existing authentication rejection |
+
+#### 5. Good/Base/Bad Cases
+
+Base: unfiltered clients retain the old response. Good: December 1 includes November 30 at 16:00 UTC and excludes
+December 1 at 16:00 UTC. Bad: filtering on asset creation or converting a local browser midnight to UTC.
+
+#### 6. Tests Required
+
+`backend/tests/test_gallery.py` covers inclusive boundaries, fractional final seconds, same-day ranges, save-vs-generation
+timestamps, invalid/missing dates, unfiltered compatibility and auth. `web/src/lib/galleryApi.test.ts` covers exact date
+query parameters, credentials and cancellation. `web/src/pages/gallery/helpers.test.ts` covers Beijing display and legacy
+UTC timestamps. Browser checks cover date selection/clearing, request errors/retry, both empty states and themes.
+
+#### 7. Wrong vs Correct
+
+Wrong: `DATE(created_at)` using the database session timezone, or filtering only loaded thumbnails in JavaScript.
+Correct: compare `created_at >= start_utc` and `created_at < end_exclusive_utc` in SQL and return the selected list.
 
 ### Runtime settings registry
 

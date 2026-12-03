@@ -48,7 +48,9 @@ M1-02 在同一隔离原型中增加 Pillow 本地成品、文字/布局/字体�
 ### 画廊
 
 - `/gallery` 集中保存文/图生图结果。
-- 条目保留来源会话、关联商品、提示词、尺寸、模型和下载入口。
+- 以四列图片卡片浏览，随桌面窗口宽度调整列数；图片完整展示，支持亮暗主题和键盘打开大图。
+- 用“保存日期”选择范围后自动筛选，包含北京时间的起止两天；清除日期恢复全部图片。
+- 大图详情保留来源会话、完整提示词、实际/请求尺寸、模型、保存时间、供应商备注和原图下载入口。
 
 ### 配置与运行
 
@@ -289,7 +291,7 @@ docker compose down -v
 
 ## 本地开发路径
 
-修改代码并使用热重载开发时，使用本地开发路径。
+修改代码或并行开发时，使用[本机环境隔离入口](docs/agents/environment-isolation.md)。先登记任务环境，再启动同一环境的 API、worker 和前端。
 
 ### 1. 准备工具
 
@@ -299,92 +301,36 @@ docker compose down -v
 - `uv`
 - Node.js 20+ 或兼容版本
 - `pnpm`
-- Docker / Docker Compose
+- 本机 PostgreSQL 和 Redis 可执行文件（Compose 部署是另一条路径）
 - `just`（可选；下文同时列出原始命令）
 
-### 2. 复制环境变量
+### 2. 登记本机工具和环境
 
-```bash
-cp .env.example .env
-cp .env.dev.example .env.dev
-cp web/.env.example web/.env
+按[初始化步骤](docs/agents/environment-isolation.md#初始化与日常命令)配置独立的状态目录、工具路径和 mock PostgreSQL 实例，安装已提交的控制程序。每个任务从空库开始，使用独立数据库账号、Redis、存储和端口；启动器生成不同的登录、设置解锁和 session 凭据。托管进程不补读 `.env` / `.env.dev`，前端不获得后端密钥。
+
+### 3. 安装依赖、迁移、启动
+
+以下命令在完成初始化后运行，路径和环境 ID 使用自己的登记值：
+
+```powershell
+$runtime = 'C:/ProductFlowRuntime'
+$tools = Get-Content -LiteralPath "$runtime/tools.json" -Raw | ConvertFrom-Json
+& $tools.controller_python $tools.controller_entry --state-root $runtime create example --code-root C:/Code/ProductFlow-example
+& $tools.controller_python $tools.controller_entry --state-root $runtime prepare example
+& $tools.controller_python $tools.controller_entry --state-root $runtime migrate example
+& $tools.controller_python $tools.controller_entry --state-root $runtime start example
+& $tools.controller_python $tools.controller_entry --state-root $runtime status example
 ```
 
-`.env.example` 的 `DATABASE_URL` / `REDIS_URL` 面向 Compose 容器网络；本地热重载开发命令会通过 `.env.dev` 使用宿主机 `localhost:${POSTGRES_HOST_PORT:-15432}` 和 `localhost:${REDIS_HOST_PORT:-16379}`。至少需要把 `.env` / `.env.dev` 中的这些值改成自己的随机值：
+`prepare` 使用冻结的 uv/pnpm lockfile；`migrate` 只操作选定任务库；`start` 校验 schema、身份和端口后同时启动服务，不自动迁移。查看 `status` 返回的 Web 地址、服务状态和独立日志目录。API `/healthz` 应返回 `{"status":"ok"}`。
 
-- `ADMIN_ACCESS_KEY`：登录后台使用的管理员密钥；密钥本身只从环境变量读取，不写入数据库。
-- `SETTINGS_ACCESS_TOKEN`：配置页二次解锁令牌，必须与登录密钥分开。
-- `SESSION_SECRET`：签名 session cookie 的长随机字符串。
-- `POSTGRES_PASSWORD`：本地 PostgreSQL 密码，同时保持 `.env.dev` 的 `DATABASE_URL` 中密码一致。
-
-`.env.dev.example` 使用开发端口、Redis DB 1 和 `backend/storage-dev`，数据库名与默认 `docker-compose.yml` 保持一致。使用单独开发数据库时，需要先在 PostgreSQL 中创建对应数据库，再调整 `.env.dev` 的 `DATABASE_URL`。本地开发 storage 与生产 Compose 隔离：`just backend-run` / `just backend-worker` 及对应原始命令会读取 `.env.dev` 中的 `STORAGE_ROOT=./backend/storage-dev`。避免通过 `source .env` 或生产 `STORAGE_HOST_PATH` 启动开发进程。
-
-### 3. 仅启动开发依赖
-
-本地热重载开发只用 Compose 启动 PostgreSQL 和 Redis；API、worker 和 Web 由下一步的本机命令启动。完整自托管栈使用上文的 `docker compose up -d --build`。
-
-```bash
-docker compose up -d productflow-postgres productflow-redis
-```
-
-### 4. 安装依赖并迁移数据库
-
-使用 `just`：
-
-```bash
-just backend-install
-just web-install
-just backend-migrate
-```
-
-无 `just` 时：
-
-```bash
-uv sync --directory backend --extra dev
-pnpm --dir web install
-bash scripts/with_dev_env.sh uv run --directory backend alembic upgrade head
-```
-
-### 5. 启动后端、worker 和前端
-
-开三个终端分别运行。使用 `just`：
-
-```bash
-just backend-run
-just backend-worker
-just web-dev
-```
-
-无 `just` 时：
-
-```bash
-bash scripts/with_dev_env.sh bash -lc 'uv run --directory backend uvicorn productflow_backend.main:app --reload --host 0.0.0.0 --port "${APP_PORT:-29282}"'
-bash scripts/with_dev_env.sh uv run --directory backend dramatiq --processes 2 --threads 4 productflow_backend.workers
-bash scripts/with_dev_env.sh bash -lc 'web_port="${WEB_PORT:-29283}"; api_target="${VITE_DEV_PROXY_TARGET:-http://127.0.0.1:${APP_PORT:-29282}}"; VITE_API_BASE_URL= VITE_DEV_PROXY_TARGET="$api_target" pnpm --dir web dev -- --host 0.0.0.0 --port "$web_port" --strictPort'
-```
-
-默认开发端口来自 `.env.dev.example`：
-
-- API：`http://localhost:29282`
-- Web：`http://localhost:29283`
-
-打开 Web 页面后使用 `ADMIN_ACCESS_KEY` 登录。顶部导航提供 **商品/工作台**、**文/图生图**、**画廊**、**帮助** 和 **配置**。
-
-### 6. 开发健康检查
-
-```bash
-curl http://127.0.0.1:29282/healthz
-```
-
-预期返回：
-
-```json
-{"status":"ok"}
-```
+日常也可使用 `Run-ProductFlow.ps1 -StateRoot <runtime> -Action start -Environment <id>`。公共 develop 经精确批准的 PR 合并后自动更新；首次迁入现有开发数据和兼容性不明确的迁移按[操作规则](docs/agents/environment-isolation.md)处理。旧无环境参数的 dotenv 启动 recipes 已停用。
 
 ## 模型与供应商配置
 
 ProductFlow 把文本和图片能力分开配置。基础设施配置（数据库、Redis、session、管理员密钥）仍然只从环境变量读取；业务配置可在前端 `/settings` 页面写入数据库并覆盖环境变量默认值。
+
+托管任务和公共开发环境强制使用 mock；下述真实供应商配置用于单独管理的试用或部署环境。
 
 登录门禁 `admin_access_required` 默认开启。普通工作台和私有 API 需要 `ADMIN_ACCESS_KEY` 登录。二次解锁 `/settings` 后可关闭该开关，让普通工作台/API 免登录访问。`ADMIN_ACCESS_KEY` 仍必须保留在环境变量中，作为重新开启登录后的管理员入口。`SETTINGS_ACCESS_TOKEN` 始终独立保护配置页读取和写入。
 
@@ -417,11 +363,11 @@ ProductFlow 把文本和图片能力分开配置。基础设施配置（数据�
 |---|---|---|
 | 安装后端依赖 | `just backend-install` | `uv sync --directory backend --extra dev` |
 | 安装前端依赖 | `just web-install` | `pnpm --dir web install` |
-| 应用开发库迁移 | `just backend-migrate` | `bash scripts/with_dev_env.sh uv run --directory backend alembic upgrade head` |
-| 启动开发 API | `just backend-run` | `bash scripts/with_dev_env.sh bash -lc 'uv run --directory backend uvicorn productflow_backend.main:app --reload --host 0.0.0.0 --port "${APP_PORT:-29282}"'` |
-| 启动 Dramatiq worker | `just backend-worker` | `bash scripts/with_dev_env.sh uv run --directory backend dramatiq --processes 2 --threads 4 productflow_backend.workers` |
+| 应用任务库迁移 | `just backend-migrate <runtime> <id>` | `python scripts/environment.py --state-root <runtime> migrate <id>` |
+| 启动开发 API、worker、Vite | `just runtime-start <runtime> <id>` | `Run-ProductFlow.ps1 -StateRoot <runtime> -Action start -Environment <id>` |
+| 查看已登记环境状态 | `just runtime-status <runtime> <id>` | `python scripts/environment.py --state-root <runtime> status <id>` |
 | 运行 backend pytest | `just backend-test` | `uv run --directory backend pytest` |
-| 启动 Vite 开发服务器 | `just web-dev` | `bash scripts/with_dev_env.sh bash -lc 'web_port="${WEB_PORT:-29283}"; api_target="${VITE_DEV_PROXY_TARGET:-http://127.0.0.1:${APP_PORT:-29282}}"; VITE_API_BASE_URL= VITE_DEV_PROXY_TARGET="$api_target" pnpm --dir web dev -- --host 0.0.0.0 --port "$web_port" --strictPort'` |
+| 停止任务服务 | `just runtime-stop <runtime> <id>` | `Run-ProductFlow.ps1 -StateRoot <runtime> -Action stop -Environment <id>` |
 | 运行前端 lint | 无 just 包装 | `pnpm --dir web lint` |
 | 运行前端单测 | 无 just 包装 | `pnpm --dir web test:run` |
 | TypeScript 检查 + Vite build | `just web-build` | `pnpm --dir web build` |

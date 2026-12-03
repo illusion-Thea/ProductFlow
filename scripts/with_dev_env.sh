@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
-repo_root="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$repo_root"
-if [[ -f "$repo_root/.env.dev" ]]; then
-  set -a
-  . "$repo_root/.env.dev"
-  set +a
-fi
-exec "$@"
+printf '%s\n' 'Legacy dotenv startup is disabled. Use Run-ProductFlow.ps1 or scripts/environment.py with an explicit state root and environment ID.' >&2
+exit 2

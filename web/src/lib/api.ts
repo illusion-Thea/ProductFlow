@@ -27,6 +27,7 @@ import type {
   CopySetUpdateRequest,
   DuplicateWorkflowNodeGroupInput,
   GalleryEntry,
+  GalleryDateRange,
   GalleryEntryListResponse,
   GenerationQueueOverview,
   CreateUserTemplateGroupInput,
@@ -698,8 +699,9 @@ export const api = {
       body: JSON.stringify(input),
     });
   },
-  listGalleryEntries(): Promise<GalleryEntryListResponse> {
-    return request("/api/gallery");
+  listGalleryEntries(range?: GalleryDateRange, signal?: AbortSignal): Promise<GalleryEntryListResponse> {
+    const params = range ? new URLSearchParams({ start_date: range.start_date, end_date: range.end_date }) : null;
+    return request(`/api/gallery${params ? `?${params}` : ""}`, { signal });
   },
   saveGalleryEntry(imageSessionAssetId: string): Promise<GalleryEntry> {
     return request("/api/gallery", {

@@ -567,6 +567,11 @@ export interface GalleryEntry {
   created_at: string;
 }
 
+export interface GalleryDateRange {
+  start_date: string;
+  end_date: string;
+}
+
 export interface GalleryEntryListResponse {
   items: GalleryEntry[];
 }
