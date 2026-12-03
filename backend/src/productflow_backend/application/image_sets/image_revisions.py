@@ -27,6 +27,7 @@ from productflow_backend.application.image_sets.revision_sources import (
 from productflow_backend.config import get_settings
 from productflow_backend.domain.composition import CompositionError
 from productflow_backend.domain.errors import BusinessValidationError, NotFoundError
+from productflow_backend.domain.image_set_native import native_prompt
 from productflow_backend.domain.model_execution import ExecutionConflict, canonical_hash, require_version
 from productflow_backend.infrastructure.db.base import new_id
 from productflow_backend.infrastructure.db.execution_models import ExecutionAttempt, ExecutionOperation
@@ -63,6 +64,7 @@ def create_draft(session: Session, root_id: str, composite_id: str) -> ImageSetI
     selected = pool if len(pool) + 1 <= maximum else pool[:1]
     draft = ImageSetImageRevisionDraft(
         image_set_id=root_id, source_composite_id=parent.id, prompt=inputs["user_prompt"],
+        copy_override=inputs.get("copy"),
         selected_asset_ids_json=[asset["id"] for asset in selected],
     )
     session.add(draft)
@@ -81,10 +83,14 @@ def lock_draft(session: Session, root_id: str, draft_id: str, version: int) -> I
 
 
 def update_draft(session: Session, root_id: str, draft_id: str, version: int,
-                 prompt: str, asset_ids: list[str]) -> ImageSetImageRevisionDraft:
+                 prompt: str, asset_ids: list[str], copy: str | None = None) -> ImageSetImageRevisionDraft:
     draft = lock_draft(session, root_id, draft_id, version)
     inherited = inherited_inputs(session, get_composite(session, root_id, draft.source_composite_id))
     chosen = selected_evidence(inherited["evidence_pool"], asset_ids)
+    if copy is not None:
+        if inherited.get("render_mode") != "native":
+            raise BusinessValidationError("旧版分层图片请使用本地编辑文案，不在画面修订中改字")
+        draft.copy_override = copy
     draft.prompt, draft.selected_asset_ids_json = prompt, [asset["id"] for asset in chosen]
     draft.preflight_input_sha256, draft.preflight_result_json = None, None
     draft.row_version += 1
@@ -107,6 +113,7 @@ def draft_response(session: Session, draft: ImageSetImageRevisionDraft) -> dict:
         "id": draft.id, "image_set_id": draft.image_set_id, "source_composite": composite_response(session, parent),
         "source_base_url": f"/api/image-sets/{draft.image_set_id}/composites/{parent.id}/base",
         "row_version": draft.row_version, "prompt": draft.prompt, "assets": assets,
+        "copy": draft.copy_override,
         "selected_asset_ids": draft.selected_asset_ids_json,
         "input_max_count": provider["limits"]["image_input_max_count"],
         "model": provider["model"], "is_mock": provider["transport_kind"] == "stub",
@@ -126,17 +133,30 @@ def draft_snapshot(session: Session, draft: ImageSetImageRevisionDraft) -> dict:
     generation = get_generation(session, draft.image_set_id, parent.image_set_generation_id)
     provider = snapshot_image_set_provider(session)
     assets = selected_evidence(inherited["evidence_pool"], draft.selected_asset_ids_json)
-    width, height = (inherited["composition"]["output_spec"][key] for key in ("width", "height"))
-    return {
+    native = inherited.get("render_mode") == "native"
+    spec = inherited["output_spec"] if native else inherited["composition"]["output_spec"]
+    width, height = (spec[key] for key in ("width", "height"))
+    snapshot = {
         **inherited, "schema_version": 2, "source_kind": "image_set", "image_set_id": draft.image_set_id,
         "source_generation_id": generation.id, "source_generation_item_id": position.id,
         "creates_new_round": generation.cancel_requested_at is not None, "plan_version_id": generation.plan_version_id,
         "kind": position.snapshot_json["kind"], "number": position.snapshot_json["number"],
         "purpose": position.snapshot_json["purpose"], "width": width, "height": height, "size": f"{width}x{height}",
         "provider": provider, "assets": assets, "selected_asset_ids": [asset["id"] for asset in assets],
-        "user_prompt": draft.prompt, "base_prompt": REVISION_INSTRUCTIONS + draft.prompt + "\n可读留白："
-        + inherited["composition"]["parameters"].get("negative_space", ""),
+        "user_prompt": draft.prompt,
     }
+    if native:
+        snapshot["copy"] = draft.copy_override if draft.copy_override is not None else inherited["copy"]
+        if snapshot["kind"] == "white" and snapshot["copy"].strip():
+            raise BusinessValidationError("白底图不添加文案，请清空文案后确认")
+        snapshot["base_prompt"] = native_prompt(
+            kind=snapshot["kind"], language=snapshot["language"], copy=snapshot["copy"],
+            prompt=draft.prompt, style_brief=inherited["style_brief"], revision=True,
+        )
+    else:
+        snapshot["base_prompt"] = (REVISION_INSTRUCTIONS + draft.prompt + "\n可读留白："
+                                   + inherited["composition"]["parameters"].get("negative_space", ""))
+    return snapshot
 
 
 def prepare_draft(session: Session, root_id: str, draft_id: str, version: int) -> dict:
@@ -156,6 +176,8 @@ def prepare_draft(session: Session, root_id: str, draft_id: str, version: int) -
     result = {"snapshot": snapshot, "input_sha256": canonical_hash(snapshot), "ready": True, "diagnostics": [],
               "model": provider["model"], "is_mock": provider["transport_kind"] == "stub",
               "input_count": len(snapshot["assets"]) + 1, "request_count": 1}
+    if snapshot.get("render_mode") == "native":
+        return result
     try:
         result["layout_report"] = preflight_overlay(snapshot["composition"], read_font(snapshot["composition"]))
     except CompositionError as exc:

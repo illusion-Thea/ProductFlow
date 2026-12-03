@@ -79,16 +79,20 @@ def get_composite(session: Session, root_id: str, composite_id: str) -> Composit
 
 def composite_response(session: Session, row: CompositeVersion) -> dict:
     artifact = session.get(ExecutionArtifact, row.artifact_id)
-    text = session.get(TextLayerVersion, row.text_layer_version_id)
-    layout = session.get(LayoutVersion, row.layout_version_id)
+    native = row.render_mode == "native"
+    text = session.get(TextLayerVersion, row.text_layer_version_id) if not native else None
+    layout = session.get(LayoutVersion, row.layout_version_id) if not native else None
     feedback = session.get(ImageSetFeedbackState, row.id)
     base, image_request = image_operation(session, row)
+    snapshot = image_request.input_snapshot_json
     prefix = f"/api/image-sets/{row.image_set_id}/composites/{row.id}"
     return {
         "id": row.id, "item_id": row.image_set_item_id, "generation_id": row.image_set_generation_id,
         "generation_item_id": row.image_set_generation_item_id, "version_no": row.version_no,
-        "created_at": row.created_at, "copy": text.source_copy_json["content"]["text"],
-        "layout": layout.resolved_params_json, "language": next(
+        "created_at": row.created_at, "render_mode": row.render_mode,
+        "copy": snapshot["copy"] if native else text.source_copy_json["content"]["text"],
+        "layout": None if native else layout.resolved_params_json,
+        "language": snapshot["language"] if native else next(
             language for language, value in COPY_LANGUAGES.items() if value == text.content_language),
         "width": artifact.width, "height": artifact.height, "byte_size": artifact.byte_size,
         "sha256": row.output_sha256, "is_late": artifact.is_late,
@@ -97,7 +101,7 @@ def composite_response(session: Session, row: CompositeVersion) -> dict:
         "feedback_version": feedback.row_version if feedback else 0,
         "feedback_actor": feedback.actor_label if feedback else None,
         "feedback_updated_at": feedback.updated_at if feedback else None,
-        "prompt": editable_prompt(image_request.input_snapshot_json), "base_artifact_id": base.id,
+        "prompt": editable_prompt(snapshot), "base_artifact_id": None if native else base.id,
     }
 
 
@@ -140,9 +144,13 @@ def generation_response(session: Session, root_id: str, generation_id: str, *, s
             value["current_feedback_version"] = current_feedback.row_version if current_feedback else 0
         else:
             snapshot = position.snapshot_json
+            native = snapshot.get("render_mode") == "native"
             value.update(item_id=item.id, kind=item.kind, number=item.number, width=snapshot["width"],
-                         height=snapshot["height"], purpose=snapshot["purpose"], copy=snapshot["composition"]["copy"],
-                         prompt=editable_prompt(snapshot), layout=snapshot["composition"]["parameters"],
+                         height=snapshot["height"], purpose=snapshot["purpose"],
+                         render_mode="native" if native else "local_overlay",
+                         copy=snapshot["copy"] if native else snapshot["composition"]["copy"],
+                         prompt=editable_prompt(snapshot),
+                         layout=None if native else snapshot["composition"]["parameters"],
                          composite=composite_response(session, composite) if composite else None,
                          current_composite=composite_response(session, session.get(CompositeVersion, current_id))
                          if current_id else None)

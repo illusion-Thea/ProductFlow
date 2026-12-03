@@ -59,16 +59,22 @@ def main() -> None:
     else:
         import dramatiq
 
+        from productflow_backend import image_set_worker
         from productflow_backend.application.execution.recovery import scan_deadlines
-        from productflow_backend.image_set_worker import execute
         from productflow_backend.infrastructure.outbox import execution_broker, publish_one
-        worker = None
+        workers = []
         if role == "image-worker":
-            broker = execution_broker("image_set")
-            dramatiq.actor(broker=broker, actor_name="image_set_execute_stage",
-                           queue_name=get_settings().execution_queue_name + ".image_sets", max_retries=0)(execute)
-            worker = dramatiq.Worker(broker, worker_threads=1)
-            worker.start()
+            if start_workers := getattr(image_set_worker, "start_workers", None):
+                workers = start_workers()
+            else:
+                # Older registered snapshots still expose their single delivery queue.
+                broker = execution_broker("image_set")
+                dramatiq.actor(broker=broker, actor_name="image_set_execute_stage",
+                               queue_name=get_settings().execution_queue_name + ".image_sets",
+                               max_retries=0)(image_set_worker.execute)
+                worker = dramatiq.Worker(broker, worker_threads=1)
+                worker.start()
+                workers = [worker]
         ready_path.write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
         try:
             while not stopped.is_set() and not stop_path.exists():
@@ -78,7 +84,7 @@ def main() -> None:
                     scan_deadlines(source_kind="image_set")
                 time.sleep(0.2)
         finally:
-            if worker:
+            for worker in workers:
                 worker.stop(timeout=600_000)
 
 

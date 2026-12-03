@@ -11,10 +11,11 @@ export interface ImageSetImageOperation {
 }
 export interface ImageSetComposite {
   id: string; item_id: string; generation_id: string; generation_item_id: string; version_no: number; created_at: string;
-  copy: string; layout: ImageSetOverlayLayout; language: ImageSetDraft["language"]; width: number; height: number;
+  copy: string; layout: ImageSetOverlayLayout | null; language: ImageSetDraft["language"]; width: number; height: number;
+  render_mode?: "local_overlay" | "native";
   byte_size: number; sha256: string; is_late: boolean; preview_url: string; download_url: string;
   feedback: ImageSetFeedback; feedback_version: number; feedback_actor: string | null; feedback_updated_at: string | null;
-  prompt: string; base_artifact_id: string;
+  prompt: string; base_artifact_id: string | null;
 }
 export interface ImageSetGenerationSummary {
   id: string; image_set_id: string; plan_version_id: string; language: ImageSetDraft["language"]; created_at: string;
@@ -26,7 +27,8 @@ export interface ImageSetGenerationSummary {
 export interface ImageSetGenerationItem extends ImageSetPlanPosition {
   id: string; item_id: string; width: number; height: number; purpose: string; copy: string; prompt: string;
   row_version?: number;
-  layout: ImageSetOverlayLayout; operation: ImageSetImageOperation | null; composite: ImageSetComposite | null;
+  layout: ImageSetOverlayLayout | null; operation: ImageSetImageOperation | null; composite: ImageSetComposite | null;
+  render_mode?: "local_overlay" | "native";
   current_composite: ImageSetComposite | null; selection_version: number;
 }
 export interface ImageSetGeneration extends ImageSetGenerationSummary { items: ImageSetGenerationItem[] }
@@ -60,10 +62,10 @@ export interface ImageSetSelectionEvent {
 }
 export interface ImageSetRevisionDraft {
   id: string; image_set_id: string; source_composite: ImageSetComposite; source_base_url: string; row_version: number;
-  prompt: string; assets: { id: string; name: string; primary: boolean; preview_url: string; width: number; height: number }[];
+  prompt: string; copy?: string | null; assets: { id: string; name: string; primary: boolean; preview_url: string; width: number; height: number }[];
   selected_asset_ids: string[]; input_max_count: number; model: string; is_mock: boolean; creates_new_round: boolean;
   has_uncertain_request: boolean;
   input_sha256: string | null; preflight: Record<string, unknown> | null; accepted_operation_id: string | null;
 }
-export type ImageSetRevisionInput = Pick<ImageSetRevisionDraft, "prompt" | "selected_asset_ids">;
+export type ImageSetRevisionInput = Pick<ImageSetRevisionDraft, "prompt" | "copy" | "selected_asset_ids">;
 export interface ImageSetRevisionAccepted { operation_id: string; generation_id: string; draft: ImageSetRevisionDraft }

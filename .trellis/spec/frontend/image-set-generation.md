@@ -6,6 +6,8 @@ Read before changing image-set confirmation, round/result history, overlay draft
 Use [image-set-analysis.md](image-set-analysis.md) for shared writes, uploads, analysis and plan selection.
 The current scope is Chinese desktop UI, mouse/keyboard operation, resizable windows and light/dark themes.
 
+New native plans (user decision2026-12-03) display shared style and exact copy without pixel-layout controls. Native results have null layout/base references and use “修改图文”; explicitly state that text edits require a new image request. Historical `local_overlay` results retain local text editing. Receipt validators must distinguish these modes and reject fictitious native layers.
+
 ## 2. Signatures
 
 - `useImageSetGeneration(state)` owns round queries/actions. `useImageSetPlans.forGeneration(callback)` saves product

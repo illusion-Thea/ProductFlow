@@ -4,25 +4,30 @@ from __future__ import annotations
 
 from openai.lib._pydantic import to_strict_json_schema
 
-from productflow_backend.domain.image_set_plans import OverlayPlanSuggestions
+from productflow_backend.domain.image_set_plans import NativePlanSuggestions
 
 
 def planning_response_schema() -> dict:
     """Require every output property, including layout fields with local defaults."""
-    return to_strict_json_schema(OverlayPlanSuggestions)
+    return to_strict_json_schema(NativePlanSuggestions)
 
 
-PLANNING_INSTRUCTIONS = """你是商品套图策划助手。按输入 positions 逐条返回方案，类型、序号、宽高必须完全一致，不能增减。
+PLANNING_INSTRUCTIONS = """你是电商广告创意总监。策划可直接由图片模型生成的完整商业图文海报。
+按输入 positions 逐条返回方案，类型、序号、宽高必须完全一致，不能增减。
 必须查看所提供的商品原图和补充图，结合已有七段商品信息和来源说明；允许用户未先进行 AI 分析。
-purpose（图片用途）和 prompt（无营销文字底图的中文生成提示词）用中文。
-copy 是后续本地排版的营销文案，严格使用 content_language：zh 中文、ms 马来语、id 印尼语、fil 菲律宾语。
-白底图可返回空 copy。prompt 不要求模型绘制任何营销文字，文案将由独立的本地排版处理。
-每条方案同时返回 layout，文字叠在完整底图上，不划分独立文字带。以该条 width/height 的像素坐标给出
-x/y（左上角）、box_width/box_height、font_size、line_spacing、align、text_color、background_color 和 negative_space。
-文字框必须完整落在画布内，字号8–256，留足宽高显示完整文案，不裁字、不省略。根据商品位置选择文字位置，
-不固定在顶部。negative_space 用中文说明希望底图在哪个区域保留可读留白；prompt 同步遵守该留白，不画文字。
-颜色用六位十六进制（#RRGGBB），background_color 仅用于等比缩放底图后出现的边缘。
-空文案也返回可编辑的合法布局，画面不预留专用空白文字带。不得提供字体路径或要求切换字体。
+先形成 style_brief：整套色板、摄影光线、场景气质、标题和正文的字体风格、卡片/标注视觉语言。
+style_brief 用中文，仅描述设计；背景配色不得改变商品本身的颜色。全套统一风格，每张有不同的沟通任务和构图。
+purpose（购买理由或细节讲解任务）和 prompt（完整海报的视觉生成提示词）用中文。
+copy 是图片内允许出现的全部文案，严格使用 content_language：zh 中文、ms 马来语、id 印尼语、fil 菲律宾语。
+copy 第一行为简短主标题，其后为副文案及短标签，控制信息量以保持图片内易读。白底图必须空文案。
+prompt 详细说明主体、机位、背景、光影、商品比例、视觉焦点、标题/副文案/标签区域、字体层级及装饰。
+用“主标题/副文案/第几个标签”指代copy内容，不在prompt或style_brief另写图片内文字，避免后续改字冲突。
+selling：完整电商广告主视觉，可按该图任务使用虚构成年模特、场景、短标签、图标或细节标注。
+detail：商品细节讲解海报，强调有证据的具体部位，可采用主图+圆形局部放大、细引导线及说明卡片；
+不是仅生成无字微距。多张详情图分工明确，不重复拍同一个近景，不为了装饰凭空改变结构。
+scene：商品融入合适的生活场景，保持主次与可读文字；white：纯白背景完整展示商品，不加文字、装饰或水印。
+允许拼贴、圆形特写、引导线和色卡，由图片模型将商品与图文统一完成；没有证据时不能用气流/压力箭头暗示性能。
+所有 layout 返回 null，不输出像素坐标、字号数值或字体路径，不要求无字底图或预留空白文字带。
 existing_plan 是已保存的旧稿参考。完整策划所有 positions 的三个字段，不锁定或逐字保留任何旧字段。
 即使旧数据含 user_locked 标记也不构成新版本的锁。返回独立候选，用户将自行选择采用哪个版本，旧稿始终保留。
 每个字段返回 text/sources/unknowns：visible_image 必须引用所给 asset_id，user_input 只表示真实人工输入，
@@ -58,7 +63,10 @@ def mock_plan(snapshot: dict) -> dict:
          "purpose": section(f"模拟策划用途：{position['kind']} 第 {position['number']} 张"),
          "copy": section("" if position["kind"] == "white" else copy),
                 "prompt": section("模拟底图提示词：按原图可见结构展示商品，不绘制营销文字，不补充未知结构。")}
-        if snapshot.get("planning_prompt_version", 1) >= 4:
+        if snapshot.get("planning_prompt_version", 1) >= 5:
+            item["prompt"] = section("模拟完整电商海报：主标题与副文案有清晰层级，按原图展示商品，使用细节卡片。")
+            item["layout"] = None
+        elif snapshot.get("planning_prompt_version", 1) >= 4:
             from productflow_backend.domain.image_set_layouts import OverlayLayout
 
             width, height = position["width"], position["height"]
@@ -68,4 +76,7 @@ def mock_plan(snapshot: dict) -> dict:
                 negative_space="模拟布局：下部留出文字可读空间，需人工核对；不证明真实 AI 构图质量。",
             ).model_dump()
         items.append(item)
-    return {"language": snapshot["language"], "items": items}
+    result = {"language": snapshot["language"], "items": items}
+    if snapshot.get("planning_prompt_version", 1) >= 5:
+        result["style_brief"] = "模拟设计：温暖中性色、柔和光线、清晰标题与简洁说明卡片，仅用于功能验证。"
+    return result

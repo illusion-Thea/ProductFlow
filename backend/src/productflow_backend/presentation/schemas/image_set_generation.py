@@ -66,7 +66,8 @@ class CompositeResponse(Contract):
     version_no: int
     created_at: datetime
     copy_text: str = Field(alias="copy")
-    layout: OverlayLayout
+    render_mode: Literal["local_overlay", "native"] = "local_overlay"
+    layout: OverlayLayout | None
     language: ImageSetLanguage
     width: int
     height: int
@@ -80,7 +81,7 @@ class CompositeResponse(Contract):
     feedback_actor: str | None = None
     feedback_updated_at: datetime | None = None
     prompt: str
-    base_artifact_id: str
+    base_artifact_id: str | None
 
 
 class GenerationItemResponse(Contract):
@@ -95,7 +96,8 @@ class GenerationItemResponse(Contract):
     purpose: str
     copy_text: str = Field(alias="copy")
     prompt: str
-    layout: OverlayLayout
+    render_mode: Literal["local_overlay", "native"] = "local_overlay"
+    layout: OverlayLayout | None
     operation: ImageOperationResponse | None
     composite: CompositeResponse | None
     current_composite: CompositeResponse | None = None

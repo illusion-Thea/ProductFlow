@@ -15,6 +15,7 @@ from productflow_backend.application.image_sets.generation import activate_gener
 from productflow_backend.application.image_sets.generation_admission import acknowledged_unknowns
 from productflow_backend.config import get_settings
 from productflow_backend.domain.errors import BusinessValidationError, NotFoundError
+from productflow_backend.domain.image_set_native import native_prompt
 from productflow_backend.domain.model_execution import ExecutionConflict, canonical_hash, require_version
 from productflow_backend.infrastructure.db.execution_models import ExecutionOperation
 from productflow_backend.infrastructure.db.image_set_generation_models import ImageSetGeneration, ImageSetGenerationItem
@@ -46,13 +47,23 @@ def editable_slot(session: Session, root_id: str, round_id: str, position_id: st
     return generation, position
 
 
+def compiled_slot_prompt(inputs: dict) -> str:
+    if inputs.get("render_mode") == "native":
+        return native_prompt(kind=inputs["kind"], language=inputs["language"], copy=inputs["copy"],
+                             prompt=inputs["user_prompt"], style_brief=inputs["style_brief"])
+    return slot_base_prompt(inputs["user_prompt"], inputs["composition"]["parameters"]["negative_space"])
+
+
 def save_slot(session: Session, root_id: str, round_id: str, position_id: str, version: int,
               copy: str, prompt: str) -> ImageSetGenerationItem:
     generation, position = editable_slot(session, root_id, round_id, position_id, version)
     inputs = deepcopy(position.snapshot_json)
-    inputs["composition"]["copy"] = copy
+    if inputs.get("render_mode") == "native":
+        inputs["copy"] = copy
+    else:
+        inputs["composition"]["copy"] = copy
     inputs["user_prompt"] = prompt
-    inputs["base_prompt"] = slot_base_prompt(prompt, inputs["composition"]["parameters"]["negative_space"])
+    inputs["base_prompt"] = compiled_slot_prompt(inputs)
     if canonical_hash(inputs) != position.input_hash:
         position.snapshot_json, position.input_hash = inputs, canonical_hash(inputs)
         position.row_version += 1
@@ -73,23 +84,25 @@ def prepare_slot(session: Session, root_id: str, round_id: str, position_id: str
     session.rollback()
     if not inputs["user_prompt"].strip():
         raise BusinessValidationError("请先填写当前图片的提示词")
-    if inputs["base_prompt"] != slot_base_prompt(
-        inputs["user_prompt"], inputs["composition"]["parameters"]["negative_space"],
-    ):
+    if inputs["base_prompt"] != compiled_slot_prompt(inputs):
         raise ExecutionConflict("图片提示词校验失败，请重新保存并核对")
     if len(inputs["base_prompt"]) > inputs["provider"]["prompt_max_length"]:
         raise BusinessValidationError("拼接后的底图提示词超出限制，请缩短提示词")
     allowed = inputs["provider"]["allowed_sizes"]
     if allowed and inputs["size"] not in allowed:
         raise BusinessValidationError("本图尺寸不在供应商配置的支持列表中")
-    font = inputs["composition"]["font"]
-    try:
-        content = LocalStorage().resolve(font["storage_path"]).read_bytes()
-    except OSError as exc:
-        raise BusinessValidationError("本轮字体文件不可用，请恢复文件后重试") from exc
-    if hashlib.sha256(content).hexdigest() != font["sha256"] or len(content) != font["byte_size"]:
-        raise ExecutionConflict("本轮字体文件校验失败")
-    preflight_overlay(inputs["composition"], content)
+    if inputs.get("render_mode") == "native":
+        if inputs["kind"] == "white" and inputs["copy"].strip():
+            raise BusinessValidationError("白底图不添加文案，请清空该图文案后确认")
+    else:
+        font = inputs["composition"]["font"]
+        try:
+            content = LocalStorage().resolve(font["storage_path"]).read_bytes()
+        except OSError as exc:
+            raise BusinessValidationError("本轮字体文件不可用，请恢复文件后重试") from exc
+        if hashlib.sha256(content).hexdigest() != font["sha256"] or len(content) != font["byte_size"]:
+            raise ExecutionConflict("本轮字体文件校验失败")
+        preflight_overlay(inputs["composition"], content)
     read_generation_images(inputs)
     return inputs
 
