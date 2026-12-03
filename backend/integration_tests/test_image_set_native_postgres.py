@@ -88,5 +88,6 @@ def test_native_pending_copy_and_complete_results_through_postgres_redis(image_s
             TextLayerVersion.image_set_id == result["root_id"],
         )) == 0
         calls = select(func.count()).select_from(ModelCall).join(ExecutionStage).join(ExecutionAttempt)
-        calls = calls.join(ExecutionOperation).where(ExecutionOperation.image_set_id == result["root_id"])
+        calls = calls.join(ExecutionOperation, ExecutionAttempt.operation_id == ExecutionOperation.id)
+        calls = calls.where(ExecutionOperation.image_set_id == result["root_id"])
         assert session.scalar(calls) == 4
