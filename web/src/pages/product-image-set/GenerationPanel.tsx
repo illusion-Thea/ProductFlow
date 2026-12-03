@@ -13,6 +13,8 @@ import { ResultAuditDrawer } from "./ResultAuditDrawer";
 import { RevisionDrawer } from "./RevisionDrawer";
 import { ImageStage, ImageWorkbench, SlotTile } from "./ImageWorkbench";
 import { GenerationSlotEditor } from "./GenerationSlotEditor";
+import { ResultInspector } from "./ResultInspector";
+import { useImageSetExports } from "./useImageSetExports";
 import { KINDS } from "./model";
 import { operationInFlight, operationLabel } from "./generationState";
 import type { useImageSet } from "./useImageSet";
@@ -30,6 +32,7 @@ export function GenerationPanel({ state, generation, onDemo, onNextDraft, onPlan
   const [editing, setEditing] = useState<{ composite: ImageSetComposite; draft: ImageSetCompositionDraft } | null>(null);
   const [revision, setRevision] = useState<ImageSetRevisionDraft | null>(null);
   const [audit, setAudit] = useState<ImageSetComposite | null>(null);
+  const [editorRequest, setEditorRequest] = useState(0);
   const round = generation.round;
   const disabled = state.busy || state.pending;
   function feedback(composite: ImageSetComposite, value: ImageSetFeedback) {
@@ -92,9 +95,12 @@ export function GenerationPanel({ state, generation, onDemo, onNextDraft, onPlan
     queryFn: () => api.getImageSetComposite(state.id!, selectedId!), retry: false });
   const composite = selectedId ? selectedId === slot?.composite?.id ? slot.composite
     : selectedId === slot?.current_composite?.id ? slot.current_composite : version.data : slot?.current_composite ?? slot?.composite;
+  const exports = useImageSetExports(state, composite);
+  const openExport = (source: ImageSetComposite) => { exports.openFor(source.id); setEditorRequest((value) => value + 1); };
   return <>
     {context}
-    <ImageWorkbench count={items.length} toolbar={<>
+    <ImageWorkbench count={items.length} editorRequest={editorRequest}
+      editorTitle={composite ? t("sets.export.inspector") : undefined} toolbar={<>
       {round && <Typography.Text type="secondary" className="set-workbench-progress">
         {t("sets.workspace.progress", { ready: items.filter((item) => item.composite).length, count: items.length })}</Typography.Text>}
       {!!generation.rounds.length && <Select aria-label={t("sets.generation.title")} value={generation.roundId}
@@ -124,6 +130,7 @@ export function GenerationPanel({ state, generation, onDemo, onNextDraft, onPlan
     </>} stage={round && slot ? slot.operation ? <GenerationCard key={slot.id} item={slot}
       composite={composite} loading={version.isLoading} loadError={Boolean(version.error)}
       disabled={disabled} cancelled={round.cancel_requested} onEdit={edit}
+      exports={exports} onExport={() => { if (composite) openExport(composite); }}
       onRevise={revise} onFeedback={feedback} onAudit={setAudit} onCurrent={(compositeId) => {
         if (!disabled) state.planActions.perform(async () => {
           try { await api.selectImageSetComposite(round.image_set_id, round.id, slot.id, slot.selection_version, compositeId); }
@@ -149,10 +156,21 @@ export function GenerationPanel({ state, generation, onDemo, onNextDraft, onPlan
             : image ? token.colorSuccess : undefined}
           onClick={() => { selectSlot(item.id); openEditor(); }} />;
       })}
-      editor={round && slot && <GenerationSlotEditor key={`${round.id}:${slot.id}`} round={round} item={slot} composite={composite}
+      editor={round && slot && (composite ? <ResultInspector key={composite.id} composite={composite} exports={exports}
+        title={`${t(`sets.kind.${slot.kind}`)} ${slot.number}`} index={slotIndex} count={items.length}
+        disabled={disabled || operationInFlight(slot.operation)} onEdit={() => revise(composite)}
+        onEditCopy={composite.render_mode !== "native" && !round.cancel_requested && composite.generation_id === slot.composite?.generation_id
+          ? () => edit(composite) : undefined}
+        onPrevious={() => selectSlot(items[slotIndex - 1].id)} onNext={() => selectSlot(items[slotIndex + 1].id)} />
+        : <GenerationSlotEditor key={`${round.id}:${slot.id}`} round={round} item={slot} composite={composite}
         index={slotIndex} count={items.length} state={state} onAccepted={generation.accept}
-        onPrevious={() => selectSlot(items[slotIndex - 1].id)} onNext={() => selectSlot(items[slotIndex + 1].id)} />} />
+        onPrevious={() => selectSlot(items[slotIndex - 1].id)} onNext={() => selectSlot(items[slotIndex + 1].id)} />)} />
     {history && state.id && <GenerationHistory id={state.id} itemId={history.itemId} roundId={round?.id} disabled={disabled}
+      onExport={(source) => {
+        queryClient.setQueryData(["image-set-composite", state.id, source.id], source);
+        setSelected((current) => ({ ...current, [history.positionId]: source.id }));
+        setHistory(null); openExport(source);
+      }}
       onSelectRound={(composite) => {
         setSelected((current) => ({ ...current, [composite.generation_item_id]: composite.id }));
         setSlotSelections((current) => ({ ...current, [composite.generation_id]: composite.generation_item_id }));

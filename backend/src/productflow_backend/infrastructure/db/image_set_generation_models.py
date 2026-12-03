@@ -95,7 +95,19 @@ class ImageSetGenerationItem(Base, Record):
 
 class CompositeDownloadEvent(Base, Record):
     __tablename__ = "composite_download_events"
+    __table_args__ = (
+        CheckConstraint("export_variant_id IS NULL OR transfer_id IS NOT NULL", name="ck_download_export_transfer"),
+        Index("uq_download_original_transfer", "transfer_id", "composite_id", unique=True,
+              postgresql_where=text("export_variant_id IS NULL"), sqlite_where=text("export_variant_id IS NULL")),
+        Index("uq_download_export_transfer", "transfer_id", "export_variant_id", unique=True,
+              postgresql_where=text("export_variant_id IS NOT NULL"),
+              sqlite_where=text("export_variant_id IS NOT NULL")),
+    )
     composite_id: Mapped[str] = mapped_column(ForeignKey("composite_versions.id", ondelete="RESTRICT"), index=True)
+    export_variant_id: Mapped[str | None] = mapped_column(
+        ForeignKey("image_set_export_variants.id", ondelete="RESTRICT", name="fk_download_export_variant"),
+    )
+    transfer_id: Mapped[str | None] = mapped_column(String(36))
     actor_label: Mapped[str] = mapped_column(String(160))
     sha256: Mapped[str] = mapped_column(String(64))
     byte_size: Mapped[int] = mapped_column(Integer)

@@ -1,11 +1,13 @@
 import { imageSetGenerationMessages } from "./imageSetGenerationMessages";
 import { imageSetResultMessages } from "./imageSetResultMessages";
 import { imageSetSlotMessages } from "./imageSetSlotMessages";
+import { imageSetExportMessages } from "./imageSetExportMessages";
 
 export const productImageSetMessages = {
   ...imageSetGenerationMessages,
   ...imageSetResultMessages,
   ...imageSetSlotMessages,
+  ...imageSetExportMessages,
   "sets.title": "商品套图",
   "sets.subtitle": "从商品原图开始，规划一套一致的商品图片",
   "sets.previewMode": "套图工作台",
@@ -129,13 +131,13 @@ export const productImageSetMessages = {
   "sets.noSelection": "请至少选择一种图片类型。",
   "sets.needImage": "上传商品图片后可预览方案草稿。",
   "sets.dimensions": "比例与尺寸",
-  "sets.groupDimensions": "{group} · 比例与尺寸",
+  "sets.groupDimensions": "{group} · 原图生成尺寸",
   "sets.sizeValue": "{ratio} · {width} × {height} px",
   "sets.custom": "自定义",
   "sets.width": "宽度（px）",
   "sets.height": "高度（px）",
   "sets.lock": "锁定比例",
-  "sets.sizeHint": "宽高需为 {min}–{max} 的整数且为 {multiple} 的倍数。实际生成规格将在服务接入后进一步校验。",
+  "sets.sizeHint": "这里设置 AI 原图的目标像素。宽高需为 {min}–{max} 的整数且为 {multiple} 的倍数；供应商仍可能限制规格。800 / 1200 交付文件在出图后单独选择导出。",
   "sets.invalidSize": "尺寸无效，请检查范围和像素倍数；输入不会自动替换。",
   "sets.previewPlan": "查看图片方案",
   "sets.planTitle": "逐图方案确认",

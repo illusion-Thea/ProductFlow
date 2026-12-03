@@ -18,6 +18,7 @@ export const imageSetResultMessages = {
   "sets.revision.capacityBlocked": "输入数量超过模型容量；至少需要底图和主商品原图两张。",
   "sets.revision.prompt": "本次画面调整提示词", "sets.revision.save": "保存并检查输入",
   "sets.revision.ready": "输入检查通过。确认后发送一次图片请求，并自动叠加此版本的文字。",
+  "sets.native.revisionReady": "输入检查通过。确认后生成新的完整图片，旧版本保留。",
   "sets.revision.failed": "输入检查未通过，请核对原图、提示词和文字布局。",
   "sets.revision.confirm": "确认并重做此图", "sets.revision.confirmTitle": "确认本次画面重做？",
   "sets.revision.confirmBody": "将向 {model} 发送 1 次图片请求，失败或超时也可能计费。返回新底图后自动排版，不替换已选当前成品。",

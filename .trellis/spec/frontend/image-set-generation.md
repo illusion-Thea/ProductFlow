@@ -75,7 +75,8 @@ Generation and composition receipts must match their root/round/draft before cle
 
 Keep explicit old preview selection after later results. "View latest" and history selection only change display;
 they do not adopt production output. Cross-round history remains visible, with edits attached to the selected round.
-Downloads always use the immutable server composite URL. There is no client flattening or independent download renderer.
+Original downloads use the immutable server composite URL. Delivery-size downloads use the corresponding immutable
+server export URL; see [delivery variants](./image-set-exports.md). Preview and download share the same stored file.
 
 Default preview uses the explicit current composite, or latest when none is selected. A manually viewed historical version
 remains displayed across new results. Adoption, current choice and preview are separate actions. Only an adopted version
