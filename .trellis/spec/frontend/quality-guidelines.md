@@ -212,7 +212,12 @@ Development and preview ports are configured through `web/vite.config.ts`:
 - Dev API proxy target default: `http://127.0.0.1:29282`.
 - Allowed hosts default to `draw.devbin.de` unless `WEB_ALLOWED_HOSTS` is provided.
 
-Use `just web-dev` so `.env.dev` and proxy behavior match backend dev commands.
+Use the registered runtime so API, workers and Vite share one environment and code identity.
+Legacy `just web-dev` and `web-preview-prod` refuse execution; Vite serve/preview requires a runtime contract.
+Ports and the proxy come from the environment registration, not `.env.dev`.
+
+Help content is Chinese-only. Keep shared legacy-label dictionaries, but do not add unreachable translated
+help-page copies. Help tests verify Chinese content and resolvable navigation/section identifiers.
 
 ---
 
