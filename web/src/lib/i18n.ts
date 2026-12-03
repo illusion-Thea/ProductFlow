@@ -1,4 +1,5 @@
 import { productImageSetMessages } from "./productImageSetMessages";
+import { galleryMessages } from "./galleryMessages";
 
 export const LOCALES = ["zh-CN", "en-US", "ja-JP", "vi-VN"] as const;
 
@@ -9,6 +10,7 @@ export const DEFAULT_LOCALE: Locale = "zh-CN";
 export const LOCALE_STORAGE_KEY = "productflow.locale";
 
 export const zhCN = {
+  ...galleryMessages,
   ...productImageSetMessages,
   "nav.productImages": "商品套图",
   "nav.main": "全局导航",
@@ -288,15 +290,11 @@ export const zhCN = {
   "promptPreview.close": "关闭 Prompt 预览",
   "gallery.title": "画廊",
   "gallery.loadFailed": "画廊加载失败",
-  "gallery.description": "由 AI 生成的创意作品，灵感无限，想象即现实。",
-  "gallery.feed": "Gallery Feed",
-  "gallery.works": "作品",
   "gallery.count": "共 {count} 张图片",
   "gallery.empty": "还没有保存到画廊的图片",
   "gallery.savedDate": "保存日期",
   "gallery.startDate": "开始日期",
   "gallery.endDate": "结束日期",
-  "gallery.dateEmpty": "该日期范围内暂无图片",
   "gallery.reload": "重新加载",
   "gallery.imageFailed": "图片加载失败",
   "gallery.viewImage": "查看大图",
@@ -312,7 +310,6 @@ export const zhCN = {
   "gallery.meta.model": "模型",
   "gallery.meta.session": "会话",
   "gallery.meta.candidate": "候选",
-  "gallery.meta.savedAt": "保存时间",
   "common.unknown": "未知",
   "gallery.sizeActualRequested": "实际 {actual} · 请求 {requested}",
   "gallery.sizeUnknown": "尺寸未知",
@@ -872,6 +869,7 @@ export const zhCN = {
 } as const;
 
 export const enUS: Record<keyof typeof zhCN, string> = {
+  ...galleryMessages,
   ...productImageSetMessages,
   "nav.productImages": "商品套图",
   "nav.main": "全局导航",
@@ -1151,15 +1149,11 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   "promptPreview.close": "Close prompt preview",
   "gallery.title": "Gallery",
   "gallery.loadFailed": "Failed to load gallery",
-  "gallery.description": "AI-generated creative work, saved for review and reuse.",
-  "gallery.feed": "Gallery Feed",
-  "gallery.works": "Works",
   "gallery.count": "{count} images",
   "gallery.empty": "No images have been saved to the gallery yet",
   "gallery.savedDate": "Saved date",
   "gallery.startDate": "Start date",
   "gallery.endDate": "End date",
-  "gallery.dateEmpty": "No images saved in this date range",
   "gallery.reload": "Reload",
   "gallery.imageFailed": "Image failed to load",
   "gallery.viewImage": "View image",
@@ -1175,7 +1169,6 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   "gallery.meta.model": "Model",
   "gallery.meta.session": "Session",
   "gallery.meta.candidate": "Candidate",
-  "gallery.meta.savedAt": "Saved at",
   "common.unknown": "Unknown",
   "gallery.sizeActualRequested": "Actual {actual} · Requested {requested}",
   "gallery.sizeUnknown": "Unknown size",
@@ -1735,6 +1728,7 @@ export const enUS: Record<keyof typeof zhCN, string> = {
 };
 
 export const jaJP: Record<keyof typeof zhCN, string> = {
+  ...galleryMessages,
   ...productImageSetMessages,
   "nav.productImages": "商品套图",
   "nav.main": "全局导航",
@@ -2014,15 +2008,11 @@ export const jaJP: Record<keyof typeof zhCN, string> = {
   "promptPreview.close": "プロンプトプレビューを閉じる",
   "gallery.title": "ギャラリー",
   "gallery.loadFailed": "ギャラリーの読み込みに失敗しました",
-  "gallery.description": "AI が生成した作品。レビューと再利用のために保存されています。",
-  "gallery.feed": "Gallery Feed",
-  "gallery.works": "作品",
   "gallery.count": "{count} 枚",
   "gallery.empty": "ギャラリーに保存された画像はまだありません",
   "gallery.savedDate": "保存日",
   "gallery.startDate": "開始日",
   "gallery.endDate": "終了日",
-  "gallery.dateEmpty": "指定期間に保存された画像はありません",
   "gallery.reload": "再読み込み",
   "gallery.imageFailed": "画像を読み込めませんでした",
   "gallery.viewImage": "画像を表示",
@@ -2038,7 +2028,6 @@ export const jaJP: Record<keyof typeof zhCN, string> = {
   "gallery.meta.model": "モデル",
   "gallery.meta.session": "セッション",
   "gallery.meta.candidate": "候補",
-  "gallery.meta.savedAt": "保存日時",
   "common.unknown": "不明",
   "gallery.sizeActualRequested": "実際 {actual} · リクエスト {requested}",
   "gallery.sizeUnknown": "サイズ不明",
@@ -2598,6 +2587,7 @@ export const jaJP: Record<keyof typeof zhCN, string> = {
 };
 
 export const viVN = {
+  ...galleryMessages,
   ...productImageSetMessages,
   "nav.productImages": "商品套图",
   "nav.main": "全局导航",
@@ -2877,15 +2867,11 @@ export const viVN = {
   "promptPreview.close": "Đóng xem trước prompt",
   "gallery.title": "Thư viện",
   "gallery.loadFailed": "Tải thư viện thất bại",
-  "gallery.description": "Tác phẩm sáng tạo do AI tạo, được lưu để xem lại và tái sử dụng.",
-  "gallery.feed": "Luồng thư viện",
-  "gallery.works": "Tác phẩm",
   "gallery.count": "{count} ảnh",
   "gallery.empty": "Chưa có ảnh nào được lưu vào thư viện",
   "gallery.savedDate": "Ngày lưu",
   "gallery.startDate": "Ngày bắt đầu",
   "gallery.endDate": "Ngày kết thúc",
-  "gallery.dateEmpty": "Không có ảnh được lưu trong khoảng ngày này",
   "gallery.reload": "Tải lại",
   "gallery.imageFailed": "Không thể tải ảnh",
   "gallery.viewImage": "Xem ảnh",
@@ -2901,7 +2887,6 @@ export const viVN = {
   "gallery.meta.model": "Model",
   "gallery.meta.session": "Phiên",
   "gallery.meta.candidate": "Ứng viên",
-  "gallery.meta.savedAt": "Đã lưu tại",
   "common.unknown": "Không xác định",
   "gallery.sizeActualRequested": "Thực tế {actual} · Yêu cầu {requested}",
   "gallery.sizeUnknown": "Không rõ kích thước",

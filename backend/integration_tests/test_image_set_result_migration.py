@@ -70,7 +70,8 @@ def test_result_migration_preserves_populated_0040_and_prototype_guard(monkeypat
                     "SELECT pg_get_functiondef(oid) FROM pg_proc WHERE proname='m102_composition_guard'",
                 ))
             assert original_guard
-            command.upgrade(config, "head")
+            # This retained fixture verifies the result-actions revision, independent of later feature heads.
+            command.upgrade(config, "20261203_0043")
             after = history_hashes(engine, columns)
             assert before == after
             report = {"columns": columns, "before": before, "after": after, "generation": generation,

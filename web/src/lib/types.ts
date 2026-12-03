@@ -545,6 +545,8 @@ export interface ProductWritebackResponse {
 
 export interface GalleryEntry {
   id: string;
+  sku: string | null;
+  row_version: number;
   image_session_asset_id: string;
   image_session_round_id: string | null;
   image_session_id: string;
@@ -570,6 +572,13 @@ export interface GalleryEntry {
 export interface GalleryDateRange {
   start_date: string;
   end_date: string;
+}
+
+export type GalleryFilters = Partial<GalleryDateRange> & { sku_query?: string };
+export interface GallerySkuOption { sku: string; count: number }
+export interface UpdateGallerySkuInput {
+  items: { id: string; row_version: number }[];
+  sku: string | null;
 }
 
 export interface GalleryEntryListResponse {
