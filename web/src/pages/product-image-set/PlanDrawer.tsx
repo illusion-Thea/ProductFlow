@@ -22,6 +22,7 @@ export function PlanDrawer({ open, id, draft, plans, loaded, disabled, blocked, 
     const size = draft.sizes[groupOf(plan.kind)];
     return plan.purpose.trim() && plan.prompt.trim() && plan.layout && layoutFits(plan.layout, size.width, size.height);
   });
+  const missingContent = plans.some((plan) => !plan.purpose.trim() || !plan.prompt.trim());
   return <Drawer open={open} onClose={onClose} size={680} title={t("sets.planTitle")}
     styles={{ wrapper: { maxWidth: "calc(100vw - 48px)" } }}
     footer={<Flex justify="space-between" gap="small"><Button onClick={onClose}>{t("sets.back")}</Button>
@@ -37,6 +38,8 @@ export function PlanDrawer({ open, id, draft, plans, loaded, disabled, blocked, 
         <Button disabled={!id} onClick={onHistory}>{t("sets.planHistory")}</Button>
       </Flex>
       {!loaded && <Spin />}
+      {loaded && !active && missingContent && <Alert type="info" showIcon
+        title={t("sets.planContentMissing")} description={t("sets.planContentMissingHelp")} />}
       {dirty && <Typography.Text type="secondary">{t("sets.unsavedPlan")}</Typography.Text>}
       {notice && <Alert type="success" title={notice} showIcon />}
       {error && <Alert type="error" title={error} showIcon role="alert" />}

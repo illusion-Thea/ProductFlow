@@ -219,3 +219,23 @@ immutable/same-root-language constraints and real Redis duplicate delivery witho
 The migration fixture also compares every existing 0038 column across the 0039 upgrade.
 Prompt version 4 adds initial overlay layout in that same request; prior accepted snapshots keep their original schema.
 See [image-set-generation.md](image-set-generation.md) for layout validation, explicit generation and local composition.
+
+### Strict planning schema and rejected-response evidence
+
+1. **Scope:** layouts have local defaults, but the strict provider schema must require every output property.
+2. **Signature:** `planning_response_schema() -> dict` in `infrastructure/text/image_set_planning.py`
+   uses the installed SDK's `to_strict_json_schema(OverlayPlanSuggestions)`, as existing text adapters do.
+3. **Contract:** `prepare_planning` freezes that schema in `input_snapshot.response_schema`; transport sends it
+   unchanged with `strict=true`. Never rebuild an already accepted schema at dispatch or rewrite old snapshots.
+4. **Errors:** a definite 4xx rejection except 408 remains failed with no retry. Retain the response body under
+   `provider_response.body` in the private response artifact, replacing the configured API key with `[redacted]`
+   and limiting it to 65,536 characters; `truncated` reports clipping. Do not surface the body in UI or logs.
+   HTTP 408/5xx remain unknown under the existing dispatch rules.
+5. **Cases:** a valid object requires all properties and `additionalProperties=false`, including nested layout
+   definitions. Local defaults still support old/manual records. A missing required layout property can cause
+   HTTP 400; a status code without the original error body does not establish its unique cause.
+6. **Tests:** the planning SDK fixture must inspect the actual transmitted schema recursively and reject invalid
+   strict objects. Assert equality with the accepted snapshot and one request. Analysis SDK 400/429 cases assert
+   failed accounting, retained error details and key redaction. Mock success alone does not prove gateway acceptance.
+7. **Wrong / correct:** sending `OverlayPlanSuggestions.model_json_schema()` directly with `strict=true` leaves
+   defaulted fields optional. Normalize before acceptance with the existing SDK helper; retain the frozen result.

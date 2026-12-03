@@ -137,7 +137,11 @@ class ImageSetAnalysisTransport:
                 # may have dispatched remotely; they remain unknown, with no retries.
                 if error.status_code >= 500 or error.status_code == 408:
                     raise UnknownProviderOutcome("analysis_provider_outcome_unknown") from None
-                raw = {"status": "failed", "http_status": error.status_code, "output": []}
+                body = error.response.text
+                if self.api_key:
+                    body = body.replace(self.api_key, "[redacted]")
+                raw = {"status": "failed", "http_status": error.status_code, "output": [],
+                       "provider_response": {"body": body[:65536], "truncated": len(body) > 65536}}
                 return TransportResult(error.request_id or "", json.dumps(raw).encode(), "application/json")
             raw = response.model_dump(mode="json")
             raw["http_request_id"] = response._request_id

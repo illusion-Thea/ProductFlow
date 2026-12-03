@@ -2,6 +2,16 @@
 
 from __future__ import annotations
 
+from openai.lib._pydantic import to_strict_json_schema
+
+from productflow_backend.domain.image_set_plans import OverlayPlanSuggestions
+
+
+def planning_response_schema() -> dict:
+    """Require every output property, including layout fields with local defaults."""
+    return to_strict_json_schema(OverlayPlanSuggestions)
+
+
 PLANNING_INSTRUCTIONS = """你是商品套图策划助手。按输入 positions 逐条返回方案，类型、序号、宽高必须完全一致，不能增减。
 必须查看所提供的商品原图和补充图，结合已有七段商品信息和来源说明；允许用户未先进行 AI 分析。
 purpose（图片用途）和 prompt（无营销文字底图的中文生成提示词）用中文。

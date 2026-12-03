@@ -363,7 +363,7 @@ def test_local_storage_failure_recovers_original_attempt_without_model_call(clie
     assert count_calls() == 1
 
 
-@pytest.mark.parametrize("http_status", [200, 429, 500])
+@pytest.mark.parametrize("http_status", [200, 400, 429, 500])
 def test_multimodal_sdk_single_request_and_accounting(client: TestClient, monkeypatch, http_status):
     import httpx
 
@@ -390,7 +390,8 @@ def test_multimodal_sdk_single_request_and_accounting(client: TestClient, monkey
         requests.append(json.loads(request.content))
         if http_status != 200:
             return httpx.Response(
-                http_status, json={"error": {"message": "fixture"}}, headers={"x-request-id": "req-1"},
+                http_status, json={"error": {"code": "fixture_rejection",
+                    "message": "fixture for not-a-real-key"}}, headers={"x-request-id": "req-1"},
             )
         sections = {
             field: {"text": "可编辑建议", "sources": [{"kind": "ai_suggestion", "asset_ids": [],
@@ -417,7 +418,7 @@ def test_multimodal_sdk_single_request_and_accounting(client: TestClient, monkey
     assert json.loads(content[0]["text"])["existing_info"]["name"] == "人工输入商品"
     assert requests[0]["text"]["format"]["strict"] and requests[0]["store"] is False
     assert requests[0]["instructions"].startswith("你是电商商品分析助手")
-    expected = {200: "succeeded", 429: "failed", 500: "unknown"}
+    expected = {200: "succeeded", 400: "failed", 429: "failed", 500: "unknown"}
     assert status(client, root)["operation"]["state"] == expected[http_status]
     with get_session_factory()() as session:
         call = session.scalar(select(ModelCall))
@@ -429,6 +430,15 @@ def test_multimodal_sdk_single_request_and_accounting(client: TestClient, monkey
             assert json.loads(LocalStorage().resolve(call.response_path).read_bytes())["http_request_id"] == "req-1"
         if http_status == 429:
             assert call.outcome == "failed" and "限流" in status(client, root)["operation"]["error"]
+        if http_status in {400, 429}:
+            from productflow_backend.infrastructure.storage import LocalStorage
+
+            evidence = LocalStorage().resolve(call.response_path).read_bytes()
+            assert b"not-a-real-key" not in evidence
+            raw = json.loads(evidence)
+            assert raw["http_status"] == http_status and not raw["provider_response"]["truncated"]
+            error = json.loads(raw["provider_response"]["body"])["error"]
+            assert error == {"code": "fixture_rejection", "message": "fixture for [redacted]"}
 
 
 def test_provider_rotation_blocks_before_dispatch(client: TestClient, monkeypatch):

@@ -126,6 +126,13 @@ uses explicit confirmation after saving the selected plan; see [image-set-genera
 Chinese UI/purpose/prompt and the four
 independent copy languages remain distinct; language selection restores its own head without translating.
 
+Explain the analysis-to-planning flow in the drawer: analysis fills product information; explicit AI planning uses
+that information, original images and active positions to create a candidate. When a loaded, idle plan has any
+empty purpose/prompt, show the missing-plan notice with planning and history-selection actions. Empty copy alone
+does not mean an incomplete plan. Input changes retain the old plan and explain explicit replanning/selection;
+do not populate placeholders as real content or trigger a request merely by opening the preview. Browser checks
+must cover empty preview, completed but unselected candidate, explicit selection and populated prompt fields.
+
 Local plan backups use root ID plus language. Preserve the base plan ID and base fields with unsaved edits;
 never silently rebase these onto a background-fetched head. API saves send both expected_row_version and
 expected_plan_id, including explicit empty release_fields lists in the hashed payload. A head conflict

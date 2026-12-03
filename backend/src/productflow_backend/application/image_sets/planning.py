@@ -39,7 +39,7 @@ from productflow_backend.infrastructure.db.execution_repository import append_ev
 from productflow_backend.infrastructure.db.image_set_models import ImageSet, ImageSetPlanVersion
 from productflow_backend.infrastructure.provider_config import snapshot_text_analysis_provider
 from productflow_backend.infrastructure.text.image_set_analysis import read_analysis_images
-from productflow_backend.infrastructure.text.image_set_planning import PLANNING_INSTRUCTIONS
+from productflow_backend.infrastructure.text.image_set_planning import PLANNING_INSTRUCTIONS, planning_response_schema
 
 
 def prepare_planning(session: Session, root_id: str, expected_version: int) -> dict:
@@ -57,7 +57,7 @@ def prepare_planning(session: Session, root_id: str, expected_version: int) -> d
     provenance = info_provenance(session, root)
     snapshot = {
         "schema_version": 1, "text_task": "planning", "planning_prompt_version": 4, "planning_mode": "candidate",
-        "planning_instructions": PLANNING_INSTRUCTIONS, "response_schema": OverlayPlanSuggestions.model_json_schema(),
+        "planning_instructions": PLANNING_INSTRUCTIONS, "response_schema": planning_response_schema(),
         "source_kind": "image_set", "image_set_id": root.id, "source_draft_revision": root.draft_revision,
         "draft": draft.model_dump(), "info": draft.info.model_dump(), "info_provenance": provenance,
         "platform": draft.platform, "language": draft.language, "provider": provider, "assets": assets,

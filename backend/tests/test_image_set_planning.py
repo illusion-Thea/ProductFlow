@@ -367,10 +367,23 @@ def test_planning_sdk_uses_frozen_multimodal_prompt_and_never_retries(client, mo
     monkeypatch.setattr("productflow_backend.infrastructure.text.image_set_planning.PLANNING_INSTRUCTIONS", "changed")
     requests = []
 
+    def invalid_strict_schema(node):
+        if isinstance(node, dict):
+            if node.get("type") == "object" and (
+                set(node.get("properties", {})) != set(node.get("required", []))
+                or node.get("additionalProperties") is not False
+            ):
+                return True
+            return any(invalid_strict_schema(value) for value in node.values())
+        return isinstance(node, list) and any(invalid_strict_schema(value) for value in node)
+
     def respond(request):
         requests.append(json.loads(request.content))
         if http_status != 200:
             return httpx.Response(http_status, json={"error": {"message": "fixture"}})
+        if invalid_strict_schema(requests[-1]["text"]["format"]["schema"]):
+            return httpx.Response(400, json={"error": {"code": "invalid_json_schema",
+                "message": "Every property must be required in strict structured output."}})
         return httpx.Response(200, json={
             "id": "planning-response", "object": "response", "created_at": 1, "status": "completed",
             "model": "planning-frozen", "usage": {"input_tokens": 40, "output_tokens": 50, "total_tokens": 90},
@@ -388,6 +401,7 @@ def test_planning_sdk_uses_frozen_multimodal_prompt_and_never_retries(client, mo
     request = requests[0]
     assert request["model"] == "planning-frozen" and request["instructions"] == snapshot["planning_instructions"]
     assert request["text"]["format"]["name"] == "image_set_plan_v1" and request["text"]["format"]["strict"]
+    assert request["text"]["format"]["schema"] == snapshot["response_schema"]
     assert request["store"] is False
     content = request["input"][0]["content"]
     assert content[1]["type"] == "input_image" and content[1]["image_url"].startswith("data:image/png;base64,")
