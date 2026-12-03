@@ -166,12 +166,13 @@ def request_stop(registry: Registry, value: dict, *, timeout: float = 40) -> dic
 
 
 def start(registry: Registry, value: dict, *, foreground: bool = False, startup_locked: bool = False) -> dict:
+    # Reusing a live supervisor must not hide a moved checkout or edits to public code.
+    registry.code(value)
     current = runtime_record(registry, value)
     if current and alive(current):
         if current["source_sha"] != value["source_sha"]:
             raise Refused("A different registered version is still running; finish its update/stop first")
         return status(registry, value)
-    registry.code(value)
     start_cluster(registry)
     expected_revision = value.get("compatible_revision") or migration_head(registry.code(value))
     if verify_database(registry, value) != expected_revision:

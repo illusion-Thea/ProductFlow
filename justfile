@@ -16,7 +16,7 @@ backend-run:
     bash scripts/with_dev_env.sh
 
 backend-run-prod:
-    uv run --directory backend uvicorn productflow_backend.main:app --host ${APP_HOST:-0.0.0.0} --port ${APP_PORT:-29280}
+    bash scripts/with_dev_env.sh
 
 backend-worker:
     bash scripts/with_dev_env.sh
@@ -25,10 +25,10 @@ backend-migrate state_root environment:
     python scripts/environment.py --state-root {{quote(state_root)}} migrate {{quote(environment)}}
 
 backend-migrate-prod:
-    uv run --directory backend alembic upgrade head
+    bash scripts/with_dev_env.sh
 
 backend-worker-prod:
-    uv run --directory backend dramatiq --processes 2 --threads 4 productflow_backend.workers
+    bash scripts/with_dev_env.sh
 
 backend-test:
     uv run --directory backend pytest
@@ -40,7 +40,7 @@ web-dev:
     bash scripts/with_dev_env.sh
 
 web-preview-prod:
-    pnpm --dir web preview -- --host 0.0.0.0 --port ${WEB_PORT:-29281} --strictPort
+    bash scripts/with_dev_env.sh
 
 web-build:
     pnpm --dir web build

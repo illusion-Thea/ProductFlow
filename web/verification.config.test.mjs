@@ -4,7 +4,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
+import { fileURLToPath, URL } from "node:url";
+import { loadConfigFromFile } from "vite";
 import { verificationEnvironment } from "./verification.config.mjs";
+
+test("Vite dev and preview reject an unregistered environment before serving", async () => {
+  const before = { ...process.env };
+  const root = fileURLToPath(new URL(".", import.meta.url));
+  try {
+    delete process.env.PF_RUNTIME_CONTRACT;
+    delete process.env.M101_MANIFEST;
+    for (const isPreview of [false, true]) {
+      await assert.rejects(
+        loadConfigFromFile({ command: "serve", mode: "production", isPreview },
+          join(root, "vite.config.ts"), root, "silent"),
+        /registered environment launcher/,
+      );
+    }
+  } finally {
+    process.env = before;
+  }
+});
 
 test("managed frontend binds the source/proxy and never receives backend credentials", () => {
   const root = mkdtempSync(join(tmpdir(), "pf-runtime-web-"));

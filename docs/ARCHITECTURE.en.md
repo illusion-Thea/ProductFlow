@@ -29,7 +29,7 @@ The default self-hosted path is driven by the root `docker-compose.yml`. `docker
 
 The production update entrypoint is `just release`, which calls `scripts/release.sh` to validate Compose configuration, stop legacy user-level systemd services (`productflow-backend.service`, `productflow-worker.service`, `productflow-web.service`, used to free old release ports 29280/29281), run `docker compose up -d --build --remove-orphans`, and perform HTTP health checks. `just release-dry-run` only validates configuration and prints the plan; it does not stop old services, build, or start containers. Normal updates do not delete Docker volumes.
 
-Local hot-reload development is still driven by the root `justfile`: you can start only `productflow-postgres` and `productflow-redis`, then run the API, worker, and frontend separately with `just backend-run`, `just backend-worker`, and `just web-dev`. The development environment uses `STORAGE_ROOT=./backend/storage-dev` from `.env.dev`, isolated from production Compose storage. Do not start local development processes by shell-sourcing production `.env`.
+The [local runtime entrypoint](agents/environment-isolation.md) starts the API, workers and frontend for one registered environment. Public develop is pinned to an approved commit; parallel tasks have independent mock database accounts, Redis, storage and ports. Configuration is injected per process without reading workspace dotenv files. Compose self-hosting remains a separate deployment path.
 
 ## 2. Backend Layering
 

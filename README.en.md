@@ -98,7 +98,7 @@ ProductFlow does not currently provide multi-user/multi-tenant support, team per
 
 - Backend: Python 3.12, FastAPI, SQLAlchemy, Alembic, Dramatiq, Redis, PostgreSQL, Pillow, OpenAI Python SDK.
 - Frontend: React 19, Vite, TypeScript, React Router, TanStack Query, Tailwind CSS 4.
-- Local development entrypoint: root `justfile`; if `just` is unavailable, raw commands are listed below.
+- Local development entrypoint: the registered runtime; commands are listed below.
 - Docs: `docs/PRD.en.md`, `docs/USER_GUIDE.en.md`, `docs/ARCHITECTURE.en.md`, `docs/ARCHITECTURE_HEALTH_REVIEW.en.md`, `docs/ROADMAP.en.md`, `CHANGELOG.md`.
 
 ## Open Source Dependencies and Thanks
@@ -295,98 +295,24 @@ docker compose down -v
 
 ## Local Development Path
 
-Use the local development path when changing code and using hot reload.
+Use the [registered local runtime](docs/agents/environment-isolation.md) for Windows development and parallel tasks. Prepare Python 3.12+, uv, Node, pnpm, and native PostgreSQL/Redis tools, then initialize the state directory and install the committed controller as documented there.
 
-### 1. Prepare tools
+Each task has its own empty mock database, accounts, Redis, storage and ports. The launcher explicitly injects configuration into each process; workspace dotenv files are not loaded and frontend processes do not receive backend secrets.
 
-Required on the host:
+After initialization, use your own registered paths and environment ID:
 
-- Python 3.12+
-- `uv`
-- Node.js 20+ or a compatible version
-- `pnpm`
-- Docker / Docker Compose
-- `just` (optional; raw commands are also listed below)
-
-### 2. Copy environment variables
-
-```bash
-cp .env.example .env
-cp .env.dev.example .env.dev
-cp web/.env.example web/.env
+```powershell
+$runtime = 'C:/ProductFlowRuntime'
+$tools = Get-Content -LiteralPath "$runtime/tools.json" -Raw | ConvertFrom-Json
+& $tools.controller_python $tools.controller_entry --state-root $runtime create example --code-root C:/Code/ProductFlow-example
+& $tools.controller_python $tools.controller_entry --state-root $runtime prepare example
+& $tools.controller_python $tools.controller_entry --state-root $runtime migrate example
+& $tools.controller_python $tools.controller_entry --state-root $runtime start example
+& $tools.controller_python $tools.controller_entry --state-root $runtime status example
 ```
 
-The `DATABASE_URL` / `REDIS_URL` in `.env.example` target the Compose container network. Local hot-reload development commands use `.env.dev` to connect through host `localhost:${POSTGRES_HOST_PORT:-15432}` and `localhost:${REDIS_HOST_PORT:-16379}`. At minimum, change these values in `.env` / `.env.dev` to your own random values:
+Startup validates the pinned code, resource identity and schema; it does not migrate or pull Git updates. Repeated startup also checks source identity before reusing a running instance. Public develop updates after an individually approved PR merge. Legacy local dev/prod shortcuts are retired; Compose remains the separate self-hosted production path. Static frontend builds and offline tests remain available.
 
-- `ADMIN_ACCESS_KEY`: admin key used to log in to the backend UI.
-- `SETTINGS_ACCESS_TOKEN`: secondary unlock token for the settings page; it must be different from the login key.
-- `SESSION_SECRET`: long random string used to sign session cookies.
-- `POSTGRES_PASSWORD`: local PostgreSQL password; keep it consistent with the password in `.env.dev`'s `DATABASE_URL`.
-
-`.env.dev.example` uses development ports, Redis DB 1, and `backend/storage-dev`. The database name matches the default `docker-compose.yml`. If you use a separate development database, create it in PostgreSQL first, then adjust `.env.dev`'s `DATABASE_URL`. Local development storage is isolated from production Compose storage: `just backend-run` / `just backend-worker` and their raw equivalents read `STORAGE_ROOT=./backend/storage-dev` from `.env.dev`. Do not start local development processes by shell-sourcing production `.env` or importing production `STORAGE_HOST_PATH`.
-
-### 3. Start development dependencies only
-
-For local hot reload, use Compose only for PostgreSQL and Redis. The API, worker, and Web are started by host commands in the next step. The complete self-hosted stack uses `docker compose up -d --build` from the previous section.
-
-```bash
-docker compose up -d productflow-postgres productflow-redis
-```
-
-### 4. Install dependencies and migrate the database
-
-With `just`:
-
-```bash
-just backend-install
-just web-install
-just backend-migrate
-```
-
-Without `just`:
-
-```bash
-uv sync --directory backend --extra dev
-pnpm --dir web install
-bash scripts/with_dev_env.sh uv run --directory backend alembic upgrade head
-```
-
-### 5. Start backend, worker, and frontend
-
-Run these in three terminals. With `just`:
-
-```bash
-just backend-run
-just backend-worker
-just web-dev
-```
-
-Without `just`:
-
-```bash
-bash scripts/with_dev_env.sh bash -lc 'uv run --directory backend uvicorn productflow_backend.main:app --reload --host 0.0.0.0 --port "${APP_PORT:-29282}"'
-bash scripts/with_dev_env.sh uv run --directory backend dramatiq --processes 2 --threads 4 productflow_backend.workers
-bash scripts/with_dev_env.sh bash -lc 'web_port="${WEB_PORT:-29283}"; api_target="${VITE_DEV_PROXY_TARGET:-http://127.0.0.1:${APP_PORT:-29282}}"; VITE_API_BASE_URL= VITE_DEV_PROXY_TARGET="$api_target" pnpm --dir web dev -- --host 0.0.0.0 --port "$web_port" --strictPort'
-```
-
-Default development ports come from `.env.dev.example`:
-
-- API: `http://localhost:29282`
-- Web: `http://localhost:29283`
-
-Open the Web page and log in with `ADMIN_ACCESS_KEY`. The top navigation provides **Products / Workbench**, **Image chat**, **Gallery**, **Help**, and **Settings**.
-
-### 6. Development health check
-
-```bash
-curl http://127.0.0.1:29282/healthz
-```
-
-Expected response:
-
-```json
-{"status":"ok"}
-```
 
 ## Model and Provider Configuration
 
@@ -425,11 +351,11 @@ Prompt templates:
 |---|---|---|
 | Install backend dependencies | `just backend-install` | `uv sync --directory backend --extra dev` |
 | Install frontend dependencies | `just web-install` | `pnpm --dir web install` |
-| Apply development DB migration | `just backend-migrate` | `bash scripts/with_dev_env.sh uv run --directory backend alembic upgrade head` |
-| Start development API | `just backend-run` | `bash scripts/with_dev_env.sh bash -lc 'uv run --directory backend uvicorn productflow_backend.main:app --reload --host 0.0.0.0 --port "${APP_PORT:-29282}"'` |
-| Start Dramatiq worker | `just backend-worker` | `bash scripts/with_dev_env.sh uv run --directory backend dramatiq --processes 2 --threads 4 productflow_backend.workers` |
+| Apply task DB migration | `just backend-migrate <runtime> <id>` | `python scripts/environment.py --state-root <runtime> migrate <id>` |
+| Start API, workers and Vite | `just runtime-start <runtime> <id>` | `Run-ProductFlow.ps1 -StateRoot <runtime> -Action start -Environment <id>` |
+| Inspect the registered runtime | `just runtime-status <runtime> <id>` | `python scripts/environment.py --state-root <runtime> status <id>` |
 | Run backend pytest | `just backend-test` | `uv run --directory backend pytest` |
-| Start Vite dev server | `just web-dev` | `bash scripts/with_dev_env.sh bash -lc 'web_port="${WEB_PORT:-29283}"; api_target="${VITE_DEV_PROXY_TARGET:-http://127.0.0.1:${APP_PORT:-29282}}"; VITE_API_BASE_URL= VITE_DEV_PROXY_TARGET="$api_target" pnpm --dir web dev -- --host 0.0.0.0 --port "$web_port" --strictPort'` |
+| Stop the registered runtime | `just runtime-stop <runtime> <id>` | `Run-ProductFlow.ps1 -StateRoot <runtime> -Action stop -Environment <id>` |
 | Run frontend lint | no just wrapper | `pnpm --dir web lint` |
 | Run frontend unit tests | no just wrapper | `pnpm --dir web test:run` |
 | TypeScript check + Vite build | `just web-build` | `pnpm --dir web build` |

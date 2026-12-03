@@ -3,9 +3,9 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { verificationEnvironment } from "./verification.config.mjs";
 
-export default defineConfig(({ mode, command, isPreview }) => {
+export default defineConfig(({ mode, command }) => {
   const isolatedEnv = verificationEnvironment();
-  if (command === "serve" && !isPreview && isolatedEnv === null) {
+  if (command === "serve" && isolatedEnv === null) {
     throw new Error("Use the registered environment launcher to start Vite; worktree dotenv startup is disabled.");
   }
   const verification = isolatedEnv !== null;

@@ -92,7 +92,7 @@ Current examples:
 
 Use `web/src/components/` for reusable presentational components with small props and no route ownership:
 
-- `AppShell.tsx`, `PageHeader.tsx`, `AppLoading.tsx`, and `FeatureUnavailable.tsx`
+- `AppShell.tsx`, `PageHeader.tsx`, and `AppLoading.tsx`
 - `StatusPill.tsx`
 - `ImageGenerationSettingsTabs.tsx`, `ImageGenerationSettingsPanel.tsx`, `ImageSizePicker.tsx`, and
   `ImageToolControls.tsx` for the shared image generation settings shell and controls used by both the image-session page

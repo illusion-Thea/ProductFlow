@@ -306,6 +306,13 @@ def _settings_from_environment(**overrides: str) -> Settings:
         settings = Settings(_env_file=None, **overrides)
         validate_settings(settings)
         return settings
+    if os.environ.get("APP_ENV", "development") not in {"production", "test"}:
+        raise ValueError(
+            "本机开发服务必须通过已登记的环境启动；请使用 Run-ProductFlow.ps1，"
+            "验证任务使用验证入口。不会读取工作区 .env 或选择其他环境。"
+        )
+    if os.environ.get("APP_ENV") == "test":
+        return Settings(_env_file=None, **overrides)
     return Settings(**overrides)
 
 

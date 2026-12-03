@@ -23,7 +23,6 @@ import type {
   CanvasTemplateListResponse,
   ConfigResponse,
   ConfigUpdateRequest,
-  CopySet,
   CopySetUpdateRequest,
   DuplicateWorkflowNodeGroupInput,
   GalleryEntry,
@@ -620,18 +619,6 @@ export const api = {
       method: "POST",
       body: formData,
     });
-  },
-  deleteSourceAsset(assetId: string): Promise<ProductDetail> {
-    return request(`/api/source-assets/${assetId}`, { method: "DELETE" });
-  },
-  updateCopySet(copySetId: string, payload: CopySetUpdateRequest): Promise<CopySet> {
-    return request(`/api/copy-sets/${copySetId}`, {
-      method: "PATCH",
-      body: JSON.stringify(payload),
-    });
-  },
-  confirmCopySet(copySetId: string): Promise<CopySet> {
-    return request(`/api/copy-sets/${copySetId}/confirm`, { method: "POST" });
   },
   listImageSessions(): Promise<ImageSessionListResponse> {
     return request("/api/image-sessions");

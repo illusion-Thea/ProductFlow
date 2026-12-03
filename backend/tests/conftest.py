@@ -12,6 +12,9 @@ from productflow_backend.infrastructure.db.models import Base
 from productflow_backend.infrastructure.db.session import get_engine, get_session_factory
 from productflow_backend.infrastructure.storage import LocalStorage
 
+# Unit tests explicitly select their offline configuration; development requires a runtime contract.
+os.environ.setdefault("APP_ENV", "test")
+
 
 @pytest.fixture()
 def configured_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -23,6 +26,7 @@ def configured_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("SESSION_COOKIE_SECURE", "false")
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{database_path}")
     if not os.environ.get("M101_MANIFEST"):
+        monkeypatch.setenv("APP_ENV", "test")
         monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/9")
     monkeypatch.setenv("PROTOTYPE_EXECUTION_ENABLED", "false")
     monkeypatch.setenv("STORAGE_ROOT", str(storage_root))

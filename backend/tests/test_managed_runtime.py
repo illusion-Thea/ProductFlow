@@ -12,6 +12,46 @@ from productflow_backend.infrastructure.logging import _ProductFlowFormatter
 from productflow_backend.infrastructure.managed_runtime import queue_namespace, require_mock
 
 
+@pytest.mark.parametrize("app_env", [None, "development", "verification"])
+def test_unregistered_development_refuses_before_dotenv_load(monkeypatch, tmp_path, app_env):
+    monkeypatch.delenv("PF_RUNTIME_CONTRACT", raising=False)
+    monkeypatch.delenv("M101_MANIFEST", raising=False)
+    monkeypatch.delenv("APP_ENV", raising=False)
+    if app_env is not None:
+        monkeypatch.setenv("APP_ENV", app_env)
+    (tmp_path / ".env").write_text("APP_ENV=production\nDATABASE_URL=sqlite:///WRONG\n")
+    monkeypatch.chdir(tmp_path)
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(ValueError, match="已登记"):
+            get_settings()
+    finally:
+        get_settings.cache_clear()
+
+
+@pytest.mark.parametrize("app_env", ["test", "production"])
+def test_explicit_test_and_production_configuration_still_loads(configured_env, monkeypatch, app_env):
+    monkeypatch.delenv("PF_RUNTIME_CONTRACT", raising=False)
+    monkeypatch.delenv("M101_MANIFEST", raising=False)
+    monkeypatch.setenv("APP_ENV", app_env)
+    get_settings.cache_clear()
+    try:
+        assert get_settings().app_env == app_env
+    finally:
+        get_settings.cache_clear()
+
+
+def test_offline_tests_do_not_load_workspace_dotenv(configured_env, monkeypatch, tmp_path):
+    monkeypatch.delenv("LOG_LEVEL", raising=False)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("LOG_LEVEL=ERROR\n")
+    get_settings.cache_clear()
+    try:
+        assert get_settings().log_level == "INFO"
+    finally:
+        get_settings.cache_clear()
+
+
 @pytest.fixture()
 def managed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     code = Path(__file__).resolve().parents[2]
