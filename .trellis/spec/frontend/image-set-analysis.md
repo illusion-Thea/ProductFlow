@@ -146,6 +146,9 @@ its own full history. Manual empty values remain in that version. Show manual or
 or “交回 AI” controls: new planning may update every field in its separate candidate. Server origin/sources/
 unknowns remain separate from local unsaved changes. Source details use readable
 field labels and authorized image thumbnails; never display database IDs as evidence labels.
+Reference lists (`info_fields` / `plan_fields`) use neutral labels such as “引用商品信息” / “引用方案字段”.
+These lists identify referenced fields, not manual authorship or confirmation. Keep the actual source-kind label
+separate; an AI-analysis field referenced by a visible-image or AI suggestion must not be labelled as manual input.
 
 During accepted analysis/planning, all plan inputs lock. The drawer exposes cancel-before-edit and pending
 write resolution. Keep old results and manual edits after failure/cancellation. `PlanHistory` shows manual
