@@ -30,10 +30,40 @@ round or outside the loaded history page. Refresh round summaries on active iden
 and fetched on demand. Lightweight status includes latest/current feedback revisions, so another tab's adoption change
 is visible while unrelated positions are still active without polling full histories.
 
-The plan drawer displays editable AI layout suggestions, and offers explicit manual layout for older layoutless plans.
-Generation requires saved current plan/language and a final confirmation of count, frozen inputs and possible charges.
-Do not use the analysis/planning cancel-before-edit lock for image generation: the next draft remains editable.
-A new whole round waits for the current one to end/cancel. State from accepted image work is independent of draft state.
+The bottom slot filmstrip immediately follows the selected kind/count configuration. `PlanSlotWorkspace` and `SlotEditor`
+show only product copy and image prompt; no purpose, layout, provenance or unknown-source sections appear here.
+AI planning still creates a separate candidate; `PlanHistory` requires explicit selection and preserves older versions.
+The primary button confirms the selected position only, saving the current root/manuscript first. Empty copy is valid;
+a nonempty prompt is required. Layoutless manual plans receive the deterministic initial overlay layout.
+
+`ImageWorkbench` changes only the right workspace: one selected image stage, a bottom horizontal filmstrip and an inspector.
+Keep global navigation, configuration and breadcrumbs outside this layout. Below 840px of workspace width, place the
+inspector in a local absolute Drawer (`getContainer={false}`); do not cover the global navigation/configuration or add
+another permanent vertical slot column. Keep save/confirm and previous/next controls reachable with long prompts.
+Slot selection scrolls the filmstrip only, not the whole page. Preserve keyboard focus and retained drafts on resizing.
+The plan stage labels the current original as a reference. Pending frozen-round positions without an exposed original URL
+use an honest pending state; never substitute next-draft assets and label them as accepted inputs.
+
+`GenerationPanel` resolves the explicitly selected composite once and supplies it to both `GenerationCard` and
+`GenerationSlotEditor`, so image, copy, prompt and language describe the same version. Keep direct download/local-copy
+actions and group feedback, current selection, revision and request details in secondary menus. A round-history jump
+selects its exact position as well as its owner round. The selected old version stays visible after later results arrive.
+Preview actions use Chinese labels through `actionsRender`, including zoom/rotation/flip/close. Closing with Escape
+returns focus to the visible preview trigger. Theme colors come from existing Ant Design tokens.
+
+The first acceptance creates a per_slot round containing all positions, with an operation only on the selected one.
+`GenerationSlotEditor` edits pending positions through their own row_version. Its session backup key includes root,
+round and position; preserve edits on switching, reload, conflicts and unknown writes. Reconcile a lost save when
+server content exactly matches the retained draft. A differing server version requires explicit reload; saving and
+confirmation stay disabled while conflicted. Accepted/cancelled positions are read-only in this editor.
+Status includes nullable operation and position row_version; a changed version refreshes full details without
+merging a new version number onto old text. Receipt routes `image_sets:{root}:slots:{round}:{position}:save|confirm`
+validate the exact owner and target; a confirmation receipt must contain an accepted operation.
+
+Do not apply the analysis/planning edit lock to image generation: the next draft remains editable and visibly
+separate from the round's frozen original images, language, dimensions and provider. Pending positions keep a round
+active; a new whole round waits for every position to finish or explicit round cancellation. Ordinary concurrent
+model requests in other slots do not cause a duplicate-charge warning; use the round's has_uncertain_request flag.
 
 Saved server results and interaction examples remain distinguishable. Mark mock output explicitly. Failed/unknown positions
 do not hide successful downloads. Explicit retry can incur another request; local resume/end does not call models.
@@ -79,6 +109,7 @@ the user requests server preview. Never approximate fonts with a browser canvas 
 | Active image round | Allow next-draft edits; disable another whole round |
 | Stale accepted-plan evidence | Explain that replanning/selection is required; keep current input |
 | Unknown submission | Offer receipt resolution, keep drafts and disable dependent writes |
+| Pending-slot CAS mismatch | Retain text and disable save/confirm until explicit reload |
 | Composition CAS mismatch | Preserve local copy/layout; explicit reload action |
 | Overflow/glyph/font failure | Show diagnostics, disable confirm, retain entered text |
 | New local version arrives | Keep old preview until explicit selection |
@@ -92,12 +123,16 @@ Bad: clear pending uncertainty from a receipt belonging to another root, or swit
 
 ## 6. Tests Required
 
-`generationState.test.ts` covers status merge/polling, validated route-bound receipts and movement bounds.
-`scripts/verify_image_sets.py ui-generation` verifies save/upload, AI layouts in the same planning request, lost admission,
+`slotDraft.test.ts` covers root/round/position isolation, corrupt backups, CAS conflict and lost-save reconciliation.
+`generationState.test.ts` covers nullable operations, pending-slot refresh and exact slot receipt identities, plus status merge/polling, validated route-bound receipts and movement bounds.
+The historical `scripts/verify_image_sets.py ui-generation` harness targets the retired whole-plan drawer.
+For the slot flow, use CUA browser checks recorded in `docs/verification/image-set-slot-confirmation/README.md`.
+Retain the previous result-action cases when adapting automation: save/upload, AI layouts in the same planning request, lost admission,
 next-draft edits, cancellation/new rounds, stale-plan rejection, wordless output, copy/font/keyboard/mouse position editing,
 overflow preservation, lost local save resolution, zero-model new versions, clearing text, old preview preservation,
 identical preview/download hashes, version history, Escape and desktop light/dark reload.
-Run existing `ui` and `ui-planning` suites for shared hook regressions. Freeze web sources during browser runs; reject HMR.
+Use the shared-hook cases from `ui` and `ui-planning`, adapting the retired drawer selectors before automation.
+Freeze web sources during browser runs; reject HMR.
 After CDP pointer input, wait for the controlled coordinate input to update before asserting. Keep failure artifacts and
 inspect screenshots, not only the number of recorded cases. These checks do not prove actual model output quality.
 Frontend lint, `test:run` and TypeScript/build remain required.
@@ -115,3 +150,6 @@ Correct: discriminate composition receipts, update the draft-specific query and 
 
 Wrong: show a browser-drawn preview and download a separately rendered image.
 Correct: temporary preview comes from the same server renderer; saved preview/download bind one immutable composite PNG.
+
+Wrong: POST the entire plan when a user confirms one tile.
+Correct: send its position_key first, then the existing round/position CAS endpoint for subsequent tiles.

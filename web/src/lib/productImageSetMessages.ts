@@ -1,9 +1,11 @@
 import { imageSetGenerationMessages } from "./imageSetGenerationMessages";
 import { imageSetResultMessages } from "./imageSetResultMessages";
+import { imageSetSlotMessages } from "./imageSetSlotMessages";
 
 export const productImageSetMessages = {
   ...imageSetGenerationMessages,
   ...imageSetResultMessages,
+  ...imageSetSlotMessages,
   "sets.title": "商品套图",
   "sets.subtitle": "从商品原图开始，规划一套一致的商品图片",
   "sets.previewMode": "套图工作台",
@@ -131,7 +133,7 @@ export const productImageSetMessages = {
   "sets.lock": "锁定比例",
   "sets.sizeHint": "宽高需为 {min}–{max} 的整数且为 {multiple} 的倍数。实际生成规格将在服务接入后进一步校验。",
   "sets.invalidSize": "尺寸无效，请检查范围和像素倍数；输入不会自动替换。",
-  "sets.previewPlan": "预览生成方案",
+  "sets.previewPlan": "查看图片方案",
   "sets.planTitle": "逐图方案确认",
   "sets.planNotice": "商品分析填写左侧商品信息；AI 策划根据商品信息、原图和已选图片类型，为每张图撰写用途、文案和提示词。策划完成后选择采用新方案，再确认生成图片。旧稿始终保留。",
   "sets.planContentMissing": "当前还没有完整的逐图方案",
@@ -141,7 +143,7 @@ export const productImageSetMessages = {
   "sets.savePlan": "保存方案",
   "sets.planSaved": "方案已保存，历史版本保留",
   "sets.unsavedPlan": "方案有未保存修改；关闭抽屉不会丢失当前编辑。",
-  "sets.planHistory": "方案版本与依据",
+  "sets.planHistory": "方案版本",
   "sets.emptyPlanHistory": "还没有保存的方案版本",
   "sets.currentPlan": "当前保存版本",
   "sets.oldPlan": "可选版本（不会自动采用）",

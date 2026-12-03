@@ -20,14 +20,17 @@ export function isComposite(v: unknown): v is ImageSetComposite {
 export function isGeneration(v: unknown): v is ImageSetGeneration {
   return object(v) && typeof v.id === "string" && typeof v.image_set_id === "string" && language(v.language)
     && typeof v.plan_version_id === "string" && integer(v.row_version, 1, Number.MAX_SAFE_INTEGER)
+    && (v.confirmation_mode === undefined || ["all", "per_slot"].includes(String(v.confirmation_mode)))
     && integer(v.status_version, 1, Number.MAX_SAFE_INTEGER) && ["active", "finished", "cancelled"].includes(String(v.state))
     && (v.kind === "whole" && v.source_composite_id === null || v.kind === "single_revision" && typeof v.source_composite_id === "string")
     && typeof v.cancel_requested === "boolean" && Array.isArray(v.items) && v.items.length > 0 && v.items.every((item) =>
       object(item) && typeof item.id === "string" && typeof item.item_id === "string" && isOverlayLayout(item.layout)
       && ["purpose", "copy", "prompt"].every((key) => typeof item[key] === "string")
       && integer(item.width, 1, 8192) && integer(item.height, 1, 8192)
-      && object(item.operation) && typeof item.operation.id === "string" && typeof item.operation.state === "string"
-      && integer(item.operation.row_version, 1, Number.MAX_SAFE_INTEGER) && (item.composite === null || isComposite(item.composite)
+      && (item.row_version === undefined && v.confirmation_mode !== "per_slot" || integer(item.row_version, 1, Number.MAX_SAFE_INTEGER))
+      && (item.operation === null ? v.confirmation_mode === "per_slot" && item.composite === null && item.current_composite === null
+        : object(item.operation) && typeof item.operation.id === "string" && typeof item.operation.state === "string"
+          && integer(item.operation.row_version, 1, Number.MAX_SAFE_INTEGER)) && (item.composite === null || isComposite(item.composite)
         && item.composite.generation_item_id === item.id && item.composite.generation_id === v.id && item.composite.item_id === item.item_id)
       && integer(item.selection_version, 0, Number.MAX_SAFE_INTEGER)
       && (item.current_composite === null || isComposite(item.current_composite) && item.current_composite.generation_item_id === item.id
@@ -61,6 +64,10 @@ export function isCompositionDraft(v: unknown): v is ImageSetCompositionDraft {
 }
 export function generationWriteResponse(value: unknown, route: string): boolean | null {
   const parts = route.split(":");
+  if (parts[2] === "slots") return parts.length === 6 && ["save", "confirm"].includes(parts[5])
+    && isGeneration(value) && value.image_set_id === parts[1] && value.id === parts[3]
+    && value.confirmation_mode === "per_slot" && value.items.some((item) => item.id === parts[4]
+      && (parts[5] === "save" || item.operation !== null));
   if (parts[2] === "composites" && parts[4] === "feedback") return object(value) && isComposite(value.composite)
     && value.composite.id === parts[3] && isSelection(value.selection) && value.selection.image_set_id === parts[1]
     && value.selection.generation_item_id === value.composite.generation_item_id

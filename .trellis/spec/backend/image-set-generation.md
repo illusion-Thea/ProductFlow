@@ -10,7 +10,7 @@ Related contracts: [image-set-analysis.md](image-set-analysis.md), [local-compos
 ## 2. Signatures
 
 - `POST /api/image-sets/{id}/generations`: `expected_row_version`, `plan_version_id`, `language`,
-  `acknowledge_possible_duplicate_charge`; returns 202 with an accepted round and independent item operations.
+  `acknowledge_possible_duplicate_charge`, optional `position_key`; returns 202 with an accepted round and independent item operations.
 - `GET /{id}/generations[?offset&limit]`, `GET /{id}/generations/{round}[/status]` provide paginated rounds,
   one round's details and lightweight progress respectively. Status defers full accepted snapshots.
 - `POST /{id}/generations/{round}/cancel`: `expected_generation_version`.
@@ -33,13 +33,32 @@ Related contracts: [image-set-analysis.md](image-set-analysis.md), [local-compos
 - Migration 0041 adds image revision drafts, feedback/selection states and immutable events; generations gain
   whole/single_revision kind and a source_composite_id. It preserves previous rows and prototype trigger definitions.
 
+- Migration 0042 adds `confirmation_mode=all|per_slot` (old rounds remain all) and positive position row_version.
+- With `position_key=kind-number`, first confirmation creates all positions but dispatches only that one.
+- `PATCH /{id}/generations/{round}/items/{position}` takes `expected_item_version`, `copy`, `prompt`.
+  `POST` to the same path plus `/confirm` takes `expected_item_version` and duplicate-charge acknowledgement.
+  Both return the full round; confirmation is 202. UUID receipts use the `slots` route family.
+
 ## 3. Contracts
 
 New planning snapshots use prompt version 4 with a required per-position overlay layout in the same text request.
-Earlier snapshots retain their original schema. Layoutless historical plans remain readable and require explicit
-manual layout or new planning before generation; opening them does not call a model. Complete AI candidates still
+Earlier snapshots retain their original schema. Per-slot confirmation initializes a missing layout with
+`manual_overlay_layout`; existing AI layouts are preserved. The legacy all-position endpoint still requires layouts.
+Opening or editing a plan never calls a model. Complete AI candidates still
 require explicit selection. The layout records coordinates, box size, font size, line spacing, alignment, text/background
 colors and negative-space guidance. Copy may be empty, producing a real wordless composite with an empty text layer.
+
+Per-slot rounds retain pending positions without an operation. Only copy, user_prompt and its deterministic
+base_prompt may change before acceptance; preserve all other snapshot fields, font, evidence and release.
+The root lock serializes CAS/save/confirm/cancellation. Accepted positions, including cancelled operations, cannot
+become editable again by clearing pointers. PostgreSQL guards enforce immutable evidence, +1 edit versions and
+exact operation/input hashes on first binding. Confirmation re-derives the base prompt and validates the frozen
+font/provider/evidence outside T1, then rechecks the position/provider/release in T1. Pending positions keep the
+round active until accepted and settled, or explicit cancellation. No implicit dispatch or skipped-slot success.
+
+`acknowledged_unknowns` queries real ModelCall outcomes, including unknown requests whose operation was cancelled.
+Exclude another position's ordinary running/pending request. Store acknowledged operation IDs on both first and
+subsequent admissions so later zero-model local composition preserves the explicit acknowledgement.
 
 Generation preparation validates original working-copy hashes, provider capabilities/limits, plan evidence, language,
 fonts and every layout outside the accepting transaction. T1 locks the image-set root, rechecks versions/configuration,
@@ -119,7 +138,8 @@ local composition retains the same-base rule; prototype `m102_composition_guard`
 | Stale root/head/evidence, wrong language or active round/item | 409; no request accepted |
 | Same receipt and payload | Original response; no duplicate operation |
 | Changed receipt payload or wrong environment/owner | Conflict/rejection; no cross-root write |
-| Layout missing/outside canvas, glyph/font/overflow failure | Actionable diagnostics; retain input; zero model calls |
+| Pending position CAS / accepted or cancelled edit | 409; retain draft, no operation |
+| Layout outside canvas, glyph/font/overflow failure | Actionable diagnostics; retain input; zero model calls |
 | Definite provider 4xx except 408 | Failed call with known request ID; explicit retry only |
 | 408, 5xx or ambiguous transport | Unknown call/cost, no implicit retry |
 | Local rendering/storage failure | Finite local recovery then explicit resume/end; no model fallback |
@@ -163,3 +183,8 @@ Correct: retain provider provenance and pass `stage_kinds=[("compose", "local_co
 
 Wrong: return a newly assigned latest operation before flushing with autoflush disabled.
 Correct: flush the pointer under the transaction, then serialize the joined round response.
+
+Per-slot tests: `test_image_set_slots.py` in unit and integration suites cover one-operation admission, pending
+rounds, CAS conflicts, cancellation, immutable originals, Redis delivery, unknown accounting and accepted input guards.
+Wrong: dropping null-operation positions from a joined query or marking the round finished after its first image.
+Correct: outer join all positions and keep pending positions active until explicit confirmation/cancellation.

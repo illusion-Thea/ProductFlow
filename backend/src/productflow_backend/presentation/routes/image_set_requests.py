@@ -39,6 +39,10 @@ def check_route(route: str) -> None:
         if parts[0] != "image_sets":
             raise ValueError
         UUID(parts[1])
+        if len(parts) == 6 and parts[2] == "slots" and parts[5] in {"save", "confirm"}:
+            UUID(parts[3])
+            UUID(parts[4])
+            return
         if len(parts) == 3 and parts[2] in {
             "update", "assets", "analyses", "plans", "planning", "plan-selection", "generations",
         }:

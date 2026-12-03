@@ -9,6 +9,7 @@ export function useImageSetGeneration(state: ReturnType<typeof useImageSet>) {
   const queryClient = useQueryClient();
   const id = state.id;
   const [selections, setSelections] = useState<Record<string, string>>({});
+  const [confirmedPositions, setConfirmedPositions] = useState<Record<string, string>>({});
   const active = useQuery({ queryKey: ["image-set-active-generation", id], enabled: Boolean(id), retry: false,
     queryFn: () => api.getActiveImageSetGeneration(id!), refetchOnWindowFocus: true,
     refetchInterval: (entry) => entry.state.error ? false : 2000 });
@@ -64,14 +65,16 @@ export function useImageSetGeneration(state: ReturnType<typeof useImageSet>) {
   const round = mergeGenerationStatus(query.data, progress);
   return {
     rounds, round, roundId, latestId, loading: list.isLoading || query.isLoading,
+    confirmedPositionKey: roundId ? confirmedPositions[roundId] : undefined,
     error: list.error || query.error || status.error || active.error,
     canStart: Boolean(id && list.data && !list.error && !active.error && active.data === null),
     hasMore: list.hasNextPage, more: () => void list.fetchNextPage(), fetchingMore: list.isFetchingNextPage,
     select: (selected: string) => { if (id) setSelections((current) => ({ ...current, [id]: selected })); },
-    refresh,
-    start: async (record: ImageSetDetail, planId: string, acknowledge: boolean) => {
-      const accepted = await api.generateImageSet(record, planId, acknowledge);
+    refresh, accept,
+    start: async (record: ImageSetDetail, planId: string, acknowledge: boolean, positionKey?: string) => {
+      const accepted = await api.generateImageSet(record, planId, acknowledge, positionKey);
       accept(accepted);
+      if (positionKey) setConfirmedPositions((current) => ({ ...current, [accepted.id]: positionKey }));
       setSelections((current) => ({ ...current, [record.id]: accepted.id }));
       state.planActions.adopt(await api.getImageSet(record.id));
     },

@@ -13,6 +13,22 @@ const round: ImageSetGeneration = { id: "round", image_set_id: "root", plan_vers
     operation, composite: null }] };
 
 describe("image-set generation state", () => {
+  it("keeps unconfirmed positions visible and binds slot receipts to the exact target", () => {
+    const pending: ImageSetGeneration = { ...round, confirmation_mode: "per_slot",
+      items: [{ ...round.items[0], row_version: 1, operation: null }] };
+    expect(operationInFlight(null)).toBe(false);
+    expect(roundNeedsPolling(pending)).toBe(true);
+    expect(isImageSetWriteResponse(pending, "image_sets:root:slots:round:position:save")).toBe(true);
+    expect(isImageSetWriteResponse(pending, "image_sets:root:slots:round:position:confirm")).toBe(false);
+    expect(isImageSetWriteResponse(pending, "image_sets:root:slots:other:position:save")).toBe(false);
+    expect(isImageSetWriteResponse(pending, "image_sets:root:slots:round:other:save")).toBe(false);
+    expect(isImageSetWriteResponse({ ...pending, confirmation_mode: "all" }, "image_sets:root:generations")).toBe(false);
+    const status: ImageSetGenerationStatus = { ...pending, status_version: 2, items: [{ id: "position", row_version: 2,
+      operation: null, latest_composite_id: null, current_composite_id: null, selection_version: 0,
+      latest_feedback_version: 0, current_feedback_version: 0 }] };
+    expect(generationArtifactsChanged(pending, status)).toBe(true);
+    expect(mergeGenerationStatus(pending, status)?.items[0].row_version).toBe(1);
+  });
   it("merges progress without replacing accepted inputs or a newer revision", () => {
     const status: ImageSetGenerationStatus = { ...round, status_version: 2, items: [{ id: "position",
       operation: { ...operation, row_version: 2, state: "running" }, latest_composite_id: null,

@@ -20,15 +20,18 @@ export interface ImageSetGenerationSummary {
   id: string; image_set_id: string; plan_version_id: string; language: ImageSetDraft["language"]; created_at: string;
   state: "active" | "finished" | "cancelled"; row_version: number; status_version: number; cancel_requested: boolean;
   kind: "whole" | "single_revision"; source_composite_id: string | null;
+  confirmation_mode?: "all" | "per_slot";
+  has_uncertain_request?: boolean;
 }
 export interface ImageSetGenerationItem extends ImageSetPlanPosition {
   id: string; item_id: string; width: number; height: number; purpose: string; copy: string; prompt: string;
-  layout: ImageSetOverlayLayout; operation: ImageSetImageOperation; composite: ImageSetComposite | null;
+  row_version?: number;
+  layout: ImageSetOverlayLayout; operation: ImageSetImageOperation | null; composite: ImageSetComposite | null;
   current_composite: ImageSetComposite | null; selection_version: number;
 }
 export interface ImageSetGeneration extends ImageSetGenerationSummary { items: ImageSetGenerationItem[] }
 export interface ImageSetGenerationStatus extends ImageSetGenerationSummary {
-  items: { id: string; operation: ImageSetImageOperation; latest_composite_id: string | null;
+  items: { id: string; row_version?: number; operation: ImageSetImageOperation | null; latest_composite_id: string | null;
     current_composite_id: string | null; selection_version: number; latest_feedback_version: number; current_feedback_version: number }[];
 }
 export type ImageSetGenerationAction = "cancel" | "retry" | "close-wait" | "resume-local" | "end-local";

@@ -43,3 +43,11 @@ def overlay_blocks(text: str) -> list[dict[str, str]]:
     if not isinstance(text, str) or len(text) > MAX_TEXT_CHARACTERS:
         raise CompositionError("composition_text_limit", "copy")
     return [{"id": "copy", "text": text}] if text else []
+
+
+def manual_overlay_layout(width: int, height: int) -> OverlayLayout:
+    """Initial manual layout only; never replace an existing AI or confirmed layout."""
+    inset = min(max(8, int(width * 0.05 + 0.5)), width // 4, height // 4)
+    return OverlayLayout(x=inset, y=inset, box_width=max(1, width - 2 * inset),
+                         box_height=max(1, int(height * 0.3 + 0.5)),
+                         font_size=max(8, min(64, int(width / 32 + 0.5))))

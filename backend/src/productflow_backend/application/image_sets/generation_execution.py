@@ -32,7 +32,10 @@ def project_generation(session: Session, operation: ExecutionOperation) -> None:
         item.state in {"succeeded", "failed", "cancelled"} or (item.state == "unknown" and item.wait_closed_at)
         for item in operations
     )
-    if finished:
+    pending = session.scalar(select(ImageSetGenerationItem.id).where(
+        ImageSetGenerationItem.generation_id == generation.id, ImageSetGenerationItem.latest_operation_id.is_(None),
+    ).limit(1))
+    if finished and not pending:
         generation.state = "finished"
 
 

@@ -1,10 +1,9 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Alert, Button, Collapse, Drawer, Empty, Flex, Spin, Tag, Typography } from "antd";
+import { Alert, Button, Collapse, Drawer, Empty, Flex, Spin, Typography } from "antd";
 import { api } from "../../lib/api";
 import { useI18n } from "../../lib/preferences";
 import type { ImageSetDraft } from "../../lib/types";
-import { PLAN_FIELDS, planKey } from "./planDraft";
-import { PlanSources } from "./PlanSources";
+import { planKey } from "./planDraft";
 
 export function PlanHistory({ id, language, currentId, disabled, dirty, pending, notice, error, onResolve, onSelect, onClose }: {
   id: string; language: ImageSetDraft["language"]; currentId?: string; disabled: boolean; dirty: boolean;
@@ -18,7 +17,6 @@ export function PlanHistory({ id, language, currentId, disabled, dirty, pending,
     retry: false });
   const versions = query.data?.pages.flat() ?? [];
   return <Drawer open title={t("sets.planHistory")} size={680} onClose={onClose}>
-    <Typography.Paragraph type="secondary">{t("sets.unknown")}</Typography.Paragraph>
     {error && <Alert type="error" title={error} showIcon role="alert" />}
     {notice && <Alert type="success" title={notice} showIcon />}
     {pending && <Alert type="warning" title={t("sets.pendingWrite")} showIcon
@@ -31,26 +29,13 @@ export function PlanHistory({ id, language, currentId, disabled, dirty, pending,
       children: <Flex vertical gap="middle" data-plan-version={version.id}>
         <Button type="primary" disabled={disabled || version.id === currentId}
           onClick={() => onSelect(version.id)}>{t(version.id === currentId ? "sets.currentPlan" : dirty ? "sets.saveAndSelectPlan" : "sets.selectPlan")}</Button>
-        <Tag>{t(version.source === "ai" ? "sets.aiPlanVersion" : "sets.manualPlanVersion")}</Tag>
         {version.document.items.map((entry) => <section key={planKey(entry)}>
           <Typography.Title level={5}>{t(`sets.kind.${entry.kind}`)} {entry.number}</Typography.Title>
-          {PLAN_FIELDS.map((field) => <div key={field}>
+          {(["copy", "prompt"] as const).map((field) => <div key={field}>
             <Typography.Text strong>{t(`sets.${field}`)}</Typography.Text>
-            {entry[field].origin === "manual" && <Tag>{t("sets.manualEdited")}</Tag>}
             <Typography.Paragraph style={{ whiteSpace: "pre-wrap" }}>{entry[field].text || t("sets.emptyPlanField")}</Typography.Paragraph>
-            <PlanSources id={id} section={entry[field]} />
           </div>)}
         </section>)}
-        {version.suggestions && <Collapse items={[{ key: "raw", label: t("sets.originalPlanSuggestions"),
-          children: version.suggestions.items.map((entry) => <section key={planKey(entry)}>
-            <Typography.Title level={5}>{t(`sets.kind.${entry.kind}`)} {entry.number}</Typography.Title>
-            {PLAN_FIELDS.map((field) => <div key={field}>
-              <Typography.Text strong>{t(`sets.${field}`)}</Typography.Text>
-              <Typography.Paragraph style={{ whiteSpace: "pre-wrap" }}>{entry[field].text || t("sets.emptyPlanField")}</Typography.Paragraph>
-              <PlanSources id={id} section={entry[field]} />
-            </div>)}
-          </section>),
-        }]} />}
       </Flex>,
     }))} />
     {query.hasNextPage && <Button loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>

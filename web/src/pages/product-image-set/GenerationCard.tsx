@@ -1,64 +1,82 @@
-import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Card, Empty, Flex, Image, Spin, Tag, Typography } from "antd";
+import { Alert, Button, Dropdown, Flex, Modal, Spin, Tag, Typography, type MenuProps } from "antd";
+import { Download, Ellipsis, History, Pencil } from "lucide-react";
 import { api } from "../../lib/api";
 import { useI18n } from "../../lib/preferences";
 import type { ImageSetComposite, ImageSetFeedback, ImageSetGenerationAction, ImageSetGenerationItem, ImageSetImageOperation } from "../../lib/types";
 import { operationInFlight, operationLabel } from "./generationState";
-import { ResultFeedbackActions } from "./ResultFeedbackActions";
+import { ImageStage } from "./ImageWorkbench";
 
 interface Props {
-  rootId: string; item: ImageSetGenerationItem; selected?: string; disabled: boolean; cancelled: boolean;
+  item: ImageSetGenerationItem; composite?: ImageSetComposite | null; loading: boolean; loadError: boolean;
+  disabled: boolean; cancelled: boolean;
   onSelect: (compositeId?: string) => void; onHistory: () => void; onEdit: (composite: ImageSetComposite) => void;
   onAction: (operation: ImageSetImageOperation, action: ImageSetGenerationAction) => void;
   onRevise: (composite: ImageSetComposite) => void; onFeedback: (composite: ImageSetComposite, feedback: ImageSetFeedback) => void;
   onCurrent: (compositeId: string | null) => void; onAudit: (composite: ImageSetComposite) => void;
 }
-export function GenerationCard({ rootId, item, selected, disabled, cancelled, onSelect, onHistory, onEdit, onAction,
+export function GenerationCard({ item, composite, loading, loadError, disabled, cancelled, onSelect, onHistory, onEdit, onAction,
   onRevise, onFeedback, onCurrent, onAudit }: Props) {
   const { t } = useI18n();
-  const version = useQuery({ queryKey: ["image-set-composite", rootId, selected], enabled: Boolean(selected && selected !== item.composite?.id && selected !== item.current_composite?.id),
-    queryFn: () => api.getImageSetComposite(rootId, selected!), retry: false });
-  const composite = selected ? selected === item.composite?.id ? item.composite
-    : selected === item.current_composite?.id ? item.current_composite : version.data : item.current_composite ?? item.composite;
+  const [modal, context] = Modal.useModal();
   const operation = item.operation;
   const oldVersion = Boolean(composite && composite.id !== item.composite?.id);
   const active = operationInFlight(operation);
-  return <Card className="set-result-card set-generated-card" size="small"
-    title={`${t(`sets.kind.${item.kind}`)} ${item.number}`} extra={<Tag>{item.width} × {item.height}</Tag>}>
-    <Flex vertical gap="small">
-      <Tag color={operation.state === "succeeded" ? "success" : operation.state === "failed" ? "error" : "processing"}>
-        {t(operationLabel(operation))}</Tag>
-      {operation.is_mock && <Tag color="warning">{t("sets.generation.mock")}</Tag>}
-      {!item.current_composite && <Typography.Text type="secondary">{t("sets.result.noCurrent")}</Typography.Text>}
-      {version.isLoading && <Spin />}
-      {version.error && <Alert type="error" title={t("sets.generation.loadFailed")} />}
-      {composite ? <>
-        <Image src={api.toApiUrl(composite.preview_url)} alt={`${t("sets.generation.preview")} ${t(`sets.kind.${item.kind}`)} ${item.number}`}
-          style={{ width: "100%", aspectRatio: `${composite.width}/${composite.height}`, objectFit: "contain" }}
-          preview={{ cover: t("sets.generation.preview"), onOpenChange: (open) => { if (open) onSelect(composite.id); } }} />
-        <Flex gap="small" wrap><Tag>{t("sets.generation.version", { version: composite.version_no })}</Tag>
-          <Tag>{t(`sets.language.${composite.language}`)}</Tag>{composite.is_late && <Tag>{t("sets.generation.late")}</Tag>}</Flex>
-        <Typography.Paragraph ellipsis={{ rows: 3, expandable: true, symbol: t("sets.expand") }} style={{ whiteSpace: "pre-wrap", margin: 0 }}>
-          {composite.copy || t("sets.generation.copyEmpty")}</Typography.Paragraph>
-        {oldVersion && <Typography.Text type="secondary">{t("sets.generation.oldVersion")}</Typography.Text>}
-        {composite.generation_item_id !== item.id && <Typography.Text type="secondary">{t("sets.result.otherRound")}</Typography.Text>}
-        <ResultFeedbackActions composite={composite} disabled={disabled} current={composite.id === item.current_composite?.id}
-          canSelect={composite.generation_item_id === item.id} onFeedback={onFeedback} onCurrent={onCurrent} onHistory={onAudit} />
-        <Flex gap="small" wrap>
-          <Button href={api.toApiUrl(composite.download_url)} download>{t("sets.generation.download")}</Button>
-          <Button disabled={disabled || cancelled || active || composite.generation_id !== item.composite?.generation_id}
-            onClick={() => { onSelect(composite.id); onEdit(composite); }}>{t("sets.generation.edit")}</Button>
-          <Button disabled={disabled || active} onClick={() => { onSelect(composite.id); onRevise(composite); }}>
-            {t(cancelled ? "sets.revision.newRound" : "sets.revision.title")}</Button>
-        </Flex>
-      </> : !version.isLoading && !version.error && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t(operationLabel(operation))} />}
+  if (!operation) return null;
+  const current = composite?.id === item.current_composite?.id;
+  const menu: MenuProps["items"] = composite ? [
+    { key: "revise", label: t(cancelled ? "sets.revision.newRound" : "sets.revision.title"), disabled: disabled || active,
+      onClick: () => { onSelect(composite.id); onRevise(composite); } },
+    { type: "divider" },
+    ...(["adopted", "discarded", "undecided"] as const).filter((value) => value !== composite.feedback).map((value) => ({
+      key: value, label: t(value === "adopted" ? "sets.result.adopt" : value === "discarded" ? "sets.result.discard" : "sets.result.reset"),
+      disabled, onClick: () => onFeedback(composite, value),
+    })),
+    { key: "current", label: t(current ? "sets.result.clearCurrent" : "sets.result.setCurrent"),
+      disabled: disabled || composite.generation_item_id !== item.id || !current && composite.feedback !== "adopted",
+      onClick: () => onCurrent(current ? null : composite.id) },
+    { key: "audit", label: t("sets.result.audit"), onClick: () => onAudit(composite) },
+    { type: "divider" },
+    ...(oldVersion && item.composite ? [{ key: "latest", label: t("sets.generation.viewLatest"), onClick: () => onSelect(item.composite!.id) }] : []),
+    ...(item.current_composite && !current ? [{ key: "viewCurrent", label: t("sets.result.viewCurrent"), onClick: () => onSelect(item.current_composite!.id) }] : []),
+  ] : [];
+  menu.push({ key: "details", label: t("sets.workspace.requestDetails"), onClick: () => modal.info({
+    title: t("sets.workspace.requestDetails"), content: <Flex vertical gap="small">
+      <Typography.Text>{t(operationLabel(operation))}</Typography.Text>
+      <Typography.Text style={{ overflowWrap: "anywhere" }}>{t("sets.generation.request")}：{operation.request_id ?? "—"}</Typography.Text>
+      {!operation.is_mock && operation.cost_state === "unconfirmed" && <Typography.Text>{t("sets.generation.costUnknown")}</Typography.Text>}
+    </Flex>, okText: t("sets.done"),
+  }) });
+  return <ImageStage title={`${t(`sets.kind.${item.kind}`)} ${item.number}`} width={composite?.width ?? item.width}
+    height={composite?.height ?? item.height} src={composite ? api.toApiUrl(composite.preview_url) : undefined}
+    onPreview={() => { if (composite) onSelect(composite.id); }}
+    status={<><Tag color={operation.state === "succeeded" ? "success" : operation.state === "failed" ? "error" : "processing"}>
+      {t(operationLabel(operation))}</Tag>{operation.is_mock && <Tag color="warning">{t("sets.workspace.mock")}</Tag>}</>}
+    hint={loading ? <Spin /> : loadError ? t("sets.generation.loadFailed") : composite ? undefined : t(operationLabel(operation))}
+    footer={<>{context}
       {operation.error && <Alert type="warning" showIcon title={operation.error} />}
-      {!operation.is_mock && operation.cost_state === "unconfirmed" && <Typography.Text type="secondary">{t("sets.generation.costUnknown")}</Typography.Text>}
-      {operation.request_id && <Typography.Text type="secondary" style={{ overflowWrap: "anywhere" }}>{t("sets.generation.request")}：{operation.request_id}</Typography.Text>}
+      {loadError && <Alert type="error" title={t("sets.generation.loadFailed")} />}
+      {composite && <Flex className="set-result-action-row" justify="space-between" align="center" gap="small" wrap>
+        <Flex gap={6} wrap align="center">
+          <Button type="text" icon={<History size={15} aria-hidden />} onClick={onHistory}>
+            {t("sets.generation.version", { version: composite.version_no })}</Button>
+          <Tag color={composite.feedback === "adopted" ? "success" : undefined}>{t(`sets.result.${composite.feedback}`)}</Tag>
+          {current && <Tag color="blue">{t("sets.result.current")}</Tag>}
+          {composite.is_late && <Tag>{t("sets.generation.late")}</Tag>}
+          {oldVersion && <Typography.Text type="secondary">{t("sets.workspace.historyVersion")}</Typography.Text>}
+        </Flex>
+        <Flex gap="small">
+          <Button icon={<Pencil size={15} aria-hidden />} disabled={disabled || cancelled || active || composite.generation_id !== item.composite?.generation_id}
+            onClick={() => { onSelect(composite.id); onEdit(composite); }}>{t("sets.workspace.editText")}</Button>
+          <Button type="primary" icon={<Download size={15} aria-hidden />} href={api.toApiUrl(composite.download_url)} download>{t("sets.workspace.download")}</Button>
+          <Dropdown menu={{ items: menu }} trigger={["click"]} placement="topRight">
+            <Button aria-label={t("sets.workspace.moreResult")} icon={<Ellipsis size={18} aria-hidden />} />
+          </Dropdown>
+        </Flex>
+      </Flex>}
+      {composite?.generation_item_id !== item.id && composite && <Typography.Text type="secondary">{t("sets.result.otherRound")}</Typography.Text>}
       <Flex gap="small" wrap>
-        <Button onClick={onHistory}>{t("sets.generation.history")}</Button>
-        {oldVersion && item.composite && <Button onClick={() => onSelect(item.composite!.id)}>{t("sets.generation.viewLatest")}</Button>}
-        {item.current_composite && composite?.id !== item.current_composite.id && <Button onClick={() => onSelect(item.current_composite!.id)}>{t("sets.result.viewCurrent")}</Button>}
+        {!composite && <><Button onClick={onHistory}>{t("sets.generation.history")}</Button>
+          <Dropdown menu={{ items: menu }} trigger={["click"]}><Button aria-label={t("sets.workspace.moreResult")} icon={<Ellipsis size={18} aria-hidden />} /></Dropdown></>}
         {!cancelled && active && <Button disabled={disabled} onClick={() => onAction(operation, "cancel")}>{t("sets.generation.cancelItem")}</Button>}
         {!cancelled && operation.state === "awaiting_local_decision" && <>
           <Button disabled={disabled} onClick={() => onAction(operation, "resume-local")}>{t("sets.resumeLocal")}</Button>
@@ -69,6 +87,5 @@ export function GenerationCard({ rootId, item, selected, disabled, cancelled, on
         {!cancelled && (operation.state === "failed" || operation.state === "unknown" && operation.wait_closed) && <Button disabled={disabled}
           onClick={() => onAction(operation, "retry")}>{t(operation.kind === "local_composition" ? "sets.resumeLocal" : "sets.generation.retry")}</Button>}
       </Flex>
-    </Flex>
-  </Card>;
+    </>} />;
 }

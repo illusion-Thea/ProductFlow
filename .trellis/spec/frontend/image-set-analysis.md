@@ -118,17 +118,17 @@ Query keys: `['image-set-plan', id, language]` and `['image-set-plan-history', i
 Only status is polled while analysis **or planning** is active. Root version changes invalidate affected
 detail/head/history records; histories load only on demand.
 
-The plan drawer explicitly saves inputs and manual plan edits before requesting AI planning. A completed
+The slot workspace explicitly saves inputs and manual plan edits before requesting AI planning. A completed
 request creates a full candidate without replacing the current editor, including the first request.
 `PlanHistory` offers explicit selection; save pending manual edits before selecting another version.
-Opening the drawer, switching language, saving, selecting or inspecting history causes zero model calls. Generation
+Opening the slot sidebar, switching language, saving, selecting or inspecting history causes zero model calls. Generation
 uses explicit confirmation after saving the selected plan; see [image-set-generation.md](image-set-generation.md).
 Chinese UI/purpose/prompt and the four
 independent copy languages remain distinct; language selection restores its own head without translating.
 
-Explain the analysis-to-planning flow in the drawer: analysis fills product information; explicit AI planning uses
+Explain the analysis-to-planning flow in the slot workspace: analysis fills product information; explicit AI planning uses
 that information, original images and active positions to create a candidate. When a loaded, idle plan has any
-empty purpose/prompt, show the missing-plan notice with planning and history-selection actions. Empty copy alone
+empty prompt, show the missing-plan notice with planning and history-selection actions. Empty copy alone
 does not mean an incomplete plan. Input changes retain the old plan and explain explicit replanning/selection;
 do not populate placeholders as real content or trigger a request merely by opening the preview. Browser checks
 must cover empty preview, completed but unselected candidate, explicit selection and populated prompt fields.
@@ -142,22 +142,18 @@ without replacing a newer local draft. Corrupt local backups block writes and re
 
 Stable kind-number positions retain hidden edits across reduced counts and disabled groups in the current
 manuscript. New AI candidates contain only their accepted active positions; the previous manuscript keeps
-its own full history. Manual empty values remain in that version. Show manual origin without field-lock
-or “交回 AI” controls: new planning may update every field in its separate candidate. Server origin/sources/
-unknowns remain separate from local unsaved changes. Source details use readable
-field labels and authorized image thumbnails; never display database IDs as evidence labels.
-Reference lists (`info_fields` / `plan_fields`) use neutral labels such as “引用商品信息” / “引用方案字段”.
-These lists identify referenced fields, not manual authorship or confirmation. Keep the actual source-kind label
-separate; an AI-analysis field referenced by a visible-image or AI suggestion must not be labelled as manual input.
+its own full history. Manual empty values remain in that version. Keep source metadata server-side;
+the simplified slot UI and plan history hide provenance. New planning may update every field in its separate
+candidate. Server origin/sources/unknowns remain separate from local unsaved changes. The separate product-analysis
+history retains its source labels; do not relabel AI-analysis inputs as manually confirmed facts.
 
-During accepted analysis/planning, all plan inputs lock. The drawer exposes cancel-before-edit and pending
-write resolution. Keep old results and manual edits after failure/cancellation. `PlanHistory` shows manual
-and AI versions and original model suggestions; selection only changes the current language's head.
+During accepted analysis/planning, all plan inputs lock. The configuration panel exposes cancel-before-edit and pending write resolution. Keep old results and manual edits after failure/cancellation. `PlanHistory` shows saved versions with only copy and prompt; selection only changes the current language's head.
 Pass both expected root version and expected plan ID. Preserve stale evidence warnings after selecting
 an old plan. Failed or unknown selection cannot discard a newer local manuscript or replay a model request.
 
 Checks: `planDraft.test.ts`, the plan-write case in `imageSetIntent.test.ts`, and
-`scripts/verify_image_sets.py ui-planning` against isolated mock API/PG/Redis. Cover direct planning,
+CUA checks against isolated mock API/PG/Redis. The historical `ui-planning` script targets the retired drawer;
+adapt its selectors before reusing it. Cover direct planning,
 complete candidates, retained empty/old manuscripts, save-before-selection, reload, restored positions,
 language isolation, cancellation, lost saves and selections,
 cross-window conflict and desktop light/dark display. These do not prove actual model or translation quality.

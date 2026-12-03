@@ -15,6 +15,20 @@ class GenerationRequest(Contract):
     plan_version_id: UUID
     language: ImageSetLanguage
     acknowledge_possible_duplicate_charge: StrictBool = False
+    position_key: str | None = Field(default=None, pattern=r"^(selling|scene|white|detail)-(?:[1-9]|10)$")
+
+
+class GenerationSlotVersion(Contract):
+    expected_item_version: StrictInt = Field(ge=1)
+
+
+class GenerationSlotEdit(GenerationSlotVersion):
+    copy_text: str = Field(alias="copy", max_length=10000)
+    prompt: str = Field(max_length=120000)
+
+
+class GenerationSlotConfirm(GenerationSlotVersion):
+    acknowledge_possible_duplicate_charge: StrictBool = False
 
 
 class GenerationCancelRequest(Contract):
@@ -73,6 +87,7 @@ class GenerationItemResponse(Contract):
     model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
     id: str
     item_id: str
+    row_version: int = 1
     kind: ImageKind
     number: int
     width: int
@@ -81,7 +96,7 @@ class GenerationItemResponse(Contract):
     copy_text: str = Field(alias="copy")
     prompt: str
     layout: OverlayLayout
-    operation: ImageOperationResponse
+    operation: ImageOperationResponse | None
     composite: CompositeResponse | None
     current_composite: CompositeResponse | None = None
     selection_version: int = 0
@@ -99,15 +114,18 @@ class GenerationSummary(Contract):
     cancel_requested: bool
     kind: Literal["whole", "single_revision"] = "whole"
     source_composite_id: str | None = None
+    confirmation_mode: Literal["all", "per_slot"] = "all"
 
 
 class GenerationResponse(GenerationSummary):
     items: list[GenerationItemResponse]
+    has_uncertain_request: bool = False
 
 
 class GenerationItemStatus(Contract):
     id: str
-    operation: ImageOperationResponse
+    row_version: int = 1
+    operation: ImageOperationResponse | None
     latest_composite_id: str | None
     current_composite_id: str | None = None
     selection_version: int = 0
@@ -117,6 +135,7 @@ class GenerationItemStatus(Contract):
 
 class GenerationStatusResponse(GenerationSummary):
     items: list[GenerationItemStatus]
+    has_uncertain_request: bool = False
 
 
 class CompositionDraftResponse(Contract):

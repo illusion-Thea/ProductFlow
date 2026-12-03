@@ -6,6 +6,7 @@ from sqlalchemy import case, select
 from sqlalchemy.orm import Session, defer
 
 from productflow_backend.application.image_sets.generation import get_generation
+from productflow_backend.application.image_sets.generation_admission import acknowledged_unknowns
 from productflow_backend.application.image_sets.rendering import COPY_LANGUAGES
 from productflow_backend.application.image_sets.revision_sources import editable_prompt, image_operation
 from productflow_backend.application.image_sets.status import ERROR_MESSAGES
@@ -28,7 +29,7 @@ from productflow_backend.infrastructure.storage import LocalStorage
 def generation_summary(row) -> dict:
     return {key: getattr(row, key) for key in (
         "id", "image_set_id", "plan_version_id", "language", "created_at", "state", "row_version", "status_version",
-        "kind", "source_composite_id",
+        "kind", "source_composite_id", "confirmation_mode",
     )} | {"cancel_requested": row.cancel_requested_at is not None}
 
 
@@ -114,7 +115,7 @@ def generation_response(session: Session, root_id: str, generation_id: str, *, s
     generation = get_generation(session, root_id, generation_id)
     query = select(ImageSetGenerationItem, ImageSetItem, ExecutionOperation).join(
         ImageSetItem, ImageSetItem.id == ImageSetGenerationItem.item_id,
-    ).join(ExecutionOperation, ExecutionOperation.id == ImageSetGenerationItem.latest_operation_id).where(
+    ).outerjoin(ExecutionOperation, ExecutionOperation.id == ImageSetGenerationItem.latest_operation_id).where(
         ImageSetGenerationItem.generation_id == generation.id,
     ).order_by(case({"selling": 0, "scene": 1, "white": 2, "detail": 3}, value=ImageSetItem.kind), ImageSetItem.number)
     query = query.options(defer(ExecutionOperation.input_snapshot_json))
@@ -127,7 +128,8 @@ def generation_response(session: Session, root_id: str, generation_id: str, *, s
         composite = session.scalar(select(CompositeVersion).where(
             CompositeVersion.image_set_generation_item_id == position.id,
         ).order_by(CompositeVersion.version_no.desc()).limit(1))
-        value = {"id": position.id, "operation": operation_response(session, operation),
+        value = {"id": position.id, "row_version": position.row_version,
+                 "operation": operation_response(session, operation) if operation else None,
                  "selection_version": selection.row_version if selection else 0}
         if status_only:
             value["latest_composite_id"] = composite.id if composite else None
@@ -140,12 +142,13 @@ def generation_response(session: Session, root_id: str, generation_id: str, *, s
             snapshot = position.snapshot_json
             value.update(item_id=item.id, kind=item.kind, number=item.number, width=snapshot["width"],
                          height=snapshot["height"], purpose=snapshot["purpose"], copy=snapshot["composition"]["copy"],
-                         prompt=snapshot["base_prompt"], layout=snapshot["composition"]["parameters"],
+                         prompt=editable_prompt(snapshot), layout=snapshot["composition"]["parameters"],
                          composite=composite_response(session, composite) if composite else None,
                          current_composite=composite_response(session, session.get(CompositeVersion, current_id))
                          if current_id else None)
         result.append(value)
-    return {**generation_summary(generation), "items": result}
+    return {**generation_summary(generation), "items": result,
+            "has_uncertain_request": bool(acknowledged_unknowns(session, root_id, True))}
 
 
 def composite_bytes(session: Session, root_id: str, composite_id: str) -> tuple[bytes, str]:

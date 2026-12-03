@@ -332,11 +332,22 @@ export const api = {
   getActiveImageSetGeneration(id: string): Promise<ImageSetGenerationStatus | null> {
     return request(`/api/image-sets/${id}/generations/active`);
   },
-  generateImageSet(current: ImageSetDetail, planId: string, acknowledge = false): Promise<ImageSetGeneration> {
+  generateImageSet(current: ImageSetDetail, planId: string, acknowledge = false, positionKey?: string): Promise<ImageSetGeneration> {
     return imageSetWrite(`/api/image-sets/${current.id}/generations`, `image_sets:${current.id}:generations`, {
       expected_row_version: current.row_version, plan_version_id: planId, language: current.draft.language,
       acknowledge_possible_duplicate_charge: acknowledge,
+      ...(positionKey ? { position_key: positionKey } : {}),
     });
+  },
+  saveImageSetSlot(round: ImageSetGeneration, positionId: string, version: number, copy: string, prompt: string): Promise<ImageSetGeneration> {
+    return imageSetWrite(`/api/image-sets/${round.image_set_id}/generations/${round.id}/items/${positionId}`,
+      `image_sets:${round.image_set_id}:slots:${round.id}:${positionId}:save`,
+      { expected_item_version: version, copy, prompt }, "PATCH");
+  },
+  confirmImageSetSlot(round: ImageSetGeneration, positionId: string, version: number, acknowledge: boolean): Promise<ImageSetGeneration> {
+    return imageSetWrite(`/api/image-sets/${round.image_set_id}/generations/${round.id}/items/${positionId}/confirm`,
+      `image_sets:${round.image_set_id}:slots:${round.id}:${positionId}:confirm`,
+      { expected_item_version: version, acknowledge_possible_duplicate_charge: acknowledge });
   },
   cancelImageSetGeneration(round: ImageSetGeneration): Promise<ImageSetGeneration> {
     return imageSetWrite(`/api/image-sets/${round.image_set_id}/generations/${round.id}/cancel`,

@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Empty, Flex, Modal, Progress, Select, Spin, Tag, Typography } from "antd";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Dropdown, Empty, Flex, Modal, Select, Spin, Tag, Typography, theme } from "antd";
+import { Ellipsis, Layers } from "lucide-react";
 import { api } from "../../lib/api";
 import { compositionPointerKey, revisionPointerKey } from "../../lib/imageSetGenerationContracts";
 import { useI18n } from "../../lib/preferences";
@@ -10,14 +11,18 @@ import { GenerationCard } from "./GenerationCard";
 import { GenerationHistory } from "./GenerationHistory";
 import { ResultAuditDrawer } from "./ResultAuditDrawer";
 import { RevisionDrawer } from "./RevisionDrawer";
+import { ImageStage, ImageWorkbench, SlotTile } from "./ImageWorkbench";
+import { GenerationSlotEditor } from "./GenerationSlotEditor";
 import { KINDS } from "./model";
-import { operationInFlight } from "./generationState";
+import { operationInFlight, operationLabel } from "./generationState";
 import type { useImageSet } from "./useImageSet";
 import type { useImageSetGeneration } from "./useImageSetGeneration";
 
-interface Props { state: ReturnType<typeof useImageSet>; generation: ReturnType<typeof useImageSetGeneration>; onDemo: () => void }
-export function GenerationPanel({ state, generation, onDemo }: Props) {
+interface Props { state: ReturnType<typeof useImageSet>; generation: ReturnType<typeof useImageSetGeneration>; onDemo: () => void; onNextDraft: () => void; onPlanHistory: () => void }
+export function GenerationPanel({ state, generation, onDemo, onNextDraft, onPlanHistory }: Props) {
   const { t } = useI18n();
+  const { token } = theme.useToken();
+  const [slotSelections, setSlotSelections] = useState<Record<string, string>>({});
   const [modal, context] = Modal.useModal();
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<Record<string, string | undefined>>({});
@@ -77,54 +82,80 @@ export function GenerationPanel({ state, generation, onDemo }: Props) {
     generation.action(operation, name, acknowledge);
   }
   const items = [...(round?.items ?? [])].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.number - b.number);
-  return <section className="set-results" aria-label={t("sets.results")}>
+  const slotIndex = Math.max(0, items.findIndex((item) => slotSelections[round?.id ?? ""]
+    ? item.id === slotSelections[round?.id ?? ""] : `${item.kind}-${item.number}` === generation.confirmedPositionKey));
+  const slot = items[slotIndex];
+  const selectSlot = (id: string) => { if (round) setSlotSelections((current) => ({ ...current, [round.id]: id })); };
+  const selectedId = slot ? selected[slot.id] : undefined;
+  const version = useQuery({ queryKey: ["image-set-composite", state.id, selectedId],
+    enabled: Boolean(selectedId && selectedId !== slot?.composite?.id && selectedId !== slot?.current_composite?.id),
+    queryFn: () => api.getImageSetComposite(state.id!, selectedId!), retry: false });
+  const composite = selectedId ? selectedId === slot?.composite?.id ? slot.composite
+    : selectedId === slot?.current_composite?.id ? slot.current_composite : version.data : slot?.current_composite ?? slot?.composite;
+  return <>
     {context}
-    <Flex vertical gap="middle">
-      <Flex justify="space-between" align="center" gap="small" wrap>
-        <Typography.Title level={4} style={{ margin: 0 }}>{t("sets.results")}</Typography.Title>
-        <Flex gap="small"><Button onClick={generation.refresh}>{t("sets.generation.refresh")}</Button><Button onClick={onDemo}>{t("sets.demo")}</Button></Flex>
+    <ImageWorkbench count={items.length} toolbar={<>
+      {round && <Typography.Text type="secondary" className="set-workbench-progress">
+        {t("sets.workspace.progress", { ready: items.filter((item) => item.composite).length, count: items.length })}</Typography.Text>}
+      {!!generation.rounds.length && <Select aria-label={t("sets.generation.title")} value={generation.roundId}
+        className="set-round-select" onChange={generation.select}
+        options={generation.rounds.map((entry) => ({ value: entry.id,
+          label: `${new Date(entry.created_at).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} · ${t(`sets.generation.${entry.state}`)}` }))} />}
+      <Flex gap="small" className="set-workbench-end">
+        <Button onClick={onNextDraft}>{t("sets.slot.nextDraft")}</Button>
+        <Button icon={<Layers size={16} aria-hidden />} onClick={onPlanHistory}>{t("sets.workspace.versions")}</Button>
+        <Dropdown trigger={["click"]} menu={{ items: [
+          { key: "refresh", label: t("sets.generation.refresh"), onClick: generation.refresh },
+          { key: "demo", label: t("sets.demo"), onClick: onDemo },
+          ...(generation.hasMore ? [{ key: "more", label: t("sets.generation.more"), disabled: generation.fetchingMore, onClick: generation.more }] : []),
+          ...(round && !round.cancel_requested && (round.state === "active" || items.some((item) => operationInFlight(item.operation))) ? [
+            { key: "cancel", label: t("sets.generation.cancel"), danger: true, disabled, onClick: async () => {
+              if (await modal.confirm({ title: t("sets.generation.cancelTitle"), content: t("sets.generation.cancelBody"),
+                okText: t("sets.generation.cancel"), cancelText: t("sets.cancel") })) generation.cancel();
+            } },
+          ] : []),
+        ] }}><Button aria-label={t("sets.workspace.moreRound")} icon={<Ellipsis size={18} aria-hidden />} /></Dropdown>
       </Flex>
+    </>} notices={<>
       {generation.error && <Alert type="error" showIcon title={t("sets.generation.loadFailed")} />}
       {state.error && <Alert type="error" showIcon title={state.error} role="alert" />}
       {state.pending && <Alert type="warning" showIcon title={t("sets.pendingWrite")} description={
         <Button onClick={state.resolveWrite} loading={state.busy}>{t("sets.resolveWrite")}</Button>} />}
-      {generation.loading && <Spin />}
-      {!!generation.rounds.length && <Flex gap="small" wrap align="center">
-        <Typography.Text>{t("sets.generation.title")}</Typography.Text>
-        <Select aria-label={t("sets.generation.title")} value={generation.roundId} onChange={generation.select} style={{ minWidth: 280 }}
-          options={generation.rounds.map((entry) => ({ value: entry.id,
-            label: `${new Date(entry.created_at).toLocaleString("zh-CN")} · ${t(`sets.language.${entry.language}`)} · ${t(`sets.generation.${entry.state}`)}` }))} />
-        {generation.hasMore && <Button loading={generation.fetchingMore} onClick={generation.more}>{t("sets.generation.more")}</Button>}
-      </Flex>}
-      {!round && !generation.loading && <Empty description={t("sets.generation.empty")} />}
-      {round && <>
-        <Flex gap="small" wrap align="center">
-          <Tag>{t(`sets.generation.${round.state}`)}</Tag><Tag>{t(`sets.language.${round.language}`)}</Tag>
-          {round.kind === "single_revision" && <Tag>{t("sets.revision.singleRound")}</Tag>}
-          {!round.cancel_requested && (round.state === "active" || items.some((item) => operationInFlight(item.operation))) && <Button disabled={disabled} danger onClick={async () => {
-            if (await modal.confirm({ title: t("sets.generation.cancelTitle"), content: t("sets.generation.cancelBody"),
-              okText: t("sets.generation.cancel"), cancelText: t("sets.cancel") })) generation.cancel();
-          }}>{t("sets.generation.cancel")}</Button>}
-        </Flex>
-        <Typography.Text>{t("sets.generation.progress", { ready: items.filter((item) => item.composite).length, count: items.length })}</Typography.Text>
-        <Progress percent={Math.round(items.filter((item) => item.composite).length / Math.max(items.length, 1) * 100)} showInfo={false} />
-        {round.state === "active" && <Alert type="info" showIcon title={t("sets.generation.nextDraft")} />}
-        {round.cancel_requested && <Alert type="info" showIcon title={t("sets.generation.readOnly")} />}
-        <div className="set-result-grid">{items.map((item) => <GenerationCard key={item.id} item={item} rootId={round.image_set_id}
-          selected={selected[item.id]} disabled={disabled} cancelled={round.cancel_requested} onEdit={edit}
-          onRevise={revise} onFeedback={feedback} onAudit={setAudit} onCurrent={(compositeId) => {
-            if (!disabled) state.planActions.perform(async () => {
-              try { await api.selectImageSetComposite(round.image_set_id, round.id, item.id, item.selection_version, compositeId); }
-              finally { generation.refresh(); }
-            });
-          }}
-          onSelect={(compositeId) => setSelected((current) => ({ ...current, [item.id]: compositeId }))}
-          onHistory={() => setHistory({ itemId: item.item_id, positionId: item.id })} onAction={(operation, name) => void action(operation, name)} />)}</div>
-      </>}
-    </Flex>
+    </>} stage={round && slot ? slot.operation ? <GenerationCard key={slot.id} item={slot}
+      composite={composite} loading={version.isLoading} loadError={Boolean(version.error)}
+      disabled={disabled} cancelled={round.cancel_requested} onEdit={edit}
+      onRevise={revise} onFeedback={feedback} onAudit={setAudit} onCurrent={(compositeId) => {
+        if (!disabled) state.planActions.perform(async () => {
+          try { await api.selectImageSetComposite(round.image_set_id, round.id, slot.id, slot.selection_version, compositeId); }
+          finally { generation.refresh(); }
+        });
+      }}
+      onSelect={(compositeId) => setSelected((current) => ({ ...current, [slot.id]: compositeId }))}
+      onHistory={() => setHistory({ itemId: slot.item_id, positionId: slot.id })}
+      onAction={(operation, name) => void action(operation, name)} />
+      : <ImageStage key={slot.id} title={`${t(`sets.kind.${slot.kind}`)} ${slot.number}`}
+        width={slot.width} height={slot.height}
+        status={<Tag>{t(round.cancel_requested ? "sets.generation.cancelled" : "sets.slot.pending")}</Tag>}
+        hint={t(round.cancel_requested ? "sets.slot.cancelled" : "sets.workspace.pending")} />
+      : <div className="set-workbench-empty">{generation.loading ? <Spin /> : <Empty description={t("sets.generation.empty")} />}</div>}
+      slots={(openEditor) => items.map((item) => {
+        const image = item.current_composite ?? item.composite;
+        const attention = item.operation && item.operation.state !== "succeeded";
+        return <SlotTile key={item.id} title={`${t(`sets.kind.${item.kind}`)} ${item.number}`} selected={slot?.id === item.id}
+          image={image ? api.toApiUrl(image.preview_url) : undefined}
+          status={t(attention ? operationLabel(item.operation!) : image ? "sets.workspace.generated" : item.operation ? operationLabel(item.operation)
+            : round?.cancel_requested ? "sets.generation.cancelled" : "sets.slot.pending")}
+          color={operationInFlight(item.operation) ? token.colorPrimary : attention ? token.colorWarning
+            : image ? token.colorSuccess : undefined}
+          onClick={() => { selectSlot(item.id); openEditor(); }} />;
+      })}
+      editor={round && slot && <GenerationSlotEditor key={`${round.id}:${slot.id}`} round={round} item={slot} composite={composite}
+        index={slotIndex} count={items.length} state={state} onAccepted={generation.accept}
+        onPrevious={() => selectSlot(items[slotIndex - 1].id)} onNext={() => selectSlot(items[slotIndex + 1].id)} />} />
     {history && state.id && <GenerationHistory id={state.id} itemId={history.itemId} roundId={round?.id} disabled={disabled}
       onSelectRound={(composite) => {
         setSelected((current) => ({ ...current, [composite.generation_item_id]: composite.id }));
+        setSlotSelections((current) => ({ ...current, [composite.generation_id]: composite.generation_item_id }));
         generation.select(composite.generation_id); setHistory(null);
       }}
       onFeedback={feedback} onAudit={setAudit} onClose={() => setHistory(null)} onSelect={(composite) => {
@@ -136,5 +167,5 @@ export function GenerationPanel({ state, generation, onDemo }: Props) {
     {revision && <RevisionDrawer key={revision.id} state={state} draft={revision} onClose={() => setRevision(null)}
       onAccepted={(roundId) => { generation.refresh(); generation.select(roundId); }} />}
     {audit && state.id && <ResultAuditDrawer key={audit.id} id={state.id} composite={audit} onClose={() => setAudit(null)} />}
-  </section>;
+  </>;
 }

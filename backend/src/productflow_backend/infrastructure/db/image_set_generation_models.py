@@ -49,12 +49,14 @@ class ImageSetGeneration(Base, Record):
                         "(kind = 'single_revision' AND source_composite_id IS NOT NULL)",
                         name="ck_image_set_generation_kind"),
         CheckConstraint("row_version > 0 AND status_version > 0", name="ck_image_set_generation_versions"),
+        CheckConstraint("confirmation_mode IN ('all','per_slot')", name="ck_image_set_confirmation_mode"),
         Index("uq_image_set_active_generation", "image_set_id", unique=True,
               postgresql_where=text("state = 'active'"), sqlite_where=text("state = 'active'")),
     )
     image_set_id: Mapped[str] = mapped_column(ForeignKey("image_sets.id", ondelete="RESTRICT"), index=True)
     plan_version_id: Mapped[str] = mapped_column(String(36))
     language: Mapped[str] = mapped_column(String(8))
+    confirmation_mode: Mapped[str] = mapped_column(String(16), default="all", server_default="all")
     kind: Mapped[str] = mapped_column(String(16), default="whole", server_default="whole")
     source_composite_id: Mapped[str | None] = mapped_column(ForeignKey(
         "composite_versions.id", ondelete="RESTRICT", name="fk_image_set_generation_source", use_alter=True,
@@ -78,12 +80,14 @@ class ImageSetGenerationItem(Base, Record):
                              name="fk_image_set_generation_item_round", ondelete="RESTRICT"),
         ForeignKeyConstraint(["item_id", "image_set_id"], ["image_set_items.id", "image_set_items.image_set_id"],
                              name="fk_image_set_generation_item_position", ondelete="RESTRICT"),
+        CheckConstraint("row_version > 0", name="ck_image_set_position_version"),
     )
     image_set_id: Mapped[str] = mapped_column(ForeignKey("image_sets.id", ondelete="RESTRICT"), index=True)
     generation_id: Mapped[str] = mapped_column(String(36), index=True)
     item_id: Mapped[str] = mapped_column(String(36))
     snapshot_json: Mapped[dict[str, Any]] = mapped_column(JSON)
     input_hash: Mapped[str] = mapped_column(String(64))
+    row_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     latest_operation_id: Mapped[str | None] = mapped_column(
         ForeignKey("execution_operations.id", name="fk_image_set_item_operation", use_alter=True),
     )

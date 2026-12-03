@@ -5,7 +5,8 @@ import { PageHeader } from "../components/PageHeader";
 import { useI18n } from "../lib/preferences";
 import { ConfigurationPanel, InformationFields } from "./product-image-set/ConfigurationPanel";
 import { SizeDialog } from "./product-image-set/SizeDialog";
-import { PlanDrawer } from "./product-image-set/PlanDrawer";
+import { PlanSlotWorkspace } from "./product-image-set/SlotWorkspace";
+import type { PlanView } from "./product-image-set/planDraft";
 import { ResultsPanel } from "./product-image-set/ResultsPanel";
 import { AssociationDialog, EditDrawer, HistoryDrawer, type EditDraft } from "./product-image-set/ResultDrawers";
 import { createDemoResults } from "./product-image-set/demo";
@@ -74,15 +75,13 @@ function ImageSetWorkbench() {
     if (await modal.confirm({ title: t("sets.discardDraftTitle"), content: t("sets.discardDraftBody"),
       okText: t("sets.reloadPlan"), cancelText: t("sets.cancel") })) planning.reload();
   }
-  async function generateImages() {
-    if (!generation.canStart || planning.blocked) return;
+  async function generateImages(plan: PlanView) {
+    if (!generation.canStart || planning.blocked || !plan.prompt.trim()) return;
     const acknowledge = Boolean(state.status?.has_uncertain_request);
-    if (!await modal.confirm({ title: t("sets.generation.confirmTitle"),
-      content: <>{t("sets.generation.confirmBody", { count: planning.plans.length, language: t(`sets.language.${draft.language}`) })}
-        {acknowledge && <p>{t("sets.generation.unknownRetry")}</p>}</>,
-      okText: t("sets.generation.confirm"), cancelText: t("sets.cancel") })) return;
+    if (acknowledge && !await modal.confirm({ title: t("sets.duplicateTitle"),
+      content: t("sets.generation.unknownRetry"), okText: t("sets.duplicateConfirm"), cancelText: t("sets.cancel") })) return;
     planning.forGeneration(async (record, planId) => {
-      await generation.start(record, planId, acknowledge);
+      await generation.start(record, planId, acknowledge, plan.id);
       setDemo(false); setPlanOpen(false);
     });
   }
@@ -169,7 +168,12 @@ function ImageSetWorkbench() {
         onDemo={toggleDemo} onHistory={() => setHistoryOpen(true)} onAssociate={() => setAssociationOpen(true)}
         onEdit={setEditId} onVersion={selectVersion}
         onFeedback={(id, feedback) => setResults((current) => current.map((item) => item.id === id ? updateFeedback(item, feedback) : item))} />
-        : <GenerationPanel key={state.id ?? "draft"} state={state} generation={generation} onDemo={toggleDemo} />}
+        : planOpen || (!generation.loading && !generation.rounds.length) ? <PlanSlotWorkspace key={state.id ?? "draft"}
+          state={state} planning={planning} canStart={generation.canStart} hasRound={Boolean(generation.rounds.length)}
+          onGeneratePlan={() => void plan()} onHistory={() => setPlanHistoryOpen(true)} onReload={() => void reloadPlan()}
+          onConfirm={(plan) => void generateImages(plan)} onBack={() => setPlanOpen(false)} />
+        : <GenerationPanel key={state.id ?? "draft"} state={state} generation={generation} onDemo={toggleDemo}
+          onNextDraft={() => setPlanOpen(true)} onPlanHistory={() => setPlanHistoryOpen(true)} />}
     </div>
     {sizeGroup && <SizeDialog group={sizeGroup} value={draft.sizes[sizeGroup]} onClose={() => setSizeGroup(null)}
       maxDimension={state.runtime?.image_generation_max_dimension} disabled={disabled}
@@ -181,14 +185,6 @@ function ImageSetWorkbench() {
       <Typography.Paragraph type="secondary">{t("sets.unknown")}</Typography.Paragraph>
       {infoDraft && <InformationFields idPrefix="set-info-expanded" value={infoDraft} disabled={disabled} onChange={setInfoDraft} />}
     </Drawer>
-    <PlanDrawer open={planOpen} id={state.id} draft={draft} plans={planning.plans} loaded={planning.loaded}
-      disabled={planning.disabled} blocked={planning.blocked} dirty={planning.dirty || state.dirty}
-      stale={planning.stale} conflict={planning.conflict || planning.damaged} hasVersion={Boolean(planning.version)}
-      error={planning.error || error} notice={planning.notice} busy={state.busy} pending={state.pending} active={state.locked}
-      status={state.status} onClose={() => setPlanOpen(false)} onChange={planning.change} onSave={planning.save}
-      onGenerate={() => void plan()} onCancel={() => state.action("cancel")} onReload={() => void reloadPlan()}
-      onHistory={() => setPlanHistoryOpen(true)} onResolve={state.resolveWrite} onLayout={planning.changeLayout}
-      onConfirm={() => void generateImages()} generationBlocked={!generation.canStart} />
     {planHistoryOpen && state.id && <PlanHistory id={state.id} language={draft.language} currentId={planning.version?.id}
       disabled={planning.blocked} dirty={planning.dirty || state.dirty} onSelect={planning.select}
       pending={state.pending} notice={planning.notice} error={planning.error || error} onResolve={state.resolveWrite}
