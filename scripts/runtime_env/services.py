@@ -26,7 +26,8 @@ from .resources import (
 )
 from .state import Registry, lock, read_json, system_environment, write_json
 
-STARTUP_TIMEOUT = 120
+# Cold imports on a memory-constrained Windows host can exceed two minutes.
+STARTUP_TIMEOUT = 240
 
 
 def process_birth(pid: int) -> int:
@@ -216,6 +217,29 @@ def http_ok(url: str, *, json_health: bool = False) -> bool:
         return False
 
 
+def wait_for_redis(registry: Registry, value: dict) -> None:
+    """Wait for local persistence loading without retrying auth or ownership failures."""
+    deadline = time.monotonic() + 60
+    while True:
+        try:
+            with redis_client(registry, value, admin=True) as client:
+                client.ping()
+                key = value["queue_namespace"] + ":identity"
+                prior = client.get(key)
+                if prior not in {None, value["token"]}:
+                    raise Refused("Redis ownership marker mismatch")
+                client.set(key, value["token"])
+            return
+        except Exception as exc:
+            if not (isinstance(exc, (ConnectionError, OSError)) or type(exc).__name__ in {
+                "ConnectionError", "TimeoutError", "BusyLoadingError",
+            }):
+                raise
+            if time.monotonic() >= deadline:
+                raise Refused("Redis did not become ready") from None
+            time.sleep(0.2)
+
+
 @contextmanager
 def stop_signals():
     """A terminal interrupt requests the same guarded stop; it must not close live worker jobs."""
@@ -256,26 +280,7 @@ def supervise(registry: Registry, value: dict, *, startup_locked: bool = False) 
                 with socket.socket() as sock:
                     sock.bind(("127.0.0.1", port))
             children["redis"] = Child(registry, value, "redis", run)
-            deadline = time.monotonic() + 20
-            while True:
-                try:
-                    with redis_client(registry, value, admin=True) as client:
-                        client.ping()
-                        key = value["queue_namespace"] + ":identity"
-                        prior = client.get(key)
-                        if prior not in {None, value["token"]}:
-                            raise Refused("Redis ownership marker mismatch")
-                        client.set(key, value["token"])
-                    break
-                except (ConnectionError, OSError):
-                    if time.monotonic() >= deadline:
-                        raise Refused("Redis did not become ready") from None
-                    time.sleep(0.2)
-                except Exception as exc:
-                    if type(exc).__name__ in {"ConnectionError", "TimeoutError"} and time.monotonic() < deadline:
-                        time.sleep(0.2)
-                        continue
-                    raise
+            wait_for_redis(registry, value)
             roles = ["worker"]
             if value.get("image_sets"):
                 roles += ["image-worker", "publisher", "scanner"]

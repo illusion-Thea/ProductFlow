@@ -83,6 +83,9 @@ unknown locks, active operations, live owners, and reused PIDs fail closed. Keep
 Verify a real noninteractive fail-then-recover probe, process session IDs, and database ownership after deployment.
 Do not infer actual reboot/logoff acceptance from task settings alone. S4U network credential/EFS access needs separate
 verification if those resources become required. Worker failures with accepted work remain a guarded recovery case.
+Redis startup waits up to 60 seconds for connection/timeout/loading conditions, then checks the existing namespace
+identity. Authentication and foreign ownership failures are immediate. Cold application readiness has a finite
+240-second limit; memory pressure observed during simultaneous Windows startup exceeded the former 120 seconds.
 
 Dedicated runtime Redis instances allow `KEYS` after removing `@dangerous`: Dramatiq's maintenance Lua script uses it
 to find dead-worker acknowledgement groups. This allows key-name enumeration within that dedicated instance; it must
