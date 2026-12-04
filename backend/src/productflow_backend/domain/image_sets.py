@@ -4,7 +4,16 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    StrictBool,
+    StrictInt,
+    model_serializer,
+    model_validator,
+)
 
 from productflow_backend.domain.errors import BusinessValidationError
 
@@ -66,11 +75,20 @@ class ImageSetSizes(Contract):
 
 class ImageSetDraft(Contract):
     platform: Literal["TikTok Shop", "Shopee", "Lazada"] = "TikTok Shop"
+    market: Literal["ID", "MY", "PH"] = "ID"
     language: ImageSetLanguage = "zh"
     info: ProductInfo = Field(default_factory=ProductInfo)
     groups: ImageGroups = Field(default_factory=ImageGroups)
     types: ImageTypes = Field(default_factory=ImageTypes)
     sizes: ImageSetSizes = Field(default_factory=ImageSetSizes)
+
+    @model_serializer(mode="wrap")
+    def preserve_legacy_market_presence(self, handler: SerializerFunctionWrapHandler):
+        # Keep historical request hashes and old-format records unchanged when the field was absent.
+        value = handler(self)
+        if "market" not in self.model_fields_set:
+            value.pop("market", None)
+        return value
 
     @model_validator(mode="after")
     def bounded_count(self) -> ImageSetDraft:

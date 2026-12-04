@@ -79,6 +79,7 @@ def inherited_inputs(session: Session, composite: CompositeVersion) -> dict:
             "source_draft_revision": original.get("source_draft_revision"),
             "language": original["language"], "copy": original["copy"],
             "style_brief": original.get("style_brief", ""),
+            "native_prompt_version": original.get("native_prompt_version", 1),
             "output_spec": {"width": base.width, "height": base.height},
         }
     text = session.get(TextLayerVersion, composite.text_layer_version_id)

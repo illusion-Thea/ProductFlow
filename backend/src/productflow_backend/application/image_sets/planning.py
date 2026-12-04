@@ -122,6 +122,8 @@ def materialize_planning(
         input_info=snapshot["info"], info_provenance=snapshot["info_provenance"],
         preserve_manual=mode == "preserve_manual",
     )
+    if prompt_version >= 6:
+        document.native_prompt_version = 2
     version = ImageSetPlanVersion(
         image_set_id=operation.image_set_id, language=snapshot["language"], source="ai",
         parent_version_id=snapshot["parent_plan_id"], operation_id=operation.id, artifact_id=artifact.id,
