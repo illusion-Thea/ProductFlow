@@ -153,7 +153,7 @@ try {
   cases.push("save-upload-reload");
 
   await verifyGeneration({ evaluate, cdp, waitFor, click, delivery, reload, screenshot, api,
-    detail, status, rootId, cases, writes, errors });
+    detail, status, rootId, cases, reads, writes, errors });
   await verifyResults({ evaluate, cdp, waitFor, click, delivery, reload, screenshot, api,
     detail, rootId, cases, writes, errors, webBase });
   assert.deepEqual(hotUpdates, [], "source changed during browser acceptance; freeze source and rerun");
