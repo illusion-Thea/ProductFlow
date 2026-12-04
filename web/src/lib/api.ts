@@ -28,7 +28,9 @@ import type {
   CopySetUpdateRequest,
   DuplicateWorkflowNodeGroupInput,
   GalleryEntry,
-  GalleryDateRange,
+  GalleryFilters,
+  GallerySkuOption,
+  UpdateGallerySkuInput,
   GalleryEntryListResponse,
   GenerationQueueOverview,
   CreateUserTemplateGroupInput,
@@ -706,9 +708,18 @@ export const api = {
       body: JSON.stringify(input),
     });
   },
-  listGalleryEntries(range?: GalleryDateRange, signal?: AbortSignal): Promise<GalleryEntryListResponse> {
-    const params = range ? new URLSearchParams({ start_date: range.start_date, end_date: range.end_date }) : null;
-    return request(`/api/gallery${params ? `?${params}` : ""}`, { signal });
+  listGalleryEntries(filters?: GalleryFilters, signal?: AbortSignal): Promise<GalleryEntryListResponse> {
+    const params = new URLSearchParams();
+    if (filters?.start_date) params.set("start_date", filters.start_date);
+    if (filters?.end_date) params.set("end_date", filters.end_date);
+    if (filters?.sku_query?.trim()) params.set("sku_query", filters.sku_query.trim());
+    return request(`/api/gallery${params.size ? `?${params}` : ""}`, { signal });
+  },
+  listGallerySkus(signal?: AbortSignal): Promise<{ items: GallerySkuOption[] }> {
+    return request("/api/gallery/skus", { signal });
+  },
+  updateGallerySku(input: UpdateGallerySkuInput): Promise<GalleryEntryListResponse> {
+    return request("/api/gallery/sku", { method: "PATCH", body: JSON.stringify(input) });
   },
   saveGalleryEntry(imageSessionAssetId: string): Promise<GalleryEntry> {
     return request("/api/gallery", {

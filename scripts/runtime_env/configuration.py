@@ -77,9 +77,6 @@ def child_environment(registry: Registry, value: dict, role: str, run: Path) -> 
         LOG_BACKUP_COUNT="5", LOG_RETENTION_DAYS="14",
         PYTHONPATH=str(code / "backend/src"),
     )
-    # A bootstrap check catches accidental credential equality before Pydantic can echo input.
-    if secrets["admin_access"] == secrets["settings_access"]:
-        raise Refused("Login and settings credentials must differ")
     env["PF_RUNTIME_EXPECTED"] = json.dumps({
         "database_url": env["DATABASE_URL"], "redis_url": env["REDIS_URL"],
         "storage_root": env["STORAGE_ROOT"], "app_port": int(env["APP_PORT"]),

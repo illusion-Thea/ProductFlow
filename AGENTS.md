@@ -46,7 +46,7 @@ All paths below are repository-relative. Backend module paths are relative to `b
 
 | Area | Existing entry points |
 | --- | --- |
-| Routes and navigation | `web/src/App.tsx`, `web/src/components/TopNav.tsx` |
+| Routes and navigation | `web/src/App.tsx`, `web/src/components/AppShell.tsx`, `web/src/components/PageHeader.tsx` |
 | Image sessions | `web/src/pages/ImageChatPage.tsx`, `web/src/pages/image-chat/` |
 | Branches, candidates, and selection | `web/src/pages/image-chat/branching.ts`; `ImageChatHistoryPanel.tsx` and `ImageChatMainStage.tsx` in the same directory |
 | References and desktop panel layout | `web/src/pages/image-chat/ReferencePanels.tsx`; `resizableLayout.ts` in the same directory |

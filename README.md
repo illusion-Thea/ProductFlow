@@ -295,7 +295,7 @@ docker compose down -v
 
 ### 2. 登记本机工具和环境
 
-按[初始化步骤](docs/agents/environment-isolation.md#初始化与日常命令)配置独立的状态目录、工具路径和 mock PostgreSQL 实例，安装已提交的控制程序。每个任务从空库开始，使用独立数据库账号、Redis、存储和端口；启动器生成不同的登录、设置解锁和 session 凭据。托管进程不补读 `.env` / `.env.dev`，前端不获得后端密钥。
+按[初始化步骤](docs/agents/environment-isolation.md#初始化与日常命令)配置独立的状态目录、工具路径和 mock PostgreSQL 实例，安装已提交的控制程序。每个任务从空库开始，使用独立数据库账号、Redis、存储和端口。登录与设置解锁可读取私有默认配置中的同一开发访问值，session 凭据独立生成；既有环境不会随默认配置更新而自动切换。详见[当前开发访问基线](docs/agents/environment-isolation.md#当前开发访问基线)。托管进程不补读 `.env` / `.env.dev`，前端不获得后端密钥。
 
 ### 3. 安装依赖、迁移、启动
 
@@ -321,7 +321,7 @@ $tools = Get-Content -LiteralPath "$runtime/tools.json" -Raw | ConvertFrom-Json
 
 托管任务和公共开发环境强制使用 mock；下述真实供应商配置用于单独管理的试用或部署环境。
 
-登录门禁 `admin_access_required` 默认开启。普通工作台和私有 API 需要 `ADMIN_ACCESS_KEY` 登录。二次解锁 `/settings` 后可关闭该开关，让普通工作台/API 免登录访问。`ADMIN_ACCESS_KEY` 仍必须保留在环境变量中，作为重新开启登录后的管理员入口。`SETTINGS_ACCESS_TOKEN` 始终独立保护配置页读取和写入。
+登录门禁 `admin_access_required` 默认开启。普通工作台和私有 API 需要 `ADMIN_ACCESS_KEY` 登录。二次解锁 `/settings` 后可关闭该开关，让普通工作台/API 免登录访问。`ADMIN_ACCESS_KEY` 仍必须保留在环境变量中，作为重新开启登录后的管理员入口。配置页继续校验既有设置解锁状态；当前开发基线允许 `SETTINGS_ACCESS_TOKEN` 与登录口令同值，画廊发布保持这些访问行为。
 
 业务整删默认关闭：`DELETION_ENABLED=false` 时商品删除和连续生图会话删除 API 会返回 403，以便体验站保留违规内容溯源证据。工作流节点/连线编辑和参考图删除不受该开关影响。需要清理整条商品或会话数据时，管理员可在 `/settings` 显式开启“启用业务删除”，或通过环境默认值开启。
 
