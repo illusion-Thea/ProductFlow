@@ -1,0 +1,178 @@
+name: PR Comment Permission Probe
+
+on:
+  pull_request:
+    # PR 创建、重新打开、更新提交或重新标记为可合并时执行
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches:
+      - develop
+
+permissions:
+  contents: read
+  pull-requests: write # PR 评论即使使用 Issues API，也需要 PR 写权限
+
+jobs:
+  check-pr-consistency:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check behind status and file overlap
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+          script: |
+            const { owner, repo } = context.repo;
+            const currentPr = context.payload.pull_request;
+            const currentNumber = currentPr.number;
+            const baseBranch = currentPr.base.ref;
+            const headSha = currentPr.head.sha;
+
+            const marker = "<!-- productflow-pr-consistency-check -->";
+
+            // 获取 PR 修改过的文件，同时保留重命名文件的旧路径
+            async function getPrFiles(prNumber) {
+              const files = await github.paginate(
+                github.rest.pulls.listFiles,
+                {
+                  owner,
+                  repo,
+                  pull_number: prNumber,
+                  per_page: 100
+                }
+              );
+
+              const paths = new Set();
+
+              for (const file of files) {
+                if (file.filename) {
+                  paths.add(file.filename);
+                }
+
+                if (file.previous_filename) {
+                  paths.add(file.previous_filename);
+                }
+              }
+
+              return paths;
+            }
+
+            const warnings = [];
+
+            // 获取最新 develop 的提交
+            const baseBranchInfo = await github.rest.repos.getBranch({
+              owner,
+              repo,
+              branch: baseBranch
+            });
+
+            const latestBaseSha = baseBranchInfo.data.commit.sha;
+
+            // 比较最新 develop 与当前 PR head
+            const comparison = await github.rest.repos.compareCommits({
+              owner,
+              repo,
+              base: latestBaseSha,
+              head: headSha
+            });
+
+            if (comparison.data.behind_by > 0) {
+              warnings.push(
+                `当前 PR 落后最新 \`${baseBranch}\` **${comparison.data.behind_by} 个提交**。` +
+                `建议先执行 \`git fetch origin && git rebase origin/${baseBranch}\`。`
+              );
+            }
+
+            // 获取当前 PR 的文件列表
+            const currentPaths = await getPrFiles(currentNumber);
+
+            // 获取同一目标分支上的其他打开 PR
+            const openPrs = await github.paginate(
+              github.rest.pulls.list,
+              {
+                owner,
+                repo,
+                state: "open",
+                base: baseBranch,
+                per_page: 100
+              }
+            );
+
+            // 检查与其他 PR 的文件级重叠
+            for (const otherPr of openPrs) {
+              if (otherPr.number === currentNumber) {
+                continue;
+              }
+
+              const otherPaths = await getPrFiles(otherPr.number);
+
+              const overlap = [...currentPaths]
+                .filter((path) => otherPaths.has(path))
+                .sort();
+
+              if (overlap.length > 0) {
+                const shownPaths = overlap.slice(0, 30);
+
+                warnings.push(
+                  `与 PR #${otherPr.number} 存在 **${overlap.length} 个文件重叠**：\n` +
+                  shownPaths.map((path) => `- \`${path}\``).join("\n") +
+                  (overlap.length > 30 ? "\n- ……其余文件省略" : "")
+                );
+              }
+            }
+
+            // 查找此前由本检查生成的评论，避免重复刷屏
+            const comments = await github.paginate(
+              github.rest.issues.listComments,
+              {
+                owner,
+                repo,
+                issue_number: currentNumber,
+                per_page: 100
+              }
+            );
+
+            const previousComment = comments
+              .reverse()
+              .find(
+                (comment) =>
+                  comment.user?.type === "Bot" &&
+                  comment.body?.includes(marker)
+              );
+
+            let body;
+
+            if (warnings.length > 0) {
+              body =
+                `${marker}\n` +
+                `### ⚠️ PR 合并一致性检查发现风险\n\n` +
+                warnings.map((warning) => `- ${warning}`).join("\n\n") +
+                `\n\n请在合并前更新分支并确认重叠文件的职责边界。`;
+            } else {
+              body =
+                `${marker}\n` +
+                `### ✅ PR 合并一致性检查通过\n\n` +
+                `当前 PR 未发现落后于最新 \`${baseBranch}\` 或文件级重叠问题。`;
+            }
+
+            // 没有风险且没有旧评论时，不额外发送评论
+            if (warnings.length === 0 && !previousComment) {
+              core.info("No warnings found.");
+              return;
+            }
+
+            if (previousComment) {
+              await github.rest.issues.updateComment({
+                owner,
+                repo,
+                comment_id: previousComment.id,
+                body
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: currentNumber,
+                body
+              });
+            }
