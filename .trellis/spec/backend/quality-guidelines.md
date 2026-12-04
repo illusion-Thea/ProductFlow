@@ -72,6 +72,13 @@ errors (5/32/33) may be retried locally for at most three seconds; other errors 
 fsynced temporary file, remove it on terminal failure, and never retry provider calls as part of this file recovery.
 `tests/runtime_env/test_state_writes.py` includes a real Windows reader without delete-sharing and finite-failure checks.
 
+Dedicated runtime Redis instances allow `KEYS` after removing `@dangerous`: Dramatiq's maintenance Lua script uses it
+to find dead-worker acknowledgement groups. This allows key-name enumeration within that dedicated instance; it must
+not host another environment. Preserve namespace restrictions on value access and deny application `FLUSHDB`, `FLUSHALL`,
+`SHUTDOWN`, `CONFIG`, and `ACL`. Run `tests/runtime_env/test_redis_acl.py` with `PF_TEST_REDIS_SERVER` set to the verified
+Redis executable: it starts isolated processes, reproduces the old denial, recovers an unacknowledged fixture message,
+cleans expired dead letters, and checks forbidden commands. A successful `PING` or HTTP health check is insufficient.
+
 Common commands:
 
 ```bash

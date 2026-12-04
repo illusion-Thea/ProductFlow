@@ -233,13 +233,14 @@ def grant_application(registry: Registry, value: dict) -> None:
 def create_redis_config(registry: Registry, value: dict) -> None:
     private, directory = registry.secrets(value), Path(value["redis_dir"])
     directory.mkdir()
-    # Dedicated instance; app ACL cannot shut it down, flush databases or read other namespaces.
+    # Dedicated instance: Dramatiq maintenance enumerates dead-worker ack groups with KEYS.
+    # Key names can be enumerated; namespace values and administrative commands remain restricted.
     lines = [
         "bind 127.0.0.1", "protected-mode yes", f"port {value['ports']['redis']}", "appendonly yes",
         f'dir "{directory.as_posix()}"', "user default off",
         f"user pf_admin on >{private['redis_admin']} ~* &* +@all",
         f"user pf_app on >{private['redis_app']} ~{value['queue_namespace']}* "
-        f"&{value['queue_namespace']}* +@all -@dangerous",
+        f"&{value['queue_namespace']}* +@all -@dangerous +keys",
     ]
     (directory / "redis.conf").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
