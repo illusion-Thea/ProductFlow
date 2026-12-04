@@ -31,6 +31,13 @@ production and unregistered historical instances are outside automatic managemen
   New registration and first adoption inherit these values. Missing defaults retain random generation; invalid defaults
   fail before provisioning. Database, Redis and session secrets stay separately generated. Existing instances require
   an explicit idle stop, compatible code, private credential update and restart; defaults never rotate them implicitly.
+- The user-confirmed development baseline (2026-12-04) uses one shared access value for login and settings unlock,
+  recorded only in private configuration. Preserve the existing login gate, explicit settings-unlock action and session
+  checks. Gallery deployment does not change permissions or implicitly rotate credentials. Record credential compatibility
+  (`5536aa1`) separately from gallery functionality (`5b91a64`) and migration repair (`917181f`). A configured default does
+  not prove that existing instances have adopted it; record observed differences separately. This round adds no
+  preproduction/production credential configuration. Establish credential isolation and authorization boundaries in a
+  separate task if those environments are introduced. See [the recorded scope](../../../docs/agents/environment-isolation.md#当前开发访问基线).
 - Public source is clean and pinned. Task previews may be dirty and log that fact. Installed control code and
   its interpreter live outside disposable worktrees. Preserve the previous interpreter during an update.
   `start` validates source identity even when reusing a live supervisor; changed HEAD/branch or dirty public code
