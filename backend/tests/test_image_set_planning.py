@@ -349,9 +349,25 @@ def test_plan_requires_evidence_and_active_positions_and_keeps_other_roots_priva
 
 
 @pytest.mark.parametrize("http_status", [200, 429, 500])
-def test_planning_sdk_uses_frozen_multimodal_prompt_and_never_retries(client, monkeypatch, http_status):
+@pytest.mark.parametrize("accepted_version", [5, 6])
+def test_planning_sdk_uses_frozen_multimodal_prompt_and_never_retries(
+    client, monkeypatch, http_status, accepted_version,
+):
     import httpx
 
+    from productflow_backend.presentation.routes import image_set_plans
+
+    prepare = image_set_plans.prepare_planning
+
+    def accepted_prepare(*args, **kwargs):
+        snapshot = prepare(*args, **kwargs)
+        if accepted_version == 6:
+            snapshot.update(planning_prompt_version=6, creative_context={
+                "market": "MY", "platform": "Shopee", "style_version": "frozen-accepted-style",
+            })
+        return snapshot
+
+    monkeypatch.setattr(image_set_plans, "prepare_planning", accepted_prepare)
     monkeypatch.setattr(get_settings(), "execution_stub_only", False)
     monkeypatch.setattr(get_settings(), "image_set_real_request_limit", 1)
     with get_session_factory()() as session, session.begin():
@@ -409,6 +425,10 @@ def test_planning_sdk_uses_frozen_multimodal_prompt_and_never_retries(client, mo
     assert content[1]["type"] == "input_image" and content[1]["image_url"].startswith("data:image/png;base64,")
     inputs = json.loads(content[0]["text"])
     assert inputs["positions"] == snapshot["positions"] and inputs["existing_plan"] == snapshot["existing_plan"]
+    if accepted_version == 6:
+        assert inputs["creative_context"] == snapshot["creative_context"]
+    else:
+        assert "creative_context" not in inputs
     assert status(client, root)["operation"]["state"] == {200: "succeeded", 429: "failed", 500: "unknown"}[http_status]
     with get_session_factory()() as session:
         call = session.scalar(select(ModelCall))

@@ -36,7 +36,14 @@ returns 409. Browser writes include `X-Image-Set-Environment`, an opaque HMAC id
 database, storage, environment ID and session secret. Resolving a lost response never resubmits it;
 an unused key is transactionally closed so delayed work cannot commit afterwards.
 
-Draft fields remain `platform`, `language`, `info`, `groups`, `types`, `sizes`.
+Draft fields include `platform`, `market`, `language`, `info`, `groups`, `types`, `sizes`.
+The legacy compatibility reader accepts only `ID/MY/PH` for `market`, internally defaulting to `ID`.
+An originally absent market remains absent during serialization so old normalized idempotency hashes and
+legacy-shaped records stay stable. An explicit market always survives serialization. An update omitting
+market preserves an existing stored value inside the existing root lock/CAS transaction; this merge occurs
+after request hashing. Null and unrecognized fields remain invalid (`extra=forbid`). New readers supply
+`ID` for old records without changing their stored JSON. Cover historical receipt replay, read/edit/write
+round trips, omitted update preservation, strict response schemas and concurrent stale-save rejection.
 Seven info fields: `name/audience/sellingPoints/profile/craft/experience/styling`.
 Languages: `zh/ms/id/fil`; analysis and UI are Chinese. Changing metadata does not call a model.
 Effective count can be zero while drafting and cannot exceed ten. Main/detail dimensions are

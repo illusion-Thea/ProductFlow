@@ -93,6 +93,8 @@ class ImageSetAnalysisTransport:
                 for i, asset in enumerate(permit.snapshot["assets"])
             ],
         }
+        if "creative_context" in permit.snapshot:
+            data["creative_context"] = permit.snapshot["creative_context"]
         if self.text_task == "planning":
             data.update(positions=permit.snapshot["positions"], existing_plan=permit.snapshot["existing_plan"])
         content = [{"type": "input_text", "text": json.dumps(data, ensure_ascii=False)}]

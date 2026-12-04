@@ -50,7 +50,8 @@ def editable_slot(session: Session, root_id: str, round_id: str, position_id: st
 def compiled_slot_prompt(inputs: dict) -> str:
     if inputs.get("render_mode") == "native":
         return native_prompt(kind=inputs["kind"], language=inputs["language"], copy=inputs["copy"],
-                             prompt=inputs["user_prompt"], style_brief=inputs["style_brief"])
+                             prompt=inputs["user_prompt"], style_brief=inputs["style_brief"],
+                             version=inputs.get("native_prompt_version", 1))
     return slot_base_prompt(inputs["user_prompt"], inputs["composition"]["parameters"]["negative_space"])
 
 
