@@ -159,6 +159,7 @@ def register(registry: Registry, name: str, code: Path, *, kind: str, branch: st
             old = read_json(path)
             if old.get("state") != "deleted" and (old["code_root"] == str(code) or old["branch"] == branch):
                 raise Refused("Task code/branch already belongs to another environment")
+        private = registry.new_secrets()
         start_cluster(registry)
         token = uuid.uuid4().hex[:12]
         excluded = {registry.tools()["postgres_port"]}
@@ -179,8 +180,6 @@ def register(registry: Registry, name: str, code: Path, *, kind: str, branch: st
             "image_sets": (code / "backend/src/productflow_backend/image_set_worker.py").is_file(),
         }
         registry.save(value)
-        private = {key: secrets.token_urlsafe(40) for key in
-                   ("app", "migrator", "redis_app", "redis_admin", "admin_access", "settings_access", "session")}
         write_json(manifest.parent / "secrets.json", private)
         try:
             with connect(registry, autocommit=True) as conn:

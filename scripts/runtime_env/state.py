@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import socket
 import subprocess
 import time
@@ -176,6 +177,24 @@ class Registry:
 
     def secrets(self, value: dict) -> dict:
         return read_json(contained(Path(value["root"]) / "secrets.json", self.root))
+
+    def access_defaults(self) -> dict[str, str]:
+        """Optional private access defaults; never replace infrastructure/session secrets."""
+        path = contained(self.root / "access-defaults.json", self.root)
+        if not path.exists():
+            return {}
+        value = read_json(path)
+        if set(value) != {"admin_access", "settings_access"} or any(
+            not isinstance(item, str) or len(item) < 8 or item != item.strip() for item in value.values()
+        ):
+            raise Refused("Access defaults require exactly two nonblank access credentials of at least 8 characters")
+        return value
+
+    def new_secrets(self) -> dict[str, str]:
+        defaults = self.access_defaults()
+        private = {key: secrets.token_urlsafe(40) for key in
+                   ("app", "migrator", "redis_app", "redis_admin", "admin_access", "settings_access", "session")}
+        return {**private, **defaults}
 
     def code(self, value: dict, *, clean: bool | None = None) -> Path:
         root = Path(value["code_root"]).resolve()

@@ -36,14 +36,17 @@ returns 409. Browser writes include `X-Image-Set-Environment`, an opaque HMAC id
 database, storage, environment ID and session secret. Resolving a lost response never resubmits it;
 an unused key is transactionally closed so delayed work cannot commit afterwards.
 
-Draft fields include `platform`, `market`, `language`, `info`, `groups`, `types`, `sizes`.
-The legacy compatibility reader accepts only `ID/MY/PH` for `market`, internally defaulting to `ID`.
-An originally absent market remains absent during serialization so old normalized idempotency hashes and
-legacy-shaped records stay stable. An explicit market always survives serialization. An update omitting
-market preserves an existing stored value inside the existing root lock/CAS transaction; this merge occurs
-after request hashing. Null and unrecognized fields remain invalid (`extra=forbid`). New readers supply
-`ID` for old records without changing their stored JSON. Cover historical receipt replay, read/edit/write
-round trips, omitted update preservation, strict response schemas and concurrent stale-save rejection.
+Draft fields are `platform`, `market`, `language`, `info`, `groups`, `types`, `sizes`.
+`market` accepts only `ID/MY/PH`, defaults to `ID`, and appears in normal model dumps, fresh responses and
+newly saved records. Reading an old record supplies the default without changing stored JSON. Null and
+unknown fields remain invalid (`extra=forbid`). Create/update request `idempotency_payload()` removes
+only a market omitted by the caller, preserving deployed legacy request hashes without changing normal
+serialization. Explicit market values remain part of the hash. Cached receipts replay their original JSON
+verbatim, which may omit market. An update omitting market preserves an existing stored value under the
+root lock/CAS transaction after request hashing. Test historical create/update receipt replay, normal
+defaults, explicit read/edit/write round trips, omitted save preservation and stale-save rejection.
+The fixed PR25 bridge's absence-preserving domain serializer remains a historical compatibility artifact;
+this combined version uses the normal defaults above and request-only hash normalization.
 Seven info fields: `name/audience/sellingPoints/profile/craft/experience/styling`.
 Languages: `zh/ms/id/fil`; analysis and UI are Chinese. Changing metadata does not call a model.
 Effective count can be zero while drafting and cannot exceed ten. Main/detail dimensions are
@@ -79,6 +82,34 @@ literal instructions/schema, provider/model/limits, credential revision, revisio
 `info_provenance` distinguishes manual input, edited suggestions, and unchanged previous analysis.
 Neither user editing nor AI output confirms facts. An unchanged AI-only suggestion cannot become
 `user_input`; image sources must reference this accepted input set.
+
+### 2026-12-03 creative direction for independent image sets
+
+1. **Scope / trigger:** applies to this flexible image-set trial's analysis and planning. The user's permissive
+   category/function/hidden-structure inference decision does not change formal garment fact-version contracts.
+2. **Signatures:** `ImageSetDraft.market: ID|MY|PH = ID`; analysis prompt v4, planning prompt v6; frozen
+   `creative_context` carries category, market and built-in platform/model direction to the actual multimodal payload.
+   Regions and copy languages remain independent. Existing JSON columns persist these fields without a migration.
+3. **Contracts:** seven sections distinguish buyer benefits, appearance anchors, construction, experience and scene
+   direction. Planning uses one call to assign distinct subjects/actions/framing/scenes/focal details/layouts before
+   writing each complete prompt. Apparel selling/scene images require actual adult-model wear; detail images vary
+   their focal part and shot type; white images remain single products. Common experiences, plausible style functions,
+   backs and interiors may be inferred as `ai_suggestion`, preserving visible identity. Numerical claims, certifications,
+   exact composition and medical effects still require support. Built-in context never claims live market research.
+   v4 demotes an unsupported `user_input` attribution to `ai_suggestion`, with an explicit explanation, before normal
+   validation. It never upgrades a suggestion to evidence. Raw responses remain immutable; pre-v4 snapshots still
+   reject the unsupported attribution. Foreign/missing visible-image references always fail.
+4. **Validation / errors:** unsupported market → 422; changing market → plan input stale with zero model calls;
+   switching back to unchanged inputs restores hash equality. Default ID omits the extra hash member to preserve old
+   accepted hashes. Changing platform/region never triggers model requests or translation.
+5. **Cases:** good: posture demonstrates a purchase benefit, followed by a distinct lifestyle shot and a local detail;
+   base: blank seven-section inputs still permit direct planning; bad: ten identical product cutouts with different text.
+6. **Tests:** `test_image_set_creative.py` covers default/hash compatibility, region-language independence and source
+   downgrade boundaries. Real-payload tests in analysis/planning assert frozen context reaches the SDK. Source downgrades
+   must retain raw evidence and preserve strict historic behavior; mock output cannot establish creative quality.
+7. **Wrong / correct:** adding context only to an Operation snapshot is insufficient: the text transport has an explicit
+   payload whitelist. Send the frozen context through that whitelist. Rejecting empty-field human attribution should
+   not discard usable v4 suggestions; lower its trust, while rejecting invalid image evidence.
 
 Acceptance saves Operation/Attempt/Stage/Outbox in one short transaction. Redis only delivers;
 source-specific actor/queue/protocol cannot consume another execution source. The request is outside

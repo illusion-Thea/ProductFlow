@@ -13,6 +13,7 @@ from productflow_backend.application.image_sets.drafts import (
     require_editable,
 )
 from productflow_backend.config import get_runtime_settings, get_settings
+from productflow_backend.domain.image_set_creative import creative_context
 from productflow_backend.domain.image_sets import INFO_FIELDS, ImageSetDraft, ProductAnalysis, text_task_kind
 from productflow_backend.domain.model_execution import ExecutionConflict, canonical_hash
 from productflow_backend.infrastructure.db.base import utcnow
@@ -95,7 +96,7 @@ def prepare_analysis(session: Session, root_id: str, expected_version: int) -> d
     validate_real_budget(session, provider)
     snapshot = {
         "schema_version": 1,
-        "analysis_prompt_version": 2,
+        "analysis_prompt_version": 4,
         "analysis_instructions": ANALYSIS_INSTRUCTIONS,
         "response_schema": ProductAnalysis.model_json_schema(),
         "source_kind": "image_set",
@@ -106,6 +107,7 @@ def prepare_analysis(session: Session, root_id: str, expected_version: int) -> d
         "info_provenance": info_provenance(session, root),
         "platform": root.draft_json["platform"],
         "language": root.draft_json["language"],
+        "creative_context": creative_context(ImageSetDraft.model_validate(root.draft_json)),
         "provider": provider,
         "assets": [asset_snapshot(asset) for asset in active_assets(session, root.id)],
         "info_max_length": get_runtime_settings().image_set_info_max_length,
@@ -231,6 +233,7 @@ def materialize_analysis(
         {asset["id"] for asset in snapshot["assets"]},
         input_info=snapshot["info"],
         provenance=snapshot.get("info_provenance", {}),
+        downgrade_unbacked_user_input=snapshot.get("analysis_prompt_version", 1) >= 4,
     )
     info = result.product_info()
     if sum(len(value) for value in info.model_dump().values()) > snapshot["info_max_length"]:

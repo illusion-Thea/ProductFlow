@@ -72,7 +72,8 @@ export function RevisionDrawer({ state, draft, onClose, onAccepted }: Props) {
       </Form>
       {editor.capacityBlocked && <Alert type="warning" showIcon title={t("sets.revision.capacityBlocked")} />}
       {editor.server.preflight && !editor.dirty && <Alert type={editor.server.preflight.ready === true ? "success" : "warning"}
-        showIcon title={t(editor.server.preflight.ready === true ? "sets.revision.ready" : "sets.revision.failed")}
+        showIcon title={t(editor.server.preflight.ready === true
+          ? native ? "sets.native.revisionReady" : "sets.revision.ready" : "sets.revision.failed")}
         description={diagnostics.map((value, index) => <div key={index}>{value && typeof value === "object" && "code" in value
           ? executionErrorMessage(new Error(String(value.code)), t) : t("sets.revision.failed")}</div>)} />}
       {editor.server.has_uncertain_request && <Checkbox checked={acknowledge} disabled={editor.disabled}

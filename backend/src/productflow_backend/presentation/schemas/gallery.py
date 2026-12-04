@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
+from productflow_backend.domain.gallery import GALLERY_BATCH_LIMIT
 from productflow_backend.infrastructure.db.models import ImageGalleryEntry
 from productflow_backend.presentation.schemas.image_sessions import (
     ImageSessionAssetResponse,
@@ -19,6 +20,8 @@ class SaveGalleryEntryRequest(BaseModel):
 
 class GalleryEntryResponse(BaseModel):
     id: str
+    sku: str | None = None
+    row_version: int
     image_session_asset_id: str
     image_session_round_id: str | None = None
     image_session_id: str
@@ -45,11 +48,34 @@ class GalleryEntryListResponse(BaseModel):
     items: list[GalleryEntryResponse]
 
 
+class GallerySkuOption(BaseModel):
+    sku: str
+    count: int
+
+
+class GallerySkuListResponse(BaseModel):
+    items: list[GallerySkuOption]
+
+
+class GalleryEntryVersion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1, max_length=36)
+    row_version: int = Field(ge=1, strict=True)
+
+
+class UpdateGallerySkuRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[GalleryEntryVersion] = Field(min_length=1, max_length=GALLERY_BATCH_LIMIT)
+    sku: str | None
+
+
 def serialize_gallery_entry(entry: ImageGalleryEntry) -> GalleryEntryResponse:
     round_item = entry.round
     image_session = entry.asset.session
     return GalleryEntryResponse(
         id=entry.id,
+        sku=entry.sku,
+        row_version=entry.row_version,
         image_session_asset_id=entry.image_session_asset_id,
         image_session_round_id=entry.image_session_round_id,
         image_session_id=image_session.id,

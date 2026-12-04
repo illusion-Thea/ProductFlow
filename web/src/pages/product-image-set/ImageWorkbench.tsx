@@ -9,8 +9,9 @@ function previewAction(node: ReactNode, label: string) {
     ? cloneElement(node, { "aria-label": label, title: label }) : node;
 }
 
-export function ImageWorkbench({ toolbar, notices, stage, editor, count, slots }: {
+export function ImageWorkbench({ toolbar, notices, stage, editor, count, slots, editorRequest, editorTitle }: {
   toolbar: ReactNode; notices?: ReactNode; stage: ReactNode; editor?: ReactNode; count: number;
+  editorRequest?: number; editorTitle?: string;
   slots: (openEditor: () => void) => ReactNode;
 }) {
   const { t } = useI18n();
@@ -18,6 +19,7 @@ export function ImageWorkbench({ toolbar, notices, stage, editor, count, slots }
   const root = useRef<HTMLElement>(null);
   const [compact, setCompact] = useState(false);
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (editorRequest) setOpen(true); }, [editorRequest]);
   useEffect(() => {
     if (!root.current) return;
     const observer = new ResizeObserver(([entry]) => setCompact(entry.contentRect.width < 840));
@@ -32,7 +34,7 @@ export function ImageWorkbench({ toolbar, notices, stage, editor, count, slots }
       <Typography.Title level={4} style={{ margin: 0 }}>{t("sets.workspace.title")}</Typography.Title>
       <div className="set-workbench-tools">{toolbar}</div>
       {compact && editor && <Button icon={<PanelRightOpen size={16} aria-hidden />} onClick={() => setOpen(true)}>
-        {t("sets.workspace.openEditor")}</Button>}
+        {editorTitle ?? t("sets.workspace.openEditor")}</Button>}
     </header>
     <div className="set-workbench-notices">{notices}</div>
     <div className={`set-workbench-body${compact ? " is-compact" : ""}`}>
@@ -44,7 +46,7 @@ export function ImageWorkbench({ toolbar, notices, stage, editor, count, slots }
         </nav>
       </div>
       {!compact && editor}
-      {compact && editor && <Drawer open={open} onClose={() => setOpen(false)} title={t("sets.slot.title")}
+      {compact && editor && <Drawer open={open} onClose={() => setOpen(false)} title={editorTitle ?? t("sets.slot.title")}
         size={340} getContainer={false} rootStyle={{ position: "absolute" }}
         styles={{ body: { padding: 0 }, wrapper: { maxWidth: "100%" } }}>
         {editor}
@@ -79,9 +81,9 @@ export function SlotTile({ title, selected, status, color, image, onClick }: {
   </button>;
 }
 
-export function ImageStage({ title, width, height, src, reference = false, hint, status, footer, onPreview }: {
+export function ImageStage({ title, width, height, src, reference = false, hint, status, footer, onPreview, toolbar }: {
   title: string; width: number; height: number; src?: string; reference?: boolean; hint?: ReactNode;
-  status?: ReactNode; footer?: ReactNode; onPreview?: () => void;
+  status?: ReactNode; footer?: ReactNode; onPreview?: () => void; toolbar?: ReactNode;
 }) {
   const { t } = useI18n();
   const [preview, setPreview] = useState(false);
@@ -93,6 +95,7 @@ export function ImageStage({ title, width, height, src, reference = false, hint,
       {src && <Tooltip title={t("sets.workspace.expand")}><Button ref={previewTrigger} aria-label={t("sets.workspace.expand")}
         icon={<Maximize2 size={16} aria-hidden />} onClick={() => { onPreview?.(); setPreview(true); }} /></Tooltip>}
     </header>
+    {toolbar}
     <div className="set-image-viewport">
       {reference && src && <Tag className="set-reference-label">{t("sets.workspace.reference")}</Tag>}
       {src ? <Image className="set-stage-image" src={src} alt={`${t(reference ? "sets.workspace.reference" : "sets.generation.preview")} ${title}`}

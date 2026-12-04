@@ -295,7 +295,7 @@ docker compose down -v
 
 ### 2. 登记本机工具和环境
 
-按[初始化步骤](docs/agents/environment-isolation.md#初始化与日常命令)配置独立的状态目录、工具路径和 mock PostgreSQL 实例，安装已提交的控制程序。每个任务从空库开始，使用独立数据库账号、Redis、存储和端口；启动器生成不同的登录、设置解锁和 session 凭据。托管进程不补读 `.env` / `.env.dev`，前端不获得后端密钥。
+按[初始化步骤](docs/agents/environment-isolation.md#初始化与日常命令)配置独立的状态目录、工具路径和 mock PostgreSQL 实例，安装已提交的控制程序。每个任务从空库开始，使用独立数据库账号、Redis、存储和端口。登录与设置解锁可读取私有默认配置中的同一开发访问值，session 凭据独立生成；既有环境不会随默认配置更新而自动切换。详见[当前开发访问基线](docs/agents/environment-isolation.md#当前开发访问基线)。托管进程不补读 `.env` / `.env.dev`，前端不获得后端密钥。
 
 ### 3. 安装依赖、迁移、启动
 

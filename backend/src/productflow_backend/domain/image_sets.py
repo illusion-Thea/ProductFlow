@@ -4,16 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    SerializerFunctionWrapHandler,
-    StrictBool,
-    StrictInt,
-    model_serializer,
-    model_validator,
-)
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
 from productflow_backend.domain.errors import BusinessValidationError
 
@@ -82,14 +73,6 @@ class ImageSetDraft(Contract):
     types: ImageTypes = Field(default_factory=ImageTypes)
     sizes: ImageSetSizes = Field(default_factory=ImageSetSizes)
 
-    @model_serializer(mode="wrap")
-    def preserve_legacy_market_presence(self, handler: SerializerFunctionWrapHandler):
-        # Keep historical request hashes and old-format records unchanged when the field was absent.
-        value = handler(self)
-        if "market" not in self.model_fields_set:
-            value.pop("market", None)
-        return value
-
     @model_validator(mode="after")
     def bounded_count(self) -> ImageSetDraft:
         total = sum(
@@ -133,7 +116,8 @@ class ProductAnalysis(Contract):
     def product_info(self) -> ProductInfo:
         return ProductInfo(**{key: getattr(self, key).text for key in INFO_FIELDS})
 
-    def validate_sources(self, asset_ids: set[str], *, input_info: dict[str, str], provenance: dict) -> None:
+    def validate_sources(self, asset_ids: set[str], *, input_info: dict[str, str], provenance: dict,
+                         downgrade_unbacked_user_input: bool = False) -> None:
         for key in INFO_FIELDS:
             section = getattr(self, key)
             if not section.sources:
@@ -149,4 +133,9 @@ class ProductAnalysis(Contract):
                     or origin.get("origin") == "previous_analysis"
                     and not any(item["kind"] == "user_input" for item in origin.get("previous_sources", []))
                 ):
-                    raise BusinessValidationError("分析不能将未修改的 AI 建议或空输入标为用户提供的信息")
+                    if not downgrade_unbacked_user_input:
+                        raise BusinessValidationError("分析不能将未修改的 AI 建议或空输入标为用户提供的信息")
+                    # Preserve usable suggestions without elevating system context or AI content to human evidence.
+                    # The original provider response remains immutable in its accounted artifact.
+                    source.kind = "ai_suggestion"
+                    source.explanation = "此内容没有对应字段的人工输入依据，已按 AI 建议保留，不代表用户提供或核实。"

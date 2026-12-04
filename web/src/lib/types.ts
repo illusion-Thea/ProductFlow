@@ -545,6 +545,8 @@ export interface ProductWritebackResponse {
 
 export interface GalleryEntry {
   id: string;
+  sku: string | null;
+  row_version: number;
   image_session_asset_id: string;
   image_session_round_id: string | null;
   image_session_id: string;
@@ -570,6 +572,13 @@ export interface GalleryEntry {
 export interface GalleryDateRange {
   start_date: string;
   end_date: string;
+}
+
+export type GalleryFilters = Partial<GalleryDateRange> & { sku_query?: string };
+export interface GallerySkuOption { sku: string; count: number }
+export interface UpdateGallerySkuInput {
+  items: { id: string; row_version: number }[];
+  sku: string | null;
 }
 
 export interface GalleryEntryListResponse {
@@ -619,6 +628,7 @@ export interface RuntimeConfig {
 export type ImageSetInfoField = "name" | "audience" | "sellingPoints" | "profile" | "craft" | "experience" | "styling";
 export interface ImageSetDraft {
   platform: "TikTok Shop" | "Shopee" | "Lazada";
+  market?: "ID" | "MY" | "PH";
   language: "zh" | "ms" | "id" | "fil";
   info: Record<ImageSetInfoField, string>;
   groups: Record<"main" | "detail", boolean>;
@@ -674,6 +684,7 @@ export type ImageSetPlanEntry = ImageSetPlanPosition & Record<ImageSetPlanFieldN
 export interface ImageSetPlanDocument {
   language: ImageSetDraft["language"]; items: ImageSetPlanEntry[];
   render_mode?: "local_overlay" | "native"; style_brief?: string;
+  native_prompt_version?: 1 | 2;
 }
 export type ImageSetPlanEdit = ImageSetPlanPosition & Record<ImageSetPlanFieldName, string> & {
   release_fields: ImageSetPlanFieldName[]; layout?: ImageSetOverlayLayout | null;

@@ -79,6 +79,7 @@ def test_gallery_entry_model_matches_migration_contract() -> None:
         "uq_image_gallery_entries_asset_id",
         "ix_image_gallery_entries_round_id",
         "ix_image_gallery_entries_created_at",
+        "ix_image_gallery_entries_sku",
     }
     foreign_keys = {fk.parent.name: fk for fk in table.foreign_keys}
     assert foreign_keys["image_session_asset_id"].constraint.name == "fk_image_gallery_entries_image_session_asset_id"

@@ -24,11 +24,12 @@ interface GalleryImagePreviewDialogProps {
   downloadLabel: string;
   closeLabel: string;
   onClose: () => void;
+  extraActions?: ReactNode;
 }
 
 export function GalleryImagePreviewDialog({
   ariaLabel, imageUrl, imageAlt, title, subtitle, body, metadataRows = [], providerNotes = [],
-  providerNotesTitle, downloadUrl, downloadLabel, closeLabel, onClose,
+  providerNotesTitle, downloadUrl, downloadLabel, closeLabel, onClose, extraActions,
 }: GalleryImagePreviewDialogProps) {
   const { token } = theme.useToken();
   const [open, setOpen] = useState(true);
@@ -64,6 +65,7 @@ export function GalleryImagePreviewDialog({
           </div>
           <Button type="primary" block icon={<Download size={16} />} href={api.toApiUrl(downloadUrl)}
             target="_blank" rel="noreferrer">{downloadLabel}</Button>
+          {extraActions}
         </Flex>
       </div>
     </Modal>

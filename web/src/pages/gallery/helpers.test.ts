@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import type { GalleryEntry } from "../../lib/types";
-import { formatGallerySavedAt, galleryEntrySizeLabel } from "./helpers";
+import { formatGallerySavedAt, galleryEntrySizeLabel, groupGalleryEntries, selectedGalleryEntries } from "./helpers";
 
 const createdAt = "2026-04-28T00:00:00Z";
 
 function entry(overrides: Partial<GalleryEntry>): GalleryEntry {
   return {
     id: "gallery-1",
+    sku: null,
+    row_version: 1,
     image_session_asset_id: "asset-1",
     image_session_round_id: "round-1",
     image_session_id: "session-1",
@@ -42,6 +44,21 @@ function entry(overrides: Partial<GalleryEntry>): GalleryEntry {
 }
 
 describe("gallery helpers", () => {
+  it("groups exact SKU labels and keeps saved-time order without including unclassified images", () => {
+    const entries = [entry({ id: "latest", sku: "001-a" }), entry({ id: "unclassified" }),
+      entry({ id: "other", sku: "001-A" }), entry({ id: "earlier", sku: "001-a" })];
+    const groups = groupGalleryEntries(entries);
+    expect(groups.map(group => [group.sku, group.entries.map(item => item.id)]))
+      .toEqual([["001-a", ["latest", "earlier"]], ["001-A", ["other"]]]);
+    expect(entries.map(item => item.id)).toEqual(["latest", "unclassified", "other", "earlier"]);
+    expect(groupGalleryEntries([entry({})])).toEqual([]);
+  });
+
+  it("limits an explicit selection to visible results even after entries move or disappear", () => {
+    expect(selectedGalleryEntries([entry({ id: "visible" }), entry({ id: "unselected" })],
+      new Set(["visible", "filtered-out", "deleted"])).map(item => item.id)).toEqual(["visible"]);
+  });
+
   it("formats requested and actual size metadata", () => {
     expect(galleryEntrySizeLabel(entry({}))).toBe("实际 1024x1024 · 请求 2048x2048");
     expect(galleryEntrySizeLabel(entry({}), "en-US")).toBe("Actual 1024x1024 · Requested 2048x2048");

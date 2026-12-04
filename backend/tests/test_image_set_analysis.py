@@ -309,7 +309,18 @@ def test_real_quota_shared_across_sets_and_unknown_not_refunded(client: TestClie
     assert submit(client, current, acknowledge_possible_duplicate_charge=True).status_code == 409
 
 
-def test_reanalysis_preserves_ai_provenance_and_rejects_invented_user_sources(client: TestClient):
+@pytest.mark.parametrize("prompt_version", [2, 4])
+def test_reanalysis_preserves_ai_provenance_and_versioned_source_policy(
+    client: TestClient, monkeypatch, prompt_version,
+):
+    from productflow_backend.presentation.routes import image_sets
+
+    prepare = image_sets.prepare_analysis
+
+    def versioned_prepare(*args, **kwargs):
+        return {**prepare(*args, **kwargs), "analysis_prompt_version": prompt_version}
+
+    monkeypatch.setattr(image_sets, "prepare_analysis", versioned_prepare)
     root = ready(client)
     first = submit(client, root).json()["operation_id"]
     run_model(first)
@@ -333,8 +344,15 @@ def test_reanalysis_preserves_ai_provenance_and_rejects_invented_user_sources(cl
 
     run_model(second, InventUserInput())
     run_local(second)
-    assert status(client, root)["operation"]["state"] == "failed"
-    assert client.get(f"/api/image-sets/{root['id']}").json()["latest_analysis_id"] == current["latest_analysis_id"]
+    latest = client.get(f"/api/image-sets/{root['id']}").json()["latest_analysis_id"]
+    if prompt_version == 2:
+        assert status(client, root)["operation"]["state"] == "failed"
+        assert latest == current["latest_analysis_id"]
+    else:
+        assert status(client, root)["operation"]["state"] == "succeeded"
+        assert latest != current["latest_analysis_id"]
+        result = client.get(f"/api/image-sets/{root['id']}/analyses/{latest}").json()["result"]
+        assert result["styling"]["sources"][0]["kind"] == "ai_suggestion"
     assert count_calls() == 2
 
 
@@ -422,8 +440,10 @@ def test_multimodal_sdk_single_request_and_accounting(client: TestClient, monkey
     content = requests[0]["input"][0]["content"]
     assert content[1]["type"] == "input_image" and content[1]["image_url"].startswith("data:image/png;base64,")
     assert json.loads(content[0]["text"])["existing_info"]["name"] == "人工输入商品"
+    context = json.loads(content[0]["text"])["creative_context"]
+    assert context["market"] == "ID" and "内衣" in context["category"]
     assert requests[0]["text"]["format"]["strict"] and requests[0]["store"] is False
-    assert requests[0]["instructions"].startswith("你是电商商品分析助手")
+    assert requests[0]["instructions"].startswith("你是跨境电商内衣商品分析")
     expected = {200: "succeeded", 400: "failed", 429: "failed", 500: "unknown"}
     assert status(client, root)["operation"]["state"] == expected[http_status]
     with get_session_factory()() as session:
