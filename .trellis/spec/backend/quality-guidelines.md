@@ -72,6 +72,18 @@ errors (5/32/33) may be retried locally for at most three seconds; other errors 
 fsynced temporary file, remove it on terminal failure, and never retry provider calls as part of this file recovery.
 `tests/runtime_env/test_state_writes.py` includes a real Windows reader without delete-sharing and finite-failure checks.
 
+Windows scheduled runtime hosts use S4U (noninteractive session 0), startup triggers, no execution time limit,
+IgnoreNew, and three restart attempts spaced one minute apart. The shared registered PostgreSQL cluster needs its own
+host; an interactive database process remains a logout dependency even when application tasks use S4U.
+Native RestartOnFailure settings alone did not recover nonzero action exits on the verified Windows host. Deploy
+`scripts/runtime_env/restart_host.ps1` under the private runtime launchers directory to supervise action exit codes;
+successful administrative stops exit zero and stay stopped. The wrapper performs bounded process restarts only,
+never provider requests. Its preflight clears only a known dead supervisor's lock when no recorded child remains;
+unknown locks, active operations, live owners, and reused PIDs fail closed. Keep credentials out of task arguments.
+Verify a real noninteractive fail-then-recover probe, process session IDs, and database ownership after deployment.
+Do not infer actual reboot/logoff acceptance from task settings alone. S4U network credential/EFS access needs separate
+verification if those resources become required. Worker failures with accepted work remain a guarded recovery case.
+
 Dedicated runtime Redis instances allow `KEYS` after removing `@dangerous`: Dramatiq's maintenance Lua script uses it
 to find dead-worker acknowledgement groups. This allows key-name enumeration within that dedicated instance; it must
 not host another environment. Preserve namespace restrictions on value access and deny application `FLUSHDB`, `FLUSHALL`,
