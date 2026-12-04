@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 export async function verifyGeneration({ evaluate, cdp, waitFor, click, delivery, reload, screenshot, api,
-  detail, rootId, cases, writes, errors }) {
+  detail, rootId, cases, reads, writes, errors }) {
   const planDrawer = "[...document.querySelectorAll('.ant-drawer-open')].find(e=>e.querySelector('.ant-drawer-title')?.textContent==='逐图方案确认')";
   const editorDrawer = "[...document.querySelectorAll('.ant-drawer-open')].find(e=>e.querySelector('.ant-drawer-title')?.textContent==='编辑图中文字')";
   const resultScope = "document.querySelector('.set-results')";
@@ -69,6 +69,23 @@ export async function verifyGeneration({ evaluate, cdp, waitFor, click, delivery
   await click("保存草稿");
   await waitFor(async () => (await detail()).draft.info.name === "生成期间保存的下一稿", "next draft saved while queued");
   assert((await round(first.id)).items.every(item => item.operation.state === "queued"));
+  async function clickSidebarLink(label, pathname) {
+    await waitFor(() => evaluate(`(() => {const link=[...document.querySelectorAll('#global-navigation a')].find(e=>
+      e.textContent.replace(/\\s+/g,'')===${JSON.stringify(label)}&&e.getClientRects().length);if(!link)return false;
+      link.scrollIntoView({block:'center'});link.click();return true;})()`), `click sidebar ${label}`);
+    await waitFor(() => evaluate(`location.pathname===${JSON.stringify(pathname)}`), `navigate to ${pathname}`);
+  }
+  await clickSidebarLink("商品列表", "/products");
+  const readsBeforeNavigation = reads.length;
+  await clickSidebarLink("商品套图", "/product-images");
+  await waitFor(() => evaluate(`(() => {const url=new URL(location.href);return url.pathname==='/product-images'&&url.searchParams.get('set')===${JSON.stringify(rootId)};})()`), "restore active image set route");
+  await waitFor(() => evaluate("!!document.querySelector('.set-round-select')&&!!document.querySelector('.set-workbench-progress')"), "restore generation panel");
+  await waitFor(() => {
+    const paths = new Set(reads.slice(readsBeforeNavigation).filter(item => item.method === "GET").map(item => new URL(item.url).pathname));
+    return paths.has(`/api/image-sets/${rootId}`) && paths.has(`/api/image-sets/${rootId}/generations`)
+      && paths.has(`/api/image-sets/${rootId}/generations/active`);
+  }, "restore image set generation queries");
+  cases.push("sidebar-navigation-preserves-active-set-and-generation-panel");
   await openPlan();
   assert.equal(await evaluate(`(() => {const root=${planDrawer};return [...root.querySelectorAll('button')].find(e=>e.textContent.includes('确认并生成'))?.disabled;})()`), true);
   await closeDrawer(planDrawer);

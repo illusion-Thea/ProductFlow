@@ -6,6 +6,7 @@ import { AntdProvider } from "./components/AntdProvider";
 import { AppLoading } from "./components/AppLoading";
 import { AppShell } from "./components/AppShell";
 import { api } from "./lib/api";
+import { clearActiveImageSetId, getActiveImageSetStorage } from "./lib/imageSetNavigation";
 import { PreferencesProvider, useI18n } from "./lib/preferences";
 
 const GalleryPage = lazy(() =>
@@ -50,6 +51,10 @@ function AppRoutes() {
   const logoutMutation = useMutation({
     mutationFn: api.destroySession,
     onSuccess: async () => {
+      const storage = getActiveImageSetStorage();
+      if (storage) {
+        clearActiveImageSetId(storage);
+      }
       await queryClient.cancelQueries();
       queryClient.clear();
       navigate("/login", { replace: true });

@@ -3,9 +3,15 @@ import {
   BookOpen, GalleryHorizontalEnd, Images, LayoutGrid, LogOut, MessagesSquare,
   Monitor, Moon, PanelLeftClose, PanelLeftOpen, Settings, Sun,
 } from "lucide-react";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 
+import {
+  getActiveImageSetStorage,
+  imageSetSidebarTarget,
+  readActiveImageSetId,
+  syncActiveImageSetId,
+} from "../lib/imageSetNavigation";
 import { usePreferences } from "../lib/preferences";
 import { THEME_PREFERENCES, type ThemePreference } from "../lib/theme";
 import { AppLoading } from "./AppLoading";
@@ -29,10 +35,17 @@ const navItems = [
 const themeIcons: Record<ThemePreference, typeof Sun> = { light: Sun, dark: Moon, system: Monitor };
 
 export function AppShell({ onLogout, loggingOut, logoutError }: AppShellProps) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const { t, themePreference, setThemePreference } = usePreferences();
   const { token } = theme.useToken();
   const [collapsed, setCollapsed] = useState(false);
+  const storage = getActiveImageSetStorage();
+  useEffect(() => {
+    if (storage) {
+      syncActiveImageSetId(storage, pathname, search);
+    }
+  }, [pathname, search, storage]);
+  const productImagesTarget = imageSetSidebarTarget(pathname, search, storage ? readActiveImageSetId(storage) : null);
   const active = navItems.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`));
   const ThemeIcon = themeIcons[themePreference];
   const collapseLabel = t(collapsed ? "nav.expand" : "nav.collapse");
@@ -72,7 +85,7 @@ export function AppShell({ onLogout, loggingOut, logoutError }: AppShellProps) {
                 key: to,
                 icon: <Icon size={18} aria-hidden />,
                 title: t(labelKey),
-                label: <Link to={to} aria-label={t(labelKey)} aria-current={active?.to === to ? "page" : undefined}>
+                label: <Link to={to === "/product-images" ? productImagesTarget : to} aria-label={t(labelKey)} aria-current={active?.to === to ? "page" : undefined}>
                   {t(labelKey)}
                 </Link>,
               }))}
