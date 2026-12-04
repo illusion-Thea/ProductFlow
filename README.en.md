@@ -197,7 +197,7 @@ cp .env.example .env
 At minimum, change these values:
 
 - `ADMIN_ACCESS_KEY`: admin key used to log in to the backend UI.
-- `SETTINGS_ACCESS_TOKEN`: secondary unlock token for the settings page; it must be different from the login key.
+- `SETTINGS_ACCESS_TOKEN`: secondary unlock token for the settings page; the current development environment may reuse the login key, but settings still require a separate unlock operation.
 - `SESSION_SECRET`: long random string used to sign session cookies.
 - `POSTGRES_PASSWORD`: PostgreSQL password; Compose uses it to build the in-container `DATABASE_URL`.
 
@@ -317,7 +317,7 @@ cp web/.env.example web/.env
 The `DATABASE_URL` / `REDIS_URL` in `.env.example` target the Compose container network. Local hot-reload development commands use `.env.dev` to connect through host `localhost:${POSTGRES_HOST_PORT:-15432}` and `localhost:${REDIS_HOST_PORT:-16379}`. At minimum, change these values in `.env` / `.env.dev` to your own random values:
 
 - `ADMIN_ACCESS_KEY`: admin key used to log in to the backend UI.
-- `SETTINGS_ACCESS_TOKEN`: secondary unlock token for the settings page; it must be different from the login key.
+- `SETTINGS_ACCESS_TOKEN`: secondary unlock token for the settings page; the current development environment may reuse the login key, but settings still require a separate unlock operation.
 - `SESSION_SECRET`: long random string used to sign session cookies.
 - `POSTGRES_PASSWORD`: local PostgreSQL password; keep it consistent with the password in `.env.dev`'s `DATABASE_URL`.
 
@@ -390,7 +390,7 @@ Expected response:
 
 ProductFlow configures text and image capabilities separately. Infrastructure configuration (database, Redis, session, admin key) is still read only from environment variables. Business configuration can be written to the database from the frontend `/settings` page and override environment defaults.
 
-The login gate `admin_access_required` is enabled by default: normal workspace pages and private APIs require login with `ADMIN_ACCESS_KEY` first. Administrators can disable this gate after the secondary `/settings` unlock, allowing the ordinary workspace/API to be used without the admin key. `ADMIN_ACCESS_KEY` still must remain in the environment for future re-enabling, and `SETTINGS_ACCESS_TOKEN` always protects settings reads and writes independently.
+The login gate `admin_access_required` is enabled by default: normal workspace pages and private APIs require login with `ADMIN_ACCESS_KEY` first. Administrators can disable this gate after the secondary `/settings` unlock, allowing the ordinary workspace/API to be used without the admin key. `ADMIN_ACCESS_KEY` still must remain in the environment for future re-enabling, and `SETTINGS_ACCESS_TOKEN` continues to protect settings reads and writes through a separate unlock operation; the current development environment may reuse the login key.
 
 Business hard deletion is disabled by default: when `DELETION_ENABLED=false`, product deletion and iterative image-session deletion APIs return 403 so demo sites can preserve evidence for policy review. Workflow node/edge editing and reference-image deletion are not affected. To remove whole products or sessions, an administrator can explicitly enable "business deletion" in `/settings`, or enable the environment default.
 

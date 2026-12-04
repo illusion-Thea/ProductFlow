@@ -168,8 +168,7 @@ def test_settings_api_requires_secondary_unlock(configured_env: Path) -> None:
     config = client.get("/api/settings")
     assert config.status_code == 200
     payload = config.json()
-    assert "super-secret-settings-token" not in str(payload)
-    assert "super-secret-admin-key" not in str(payload)
+    assert "super-secret-access-key" not in str(payload)
 
     _login(client)
     relogin_state = client.get("/api/settings/lock-state")
@@ -205,8 +204,8 @@ def test_runtime_config_ignores_database_rows_for_env_only_settings(configured_e
         session.close()
 
     settings = get_runtime_settings()
-    assert settings.admin_access_key == "super-secret-admin-key"
-    assert settings.settings_access_token == "super-secret-settings-token"
+    assert settings.admin_access_key == "super-secret-access-key"
+    assert settings.settings_access_token == "super-secret-access-key"
     assert settings.session_secret == "super-secret-session-key-123"
     assert settings.database_url != "sqlite:///database-override.db"
     assert settings.redis_url == get_settings().redis_url
@@ -380,8 +379,7 @@ def test_settings_export_includes_migratable_runtime_config_provider_secrets_and
         "app_port",
         "storage_root",
     }.isdisjoint(payload["runtime_config"])
-    assert "super-secret-settings-token" not in str(payload)
-    assert "super-secret-admin-key" not in str(payload)
+    assert "super-secret-access-key" not in str(payload)
     assert "super-secret-session-key-123" not in str(payload)
     assert "sqlite:///" not in str(payload)
     assert "redis://localhost:6379/9" not in str(payload)
