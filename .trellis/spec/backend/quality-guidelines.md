@@ -67,6 +67,11 @@ to accept content drift. Before reinstalling, retain the currently reviewed gove
 verified source files. `tests/governance/test_line_endings.py` covers both the original CRLF mismatch and an LF checkout
 whose controller passes `doctor`, then rejects a real source edit.
 
+Managed runtime JSON writes retain the old complete document until atomic replacement succeeds. Windows access/sharing
+errors (5/32/33) may be retried locally for at most three seconds; other errors propagate immediately. Keep the same
+fsynced temporary file, remove it on terminal failure, and never retry provider calls as part of this file recovery.
+`tests/runtime_env/test_state_writes.py` includes a real Windows reader without delete-sharing and finite-failure checks.
+
 Common commands:
 
 ```bash
