@@ -34,9 +34,10 @@ The default `mock` provider does not require a real API key.
 For backend changes, run:
 
 ```bash
-uv run --directory backend ruff check .
-just backend-test
+bash scripts/test.sh
 ```
+
+This CI-equivalent backend entrypoint fixes the test-only environment variables and `PYTHONPATH`, syncs the locked development dependencies with `--no-install-project`, runs both Ruff checks, and then runs the full backend pytest suite.
 
 For frontend changes, run:
 

@@ -34,7 +34,13 @@ def png(width: int = 32, height: int = 48) -> bytes:
 @pytest.fixture()
 def client(configured_env: Path):
     with TestClient(create_app()) as value:
-        assert value.post("/api/auth/verified-session", json={"admin_key": "super-secret-admin-key"}).status_code == 200
+        assert (
+            value.post(
+                "/api/auth/verified-session",
+                json={"admin_key": "super-secret-access-key"},
+            ).status_code
+            == 200
+        )
         yield value
 
 
@@ -61,12 +67,12 @@ def test_verified_login_cannot_be_bypassed_in_public_mode(configured_env: Path, 
     with TestClient(create_app()) as client:
         assert client.get("/api/auth/session").json()["authenticated"] is True
         assert client.get("/api/image-sets").status_code == 401
-        client.post("/api/auth/session", json={"admin_key": "super-secret-admin-key"})
+        client.post("/api/auth/session", json={"admin_key": "super-secret-access-key"})
         assert client.get("/api/auth/verified-session").json()["authenticated"] is False
         assert client.post("/api/image-sets", json={}, headers=headers()).status_code == 401
         assert client.post("/api/auth/verified-session", json={"admin_key": "wrong"}).status_code == 401
         assert (
-            client.post("/api/auth/verified-session", json={"admin_key": "super-secret-admin-key"}).status_code == 200
+            client.post("/api/auth/verified-session", json={"admin_key": "super-secret-access-key"}).status_code == 200
         )
         root = create(client)
         assert client.get(f"/api/image-sets/{root['id']}").status_code == 200

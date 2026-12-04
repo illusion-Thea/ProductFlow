@@ -184,7 +184,7 @@ cp .env.example .env
 至少修改以下值：
 
 - `ADMIN_ACCESS_KEY`：登录后台使用的管理员密钥；密钥本身只从环境变量读取，不写入数据库。
-- `SETTINGS_ACCESS_TOKEN`：配置页二次解锁令牌，必须与登录密钥分开。
+- `SETTINGS_ACCESS_TOKEN`：配置页二次解锁令牌；当前开发环境可以与登录密钥相同，但仍需单独执行设置解锁。
 - `SESSION_SECRET`：签名 session cookie 的长随机字符串。
 - `POSTGRES_PASSWORD`：PostgreSQL 密码；Compose 会用它拼出容器内的 `DATABASE_URL`。
 
@@ -321,7 +321,7 @@ $tools = Get-Content -LiteralPath "$runtime/tools.json" -Raw | ConvertFrom-Json
 
 托管任务和公共开发环境强制使用 mock；下述真实供应商配置用于单独管理的试用或部署环境。
 
-登录门禁 `admin_access_required` 默认开启。普通工作台和私有 API 需要 `ADMIN_ACCESS_KEY` 登录。二次解锁 `/settings` 后可关闭该开关，让普通工作台/API 免登录访问。`ADMIN_ACCESS_KEY` 仍必须保留在环境变量中，作为重新开启登录后的管理员入口。`SETTINGS_ACCESS_TOKEN` 始终独立保护配置页读取和写入。
+登录门禁 `admin_access_required` 默认开启。普通工作台和私有 API 需要 `ADMIN_ACCESS_KEY` 登录。二次解锁 `/settings` 后可关闭该开关，让普通工作台/API 免登录访问。`ADMIN_ACCESS_KEY` 仍必须保留在环境变量中，作为重新开启登录后的管理员入口。`SETTINGS_ACCESS_TOKEN` 仍通过单独的设置解锁步骤保护配置页读取和写入；当前开发环境可以与登录密钥相同，但仍需单独执行设置解锁。
 
 业务整删默认关闭：`DELETION_ENABLED=false` 时商品删除和连续生图会话删除 API 会返回 403，以便体验站保留违规内容溯源证据。工作流节点/连线编辑和参考图删除不受该开关影响。需要清理整条商品或会话数据时，管理员可在 `/settings` 显式开启“启用业务删除”，或通过环境默认值开启。
 
@@ -355,6 +355,7 @@ $tools = Get-Content -LiteralPath "$runtime/tools.json" -Raw | ConvertFrom-Json
 | 应用任务库迁移 | `just backend-migrate <runtime> <id>` | `python scripts/environment.py --state-root <runtime> migrate <id>` |
 | 启动开发 API、worker、Vite | `just runtime-start <runtime> <id>` | `Run-ProductFlow.ps1 -StateRoot <runtime> -Action start -Environment <id>` |
 | 查看已登记环境状态 | `just runtime-status <runtime> <id>` | `python scripts/environment.py --state-root <runtime> status <id>` |
+| 运行 backend CI 同款检查 | 无 just 包装 | `bash scripts/test.sh` |
 | 运行 backend pytest | `just backend-test` | `uv run --directory backend pytest` |
 | 停止任务服务 | `just runtime-stop <runtime> <id>` | `Run-ProductFlow.ps1 -StateRoot <runtime> -Action stop -Environment <id>` |
 | 运行前端 lint | 无 just 包装 | `pnpm --dir web lint` |
@@ -362,6 +363,8 @@ $tools = Get-Content -LiteralPath "$runtime/tools.json" -Raw | ConvertFrom-Json
 | TypeScript 检查 + Vite build | `just web-build` | `pnpm --dir web build` |
 | 发布 dry run | `just release-dry-run` | `DRY_RUN=1 bash scripts/release.sh` |
 | 生产更新 | `just release` | `bash scripts/release.sh` |
+
+`bash scripts/test.sh` 会使用 CI 同款的 mock provider、测试数据库/Redis/存储环境变量，显式加入 `backend/src` 到 `PYTHONPATH`，并通过 `--no-install-project` 同步依赖。该入口适合在 Windows Git Bash、Linux 或 CI 中运行；它不读取业务 `.env.dev`，也不会连接开发数据库。
 
 `just release` / `bash scripts/release.sh` 是 Docker Compose 生产更新入口。流程包括 `docker compose config --quiet`、停止可能占用 `29280/29281` 的 legacy user-level systemd 服务、`docker compose up -d --build --remove-orphans`，以及 backend `/healthz`、web `/healthz`、web 代理 `/api/healthz` 检查。该流程不会删除 Docker volumes；普通更新不要执行 `docker compose down -v`。复用旧 systemd 生产文件时，在 `.env` 中设置 `STORAGE_HOST_PATH=/home/cot/ProductFlow-release/shared/storage`。已手动迁走旧服务时，可临时执行 `LEGACY_SYSTEMD_ACTION=skip bash scripts/release.sh`，或使用 `LEGACY_SYSTEMD_ACTION=skip just release`。
 
