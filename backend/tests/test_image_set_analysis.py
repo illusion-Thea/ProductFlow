@@ -38,7 +38,13 @@ def client(configured_env: Path, monkeypatch):
         monkeypatch.setenv("EXECUTION_REDIS_NAMESPACE", "image-set-unit")
     get_settings.cache_clear()
     with TestClient(create_app()) as value:
-        assert value.post("/api/auth/verified-session", json={"admin_key": "super-secret-access-key"}).status_code == 200
+        assert (
+            value.post(
+                "/api/auth/verified-session",
+                json={"admin_key": "super-secret-access-key"},
+            ).status_code
+            == 200
+        )
         yield value
 
 

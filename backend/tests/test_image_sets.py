@@ -34,7 +34,13 @@ def png(width: int = 32, height: int = 48) -> bytes:
 @pytest.fixture()
 def client(configured_env: Path):
     with TestClient(create_app()) as value:
-        assert value.post("/api/auth/verified-session", json={"admin_key": "super-secret-access-key"}).status_code == 200
+        assert (
+            value.post(
+                "/api/auth/verified-session",
+                json={"admin_key": "super-secret-access-key"},
+            ).status_code
+            == 200
+        )
         yield value
 
 
