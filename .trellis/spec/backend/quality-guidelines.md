@@ -61,6 +61,12 @@ Backend tooling is defined in `backend/pyproject.toml` and root `justfile`:
 - Ruff lint selections: `E`, `F`, `I`, `UP`, `B`; `B008` is intentionally ignored for FastAPI dependency defaults.
 - Pytest discovers tests under `backend/tests/`.
 
+Governance Python sources use the LF rules in `.gitattributes`, even when `core.autocrlf=true`.
+The installer and runtime controller compare raw byte hashes from checkout and Git blobs; do not weaken those checks
+to accept content drift. Before reinstalling, retain the currently reviewed governance scope and normalize only
+verified source files. `tests/governance/test_line_endings.py` covers both the original CRLF mismatch and an LF checkout
+whose controller passes `doctor`, then rejects a real source edit.
+
 Common commands:
 
 ```bash

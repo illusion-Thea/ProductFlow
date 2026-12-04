@@ -84,6 +84,15 @@ class PromotionReportTests(unittest.TestCase):
             with self.subTest(index=index), self.assertRaisesRegex(Refused, "CI merge"):
                 promotion_report(api, 7, ANCHOR)
 
+    def test_runtime_control_files_remain_in_the_reviewed_tree(self):
+        paths = ("scripts/environment.py", "scripts/runtime_service.py", "scripts/verification_process_tree.py",
+                 "Run-ProductFlow.ps1", "scripts/runtime_env/services.py", "tests/runtime_env/test_contracts.py")
+        for path in paths:
+            api = ReportAPI()
+            api.trees[MERGE]["tree"].append({"path": path, "mode": "100644", "type": "blob", "sha": "9" * 40})
+            with self.subTest(path=path), self.assertRaisesRegex(Refused, "CI merge"):
+                promotion_report(api, 7, ANCHOR)
+
     def test_merge_mode_type_added_and_deleted_files_are_rejected(self):
         for mutation in ("mode", "type", "added", "deleted"):
             api = ReportAPI()

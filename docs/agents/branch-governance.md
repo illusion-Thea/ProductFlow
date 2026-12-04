@@ -20,6 +20,10 @@ python scripts/governance.py start-task feat/example ../ProductFlow-example
 
 更换目录、重建解释器、缺失 hook 或修改治理源码后重新运行 install/doctor。解释器缺失时已有 hook 通常失败；hook 目录缺失时直接 Git 会静默跳过。doctor 将两种情况都报告为故障。不要使用全局 safe.directory=*、全局 hooksPath 或业务服务环境来修复安装。
 
+治理入口和 `scripts/git_governance/*.py` 通过 `.gitattributes` 固定为 LF。安装清单比较原始文件字节；Windows 的 `core.autocrlf=true` 不应把这些文件检出成 CRLF，否则工作区安装与从 Git blob 提取的运行控制器会产生不同哈希。旧工作区须先核对代码内容及未提交修改，再仅规范这些文件的换行，并从已审查、与当前控制器一致的源码重新 install/doctor；保留旧安装。不可只改清单里的预期哈希或跳过完整性检查。真实源码变更仍需要重新审查，换行规范化不能消除版本差异。
+
+从较旧 main 开始维护时，保留当前已部署的治理检查范围，包括运行环境控制程序和对应测试；不要用旧清单覆盖现行规则。LF 回归使用真实 Git 检出及 Git blob 安装，覆盖 Windows 自动换行和真实内容漂移拒绝。
+
 安装器同时设置本仓库 `maintenance.pack-refs.enabled=false` 和 `gc.packRefs=false`，并记录旧值。pack-refs 清除松散引用时可能被保护 hook 识别为删除；不能据此放行一般删除。对象 GC 仍可使用；显式 pack-refs/prune 不属于受支持维护入口。此限制避免提交/推送后的自动引用整理产生误报，不能用全局关闭 hooks 处理。[Git 配置说明](https://git-scm.com/docs/git-config)记录了这些维护开关。
 
 ## 受支持的本地操作
