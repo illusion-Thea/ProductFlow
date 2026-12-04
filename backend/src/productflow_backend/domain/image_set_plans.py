@@ -5,15 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 
-from pydantic import (
-    ConfigDict,
-    Field,
-    SerializerFunctionWrapHandler,
-    StrictBool,
-    StrictInt,
-    model_serializer,
-    model_validator,
-)
+from pydantic import ConfigDict, Field, StrictBool, StrictInt, model_validator
 
 from productflow_backend.domain.errors import BusinessValidationError
 from productflow_backend.domain.image_set_layouts import OverlayLayout
@@ -85,13 +77,6 @@ class PlanDocument(Contract):
     native_prompt_version: Literal[1, 2] = 1
     # Disabled kinds/counts remain available for restoration, up to four kinds of ten.
     items: list[PlanEntry] = Field(default_factory=list, max_length=40)
-
-    @model_serializer(mode="wrap")
-    def preserve_legacy_version_presence(self, handler: SerializerFunctionWrapHandler):
-        value = handler(self)
-        if "native_prompt_version" not in self.model_fields_set:
-            value.pop("native_prompt_version", None)
-        return value
 
     @model_validator(mode="after")
     def unique_items(self) -> PlanDocument:
@@ -238,11 +223,8 @@ def apply_plan_edits(previous: PlanDocument, edits: PlanEdits, *, protect_manual
         for entry in items.values():
             for name in PLAN_FIELDS:
                 getattr(entry, field_attribute(name)).user_locked = False
-    metadata = {"native_prompt_version": previous.native_prompt_version} if (
-        "native_prompt_version" in previous.model_fields_set
-    ) else {}
     return ordered_plan(previous.language, items, render_mode=previous.render_mode, style_brief=previous.style_brief,
-                        **metadata)
+                        native_prompt_version=previous.native_prompt_version)
 
 
 def merge_plan_suggestions(

@@ -23,6 +23,7 @@ from productflow_backend.application.image_sets.drafts import (
 )
 from productflow_backend.application.image_sets.plans import advance_head, current_plan, plan_document
 from productflow_backend.domain.errors import BusinessValidationError
+from productflow_backend.domain.image_set_creative import creative_context
 from productflow_backend.domain.image_set_plans import (
     NativePlanSuggestions,
     OverlayPlanSuggestions,
@@ -57,11 +58,12 @@ def prepare_planning(session: Session, root_id: str, expected_version: int) -> d
     assets = [asset_snapshot(asset) for asset in active_assets(session, root.id)]
     provenance = info_provenance(session, root)
     snapshot = {
-        "schema_version": 1, "text_task": "planning", "planning_prompt_version": 5, "planning_mode": "candidate",
+        "schema_version": 1, "text_task": "planning", "planning_prompt_version": 6, "planning_mode": "candidate",
         "planning_instructions": PLANNING_INSTRUCTIONS, "response_schema": planning_response_schema(),
         "source_kind": "image_set", "image_set_id": root.id, "source_draft_revision": root.draft_revision,
         "draft": draft.model_dump(), "info": draft.info.model_dump(), "info_provenance": provenance,
         "platform": draft.platform, "language": draft.language, "provider": provider, "assets": assets,
+        "creative_context": creative_context(draft),
         "positions": positions, "parent_plan_id": previous.id if previous else None,
         "existing_plan": plan_document(previous, draft.language).model_dump(),
         "planning_input_hash": planning_input_hash(draft, assets, provenance),

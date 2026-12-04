@@ -20,7 +20,7 @@ from runtime_env.cleanup import archive_evidence, register_artifacts, verify_cle
 from runtime_env.configuration import child_environment
 from runtime_env.logs import ProcessLog, expire_logs, redact
 from runtime_env.services import alive, process_birth, request_stop, start, stop_signals
-from runtime_env.state import contained, git, lock, system_environment
+from runtime_env.state import contained, git, lock, system_environment, write_json
 from support import fixture
 
 
@@ -61,6 +61,43 @@ class Contracts(unittest.TestCase):
         self.assertNotIn("migrator-test-private", json.dumps(app))
         contract = Path(app["PF_RUNTIME_CONTRACT"]).read_text()
         self.assertNotIn("test-private", contract)
+
+    def test_new_environments_inherit_private_access_defaults_only(self):
+        defaults = {"admin_access": "shared-access-example", "settings_access": "shared-access-example"}
+        write_json(self.registry.root / "access-defaults.json", defaults)
+        first, second = self.registry.new_secrets(), self.registry.new_secrets()
+        for key, expected in defaults.items():
+            self.assertEqual(first[key], expected)
+            self.assertEqual(second[key], expected)
+        for key in ("app", "migrator", "redis_app", "redis_admin", "session"):
+            self.assertNotEqual(first[key], second[key])
+            self.assertNotEqual(first[key], defaults["admin_access"])
+        self.assertEqual(self.registry.secrets(self.value)["admin_access"], "admin_access-test-private")
+        write_json(Path(self.value["root"]) / "secrets.json", first)
+        api = child_environment(self.registry, self.value, "api", self.registry.root / "run")
+        self.assertEqual(api["ADMIN_ACCESS_KEY"], api["SETTINGS_ACCESS_TOKEN"])
+        web = child_environment(self.registry, self.value, "web", self.registry.root / "run")
+        self.assertNotIn("shared-access-example", json.dumps(web))
+        self.assertNotIn("shared-access-example", Path(api["PF_RUNTIME_CONTRACT"]).read_text())
+
+    def test_access_defaults_absence_preserves_random_secrets(self):
+        first, second = self.registry.new_secrets(), self.registry.new_secrets()
+        self.assertEqual(len(set(first.values())), 7)
+        self.assertTrue(all(first[key] != second[key] for key in first))
+
+    def test_invalid_access_defaults_never_fall_back_or_expose_values(self):
+        for defaults in (
+            {}, {"admin_access": "shared-access-example"},
+            {"admin_access": "shared-access-example", "settings_access": "shared-access-example", "session": "secret"},
+            {"admin_access": "short", "settings_access": "shared-access-example"},
+            {"admin_access": "shared-access-example", "settings_access": " shared-access-example"},
+            {"admin_access": "shared-access-example", "settings_access": 12345678},
+        ):
+            with self.subTest(defaults=defaults):
+                write_json(self.registry.root / "access-defaults.json", defaults)
+                with self.assertRaises(Refused) as result:
+                    self.registry.new_secrets()
+                self.assertNotIn("shared-access-example", str(result.exception))
 
     def test_unregistered_settings_refused(self):
         self.value["settings"] = {"DATABASE_URL": "wrong"}

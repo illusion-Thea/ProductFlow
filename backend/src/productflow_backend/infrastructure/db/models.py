@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, text
+from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, text
 from sqlalchemy import Enum as SqlEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -531,6 +531,10 @@ class ImageGalleryEntry(Base):
         Index("uq_image_gallery_entries_asset_id", "image_session_asset_id", unique=True),
         Index("ix_image_gallery_entries_round_id", "image_session_round_id"),
         Index("ix_image_gallery_entries_created_at", "created_at"),
+        Index("ix_image_gallery_entries_sku", "sku"),
+        CheckConstraint("sku IS NULL OR (length(sku) BETWEEN 1 AND 160 AND sku = trim(sku))",
+                        name="ck_image_gallery_entries_sku"),
+        CheckConstraint("row_version > 0", name="ck_image_gallery_entries_row_version"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -553,6 +557,9 @@ class ImageGalleryEntry(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
+    sku: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    row_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+
     asset: Mapped[ImageSessionAsset] = relationship(foreign_keys=[image_session_asset_id])
     round: Mapped[ImageSessionRound | None] = relationship(foreign_keys=[image_session_round_id])
 
@@ -561,6 +568,7 @@ class ImageGalleryEntry(Base):
 from productflow_backend.infrastructure.db import (  # noqa: E402, F401
     composition_models,
     execution_models,
+    image_set_export_models,
     image_set_generation_models,
     image_set_models,
     image_set_result_models,

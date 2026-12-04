@@ -210,6 +210,9 @@ export function useImageSet() {
           const draft = compositionDraft;
           queryClient.setQueryData(["image-set-composition", draft.image_set_id, draft.id], draft);
           sessionStorage.setItem(compositionPointerKey(draft.image_set_id, draft.source_composite_id), draft.id);
+        } else if ("variants" in record && "composite_id" in record) {
+          queryClient.setQueryData(["image-set-exports", record.image_set_id, record.composite_id], record);
+          void queryClient.invalidateQueries({ queryKey: ["image-set-exports", record.image_set_id, record.composite_id] });
         } else if ("image_set_id" in record) {
           // A plan receipt is historical evidence; fetch the current head without discarding local edits.
           void queryClient.invalidateQueries({ queryKey: ["image-set", record.image_set_id] });

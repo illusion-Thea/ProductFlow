@@ -23,8 +23,21 @@ from productflow_backend.infrastructure.outbox import delivery_target
 from productflow_backend.infrastructure.text.image_set_planning import mock_plan, planning_response_schema
 
 
-@pytest.fixture
-def native_ready(client, monkeypatch):
+@pytest.fixture(params=[5, 6])
+def native_ready(request, client, monkeypatch):
+    from productflow_backend.presentation.routes import image_set_plans
+
+    prepare = image_set_plans.prepare_planning
+
+    def versioned_prepare(*args, **kwargs):
+        snapshot = prepare(*args, **kwargs)
+        snapshot["planning_prompt_version"] = request.param
+        if request.param == 5:
+            snapshot.pop("creative_context")
+            snapshot["draft"].pop("market")
+        return snapshot
+
+    monkeypatch.setattr(image_set_plans, "prepare_planning", versioned_prepare)
     # No local font/template exists: native admission and completion must not require one.
     monkeypatch.setenv("POSTER_FONT_PATH", "/missing-native-font.ttf")
     get_settings.cache_clear()
@@ -37,7 +50,7 @@ def native_ready(client, monkeypatch):
         size.update(width=800, height=800)
     root = update(client, root, **draft)
     complete(client, root)
-    return current(client, root)
+    return {**current(client, root), "expected_native_prompt_version": 1 if request.param == 5 else 2}
 
 
 def test_native_complete_result_keeps_provider_bytes_and_has_no_fictional_layers(client, native_ready):
@@ -72,6 +85,7 @@ def test_native_complete_result_keeps_provider_bytes_and_has_no_fictional_layers
         assert session.scalar(select(func.count()).select_from(LayoutVersion)) == 0
         operation = session.get(ExecutionOperation, generation["items"][0]["operation"]["id"])
         inputs = operation.input_snapshot_json
+        assert inputs["native_prompt_version"] == root["expected_native_prompt_version"]
         assert "composition" not in inputs and inputs["assets"] and inputs["provider"]["n"] == 1
         assert inputs["copy"] and inputs["style_brief"] and "copy_lines" in inputs["base_prompt"]
 
@@ -107,6 +121,7 @@ def test_native_copy_revision_uses_original_and_selected_poster_once(client, nat
         parent = session.get(CompositeVersion, source["id"])
         child = session.get(CompositeVersion, output["id"])
         inputs = session.get(ExecutionOperation, operation_id).input_snapshot_json
+        assert inputs["native_prompt_version"] == root["expected_native_prompt_version"]
         assert child.parent_composite_id == parent.id
         assert inputs["source_base"]["id"] == parent.artifact_id
         assert inputs["assets"] == inputs["evidence_pool"] and len(inputs["assets"]) == 1
@@ -120,6 +135,7 @@ def test_saved_manual_copy_keeps_native_style_and_mode(client, native_ready):
     assert result.status_code == 200, result.text
     after = result.json()["version"]["document"]
     assert after["render_mode"] == "native" and after["style_brief"] == before["style_brief"]
+    assert before["native_prompt_version"] == after["native_prompt_version"] == root["expected_native_prompt_version"]
     assert after["items"][0]["copy"]["text"] == "用户修改标题"
     assert count_calls() == 1
 
@@ -171,6 +187,7 @@ def test_native_pending_slot_saves_visible_copy_and_dispatches_once_without_over
     with get_session_factory()() as session:
         inputs = session.get(ExecutionOperation, operation_id).input_snapshot_json
         assert inputs["copy"] == payload["copy"] and inputs["user_prompt"] == payload["prompt"]
+        assert inputs["native_prompt_version"] == root["expected_native_prompt_version"]
         assert "Kancing praktis" in inputs["base_prompt"] and "composition" not in inputs
     finish_image(operation_id)
     result = round_detail(client, root, generation)

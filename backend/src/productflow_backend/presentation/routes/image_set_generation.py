@@ -21,10 +21,12 @@ from productflow_backend.application.image_sets.generation_queries import (
     get_composite,
 )
 from productflow_backend.application.image_sets.generation_slots import confirm_slot, prepare_slot, save_slot
+from productflow_backend.infrastructure.db.base import new_id
 from productflow_backend.infrastructure.db.composition_models import CompositeVersion
 from productflow_backend.infrastructure.db.execution_repository import idempotent
 from productflow_backend.infrastructure.db.image_set_generation_models import ImageSetGeneration
 from productflow_backend.presentation.deps import get_session, require_verified_admin
+from productflow_backend.presentation.routes.image_set_exports import router as exports_router
 from productflow_backend.presentation.routes.image_set_requests import require_matching_environment
 from productflow_backend.presentation.schemas.image_set_generation import (
     CompositeResponse,
@@ -43,6 +45,7 @@ router = APIRouter(
     tags=["image-sets"],
     dependencies=[Depends(require_verified_admin), Depends(require_matching_environment)],
 )
+router.include_router(exports_router)
 
 
 @router.patch("/{image_set_id}/generations/{generation_id}/items/{item_id}", response_model=GenerationResponse)
@@ -337,6 +340,6 @@ def download_composite(
             "X-Image-Sha256": digest,
         },
         background=BackgroundTask(
-            record_completed_download, str(image_set_id), str(composite_id), digest, len(content), actor
+            record_completed_download, str(image_set_id), str(composite_id), digest, len(content), actor, new_id()
         ),
     )

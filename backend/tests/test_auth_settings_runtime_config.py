@@ -14,6 +14,7 @@ from sqlalchemy import select
 from productflow_backend.config import (
     CONFIG_DEFINITION_BY_KEY,
     RUNTIME_CONFIG_KEYS,
+    Settings,
     get_runtime_settings,
     get_settings,
     normalize_config_values,
@@ -28,6 +29,38 @@ from productflow_backend.infrastructure.provider_config import (
     resolve_image_provider_config,
     resolve_text_provider_config,
 )
+
+
+@pytest.mark.parametrize("app_env", ["development", "test", "verification", "production"])
+def test_shared_access_credentials_are_valid_in_every_environment(configured_env: Path, app_env: str) -> None:
+    values = get_settings().model_dump() | {
+        "app_env": app_env,
+        "admin_access_key": "shared-access-example",
+        "settings_access_token": "shared-access-example",
+    }
+    settings = Settings(_env_file=None, **values)
+    assert settings.admin_access_key == settings.settings_access_token
+
+
+def test_matching_access_values_still_require_explicit_settings_unlock(
+    configured_env: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from productflow_backend.presentation.api import create_app
+
+    monkeypatch.setenv("ADMIN_ACCESS_KEY", "shared-access-example")
+    monkeypatch.setenv("SETTINGS_ACCESS_TOKEN", "shared-access-example")
+    get_settings.cache_clear()
+    client = TestClient(create_app())
+    assert client.get("/api/settings").status_code == 401
+    assert client.post("/api/auth/session", json={"admin_key": "shared-access-example"}).status_code == 200
+    assert client.get("/api/settings").status_code == 403
+    assert client.post("/api/settings/unlock", json={"token": "incorrect-example"}).status_code == 401
+    assert client.post("/api/settings/unlock", json={"token": "shared-access-example"}).status_code == 200
+    response = client.get("/api/settings")
+    assert response.status_code == 200
+    assert "shared-access-example" not in response.text
+    assert client.post("/api/auth/session", json={"admin_key": "shared-access-example"}).status_code == 200
+    assert client.get("/api/settings").status_code == 403
 
 
 def test_auth_session_required(configured_env: Path) -> None:
