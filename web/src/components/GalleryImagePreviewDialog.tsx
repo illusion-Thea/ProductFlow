@@ -1,7 +1,9 @@
-import { Download, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { Button, Descriptions, Divider, Flex, Modal, Typography, theme } from "antd";
+import { Download } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { api } from "../lib/api";
+import { GalleryImage } from "./GalleryImage";
 
 export interface GalleryPreviewMetadataRow {
   label: string;
@@ -25,86 +27,45 @@ interface GalleryImagePreviewDialogProps {
 }
 
 export function GalleryImagePreviewDialog({
-  ariaLabel,
-  imageUrl,
-  imageAlt,
-  title,
-  subtitle,
-  body,
-  metadataRows = [],
-  providerNotes = [],
-  providerNotesTitle,
-  downloadUrl,
-  downloadLabel,
-  closeLabel,
-  onClose,
+  ariaLabel, imageUrl, imageAlt, title, subtitle, body, metadataRows = [], providerNotes = [],
+  providerNotesTitle, downloadUrl, downloadLabel, closeLabel, onClose,
 }: GalleryImagePreviewDialogProps) {
+  const { token } = theme.useToken();
+  const [open, setOpen] = useState(true);
+
   return (
-    <div
-      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-slate-950/86 p-2 backdrop-blur-sm sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={ariaLabel}
-      onClick={onClose}
-    >
-      <div
-        className="grid h-[calc(100svh-1rem)] max-h-[calc(100svh-1rem)] w-full max-w-[calc(100vw-1rem)] min-h-0 grid-rows-[minmax(0,1fr)_minmax(0,42svh)] overflow-hidden rounded-lg bg-white shadow-2xl sm:h-[calc(100svh-2rem)] sm:max-h-[calc(100svh-2rem)] sm:max-w-[calc(100vw-2rem)] lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] lg:grid-rows-1 xl:max-w-[92rem] animate-spring-pop-in"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex min-h-0 items-center justify-center bg-slate-950">
-          <img src={imageUrl} alt={imageAlt} decoding="async" className="h-full max-h-full w-full object-contain" />
+    <Modal open={open} centered title={ariaLabel} onCancel={() => setOpen(false)} afterClose={onClose} footer={null}
+      width="min(1440px, calc(100vw - 48px))"
+      closable={{ "aria-label": closeLabel }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(280px, 340px)",
+        gap: token.marginLG, height: "min(760px, calc(100vh - 160px))", minHeight: 0 }}>
+        <div style={{ minWidth: 0, minHeight: 0, background: token.colorBgLayout, borderRadius: token.borderRadius }}>
+          <GalleryImage src={imageUrl} alt={imageAlt} loading="eager" />
         </div>
-        <aside className="flex min-h-0 flex-col border-t border-slate-200 lg:border-l lg:border-t-0">
-          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-950">{title}</div>
-              {subtitle ? <div className="mt-0.5 truncate text-xs text-slate-500">{subtitle}</div> : null}
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-950"
-              aria-label={closeLabel}
-            >
-              <X size={18} />
-            </button>
+        <Flex vertical gap="middle" style={{ minWidth: 0, minHeight: 0 }}>
+          <div style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowWrap: "anywhere" }}>
+            <Typography.Title level={5} style={{ marginTop: 0 }}>{title}</Typography.Title>
+            {subtitle && <Typography.Paragraph type="secondary" style={{ fontSize: token.fontSizeSM }}>{subtitle}</Typography.Paragraph>}
+            <Typography.Paragraph style={{ whiteSpace: "pre-wrap" }}>{body}</Typography.Paragraph>
+            {metadataRows.length > 0 && <>
+              <Divider />
+              <Descriptions size="small" column={1} layout="vertical"
+                items={metadataRows.map((row) => ({ key: row.label, label: row.label, children: row.value }))} />
+            </>}
+            {providerNotes.length > 0 && <>
+              <Divider />
+              <Typography.Title level={5}>{providerNotesTitle}</Typography.Title>
+              <ul style={{ paddingInlineStart: token.paddingLG }}>
+                {providerNotes.map((note, index) => <li key={index}>
+                  <Typography.Text type="secondary">{note}</Typography.Text>
+                </li>)}
+              </ul>
+            </>}
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-            <div className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-800">{body}</div>
-            {metadataRows.length ? (
-              <div className="mt-6 grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
-                {metadataRows.map((row) => (
-                  <div key={row.label} className="min-w-0">
-                    <div className="font-semibold text-slate-400">{row.label}</div>
-                    <div className="mt-1 truncate font-medium text-slate-800">{row.value}</div>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-            {providerNotes.length ? (
-              <div className="mt-6 border-t border-slate-200 pt-4">
-                <div className="text-xs font-bold uppercase text-slate-400">{providerNotesTitle}</div>
-                <ul className="mt-2 space-y-1 text-xs leading-5 text-slate-600">
-                  {providerNotes.map((note) => (
-                    <li key={note}>{note}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </div>
-          <div className="border-t border-slate-200 p-4">
-            <a
-              href={api.toApiUrl(downloadUrl)}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex w-full items-center justify-center rounded-lg bg-slate-950 px-3 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700"
-            >
-              <Download size={16} className="mr-2" />
-              {downloadLabel}
-            </a>
-          </div>
-        </aside>
+          <Button type="primary" block icon={<Download size={16} />} href={api.toApiUrl(downloadUrl)}
+            target="_blank" rel="noreferrer">{downloadLabel}</Button>
+        </Flex>
       </div>
-    </div>
+    </Modal>
   );
 }

@@ -250,7 +250,7 @@ Use local `type` aliases for page-only structures:
 
 Use `interface` for component props and DTO object shapes:
 
-- `TopNavProps` in `TopNav.tsx`.
+- `AppShellProps` in `AppShell.tsx`.
 - `ConfigFieldProps` in `SettingsPage.tsx`.
 - API DTOs in `web/src/lib/types.ts`.
 

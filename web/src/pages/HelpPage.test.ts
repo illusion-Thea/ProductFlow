@@ -1,33 +1,23 @@
 import { describe, expect, it } from "vitest";
 
-import { getHelpDocsForLocale, getHelpNavGroupsForLocale, getMissingHelpDocTranslations } from "./HelpPage";
+import { getHelpDocs, getHelpNavGroups } from "./HelpPage";
 
-describe("HelpPage locale documents", () => {
-  it("serves Japanese help documents instead of falling back to English", () => {
-    const pages = getHelpDocsForLocale("ja-JP");
-    const groups = getHelpNavGroupsForLocale("ja-JP");
-
-    expect(pages[0].title).toBe("ProductFlow ドキュメント概要");
-    expect(pages[0].category).toBe("はじめに");
-    expect(groups[0].title).toBe("はじめに");
-    expect(pages.some((page) => page.title === "ProductFlow Docs Overview")).toBe(false);
+describe("Chinese help documents", () => {
+  it("preserves the Chinese overview and navigation", () => {
+    expect(getHelpDocs()[0].title).toBe("星波创坊文档概览");
+    expect(getHelpNavGroups()[0].title).toBe("入门");
   });
 
-  it("has Japanese translations for every built-in help document string", () => {
-    expect(getMissingHelpDocTranslations()).toEqual([]);
-  });
-
-  it("serves Vietnamese help documents instead of falling back to English", () => {
-    const pages = getHelpDocsForLocale("vi-VN");
-    const groups = getHelpNavGroupsForLocale("vi-VN");
-
-    expect(pages[0].title).toBe("Tổng quan tài liệu ProductFlow");
-    expect(pages[0].category).toBe("Bắt đầu");
-    expect(groups[0].title).toBe("Bắt đầu");
-    expect(pages.some((page) => page.title === "ProductFlow Docs Overview")).toBe(false);
-  });
-
-  it("has Vietnamese translations for every built-in help document string", () => {
-    expect(getMissingHelpDocTranslations("vi-VN")).toEqual([]);
+  it("keeps navigation and section links resolvable after removing translations", () => {
+    const pages = getHelpDocs();
+    const slugs = pages.map((page) => page.slug);
+    expect(new Set(slugs).size).toBe(pages.length);
+    for (const group of getHelpNavGroups()) {
+      for (const slug of group.pages) expect(slugs).toContain(slug);
+    }
+    for (const page of pages) {
+      expect(page.sections.length).toBeGreaterThan(0);
+      expect(new Set(page.sections.map((section) => section.id)).size).toBe(page.sections.length);
+    }
   });
 });

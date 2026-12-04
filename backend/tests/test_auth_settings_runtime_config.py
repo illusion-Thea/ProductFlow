@@ -364,7 +364,8 @@ def test_settings_export_includes_migratable_runtime_config_provider_secrets_and
     assert exported.status_code == 200
     payload = exported.json()
     assert payload["metadata"]["schema_version"] == 1
-    assert payload["metadata"]["app"] == "ProductFlow"
+    assert payload["metadata"]["app"] == "星波创坊"
+    assert payload["metadata"]["compatibility"] == "productflow-settings-v1"
     assert payload["metadata"]["app_version"]
     assert payload["runtime_config"]["generation_max_concurrent_tasks"] == 2
     assert payload["runtime_config"]["deletion_enabled"] is True
@@ -404,6 +405,8 @@ def test_settings_import_preview_and_commit_replaces_runtime_and_provider_config
     exported = client.get("/api/settings/export")
     assert exported.status_code == 200
     document = exported.json()
+    # Existing exports retain the old informational brand and remain importable.
+    document["metadata"]["app"] = "ProductFlow"
     imported_profile_id = "11111111-1111-4111-8111-111111111111"
     document["runtime_config"]["generation_max_concurrent_tasks"] = 4
     document["runtime_config"]["deletion_enabled"] = True
@@ -478,6 +481,40 @@ def test_settings_import_preview_and_commit_replaces_runtime_and_provider_config
         assert bindings["image"].config_json == {"responses_background_enabled": True}
     finally:
         session.close()
+
+
+def test_settings_import_accepts_retired_image_set_raw_limit_without_restoring_it(configured_env: Path) -> None:
+    from productflow_backend.presentation.api import create_app
+
+    client = TestClient(create_app())
+    _login(client)
+    _unlock_settings(client)
+    document = client.get("/api/settings/export").json()
+    assert "image_set_upload_max_bytes" not in document["runtime_config"]
+    document["runtime_config"]["image_set_upload_max_bytes"] = 25 * 1024 * 1024
+    document["runtime_config"].pop("image_set_upload_max_pixels")
+    updated = client.patch("/api/settings", json={"values": {"image_set_upload_max_pixels": 32_000_000}})
+    assert updated.status_code == 200
+    preview = client.post("/api/settings/import/preview", json=document)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["runtime_config_count"] == len(RUNTIME_CONFIG_KEYS)
+    imported = client.post("/api/settings/import", json=document)
+    assert imported.status_code == 200, imported.text
+    assert "image_set_upload_max_bytes" not in {item["key"] for item in imported.json()["config"]["items"]}
+    assert "image_set_upload_max_bytes" not in client.get("/api/settings/export").json()["runtime_config"]
+    assert client.get("/api/settings/runtime").json()["image_set_upload_max_pixels"] == 32_000_000
+
+
+@pytest.mark.parametrize("limit", [0, 80_000_001])
+def test_image_set_pixel_setting_rejects_out_of_range_values(configured_env: Path, limit: int) -> None:
+    from productflow_backend.presentation.api import create_app
+
+    client = TestClient(create_app())
+    _login(client)
+    _unlock_settings(client)
+    response = client.patch("/api/settings", json={"values": {"image_set_upload_max_pixels": limit}})
+    assert response.status_code == 400
+    assert client.get("/api/settings/runtime").json()["image_set_upload_max_pixels"] == 80_000_000
 
 
 def test_settings_import_rejects_unknown_version_and_rolls_back_invalid_bindings(configured_env: Path) -> None:
@@ -1349,6 +1386,10 @@ def test_image_generation_max_dimension_runtime_config_controls_size_bounds(conf
     runtime = client.get("/api/settings/runtime")
     assert runtime.status_code == 200
     assert runtime.json() == {
+        "image_set_max_assets": 6,
+        "image_set_upload_max_pixels": 80_000_000,
+        "image_set_info_max_length": 16000,
+        "upload_max_pixels": 16_000_000,
         "image_session_prompt_max_length": 16000,
         "image_generation_max_dimension": 3840,
         "image_tool_allowed_fields": [

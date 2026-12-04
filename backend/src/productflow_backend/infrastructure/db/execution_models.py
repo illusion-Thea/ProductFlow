@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
@@ -27,11 +28,30 @@ class ExecutionOperation(Base, Record):
     __tablename__ = "execution_operations"
     __table_args__ = (
         CheckConstraint(
+            "(source_kind != 'image_set' AND image_set_item_id IS NULL AND image_set_generation_id IS NULL "
+            "AND image_set_generation_item_id IS NULL) OR "
+            "(source_kind = 'image_set' AND ((kind = 'text' AND image_set_item_id IS NULL "
+            "AND image_set_generation_id IS NULL AND image_set_generation_item_id IS NULL) OR "
+            "(kind IN ('image','local_composition') AND image_set_item_id IS NOT NULL "
+            "AND image_set_generation_id IS NOT NULL AND image_set_generation_item_id IS NOT NULL)))",
+            name="ck_image_set_operation_position",
+        ),
+        ForeignKeyConstraint(
+            ["image_set_generation_item_id", "image_set_id", "image_set_item_id", "image_set_generation_id"],
+            ["image_set_generation_items.id", "image_set_generation_items.image_set_id",
+             "image_set_generation_items.item_id", "image_set_generation_items.generation_id"],
+            name="fk_operation_image_set_position", ondelete="RESTRICT", use_alter=True,
+        ),
+        CheckConstraint(
             "(source_kind='prototype' AND prototype_task_id IS NOT NULL AND image_session_task_id IS NULL "
-            "AND workflow_node_run_id IS NULL) OR (source_kind='image_session' AND prototype_task_id IS NULL "
-            "AND image_session_task_id IS NOT NULL AND workflow_node_run_id IS NULL) OR "
+            "AND workflow_node_run_id IS NULL AND image_set_id IS NULL) OR "
+            "(source_kind='image_session' AND prototype_task_id IS NULL "
+            "AND image_session_task_id IS NOT NULL AND workflow_node_run_id IS NULL AND image_set_id IS NULL) OR "
             "(source_kind='workflow' AND prototype_task_id IS NULL AND image_session_task_id IS NULL "
-            "AND workflow_node_run_id IS NOT NULL)",
+            "AND workflow_node_run_id IS NOT NULL AND image_set_id IS NULL) OR "
+            "(source_kind='image_set' AND image_set_id IS NOT NULL AND prototype_task_id IS NULL "
+            "AND image_session_task_id IS NULL AND workflow_node_run_id IS NULL "
+            "AND item_id IS NULL AND plan_id IS NULL AND experiment_run_id IS NULL)",
             name="ck_operation_exact_owner",
         ),
         CheckConstraint(
@@ -40,7 +60,13 @@ class ExecutionOperation(Base, Record):
             name="ck_operation_state",
         ),
         CheckConstraint("purpose IN ('text','probe','initial','revision','legacy')", name="ck_operation_purpose"),
-        CheckConstraint("purpose != 'initial' OR item_id IS NOT NULL", name="ck_initial_item"),
+        CheckConstraint("purpose != 'initial' OR item_id IS NOT NULL OR image_set_generation_item_id IS NOT NULL",
+                        name="ck_initial_item"),
+        Index("uq_image_set_item_active_operation", "image_set_item_id", unique=True,
+              postgresql_where=text("state IN ('queued','running') AND image_set_item_id IS NOT NULL"),
+              sqlite_where=text("state IN ('queued','running') AND image_set_item_id IS NOT NULL")),
+        Index("uq_image_set_item_initial_operation", "image_set_generation_item_id", unique=True,
+              postgresql_where=text("purpose = 'initial'"), sqlite_where=text("purpose = 'initial'")),
         Index(
             "uq_item_active_operation",
             "item_id",
@@ -56,6 +82,11 @@ class ExecutionOperation(Base, Record):
             sqlite_where=text("purpose = 'initial'"),
         ),
         Index(
+            "uq_image_set_active_analysis", "image_set_id", unique=True,
+            postgresql_where=text("kind = 'text' AND state IN ('queued','running')"),
+            sqlite_where=text("kind = 'text' AND state IN ('queued','running')"),
+        ),
+        Index(
             "uq_task_active_text",
             "prototype_task_id",
             unique=True,
@@ -66,6 +97,12 @@ class ExecutionOperation(Base, Record):
     kind: Mapped[str] = mapped_column(String(32))
     purpose: Mapped[str] = mapped_column(String(24))
     source_kind: Mapped[str] = mapped_column(String(24))
+    image_set_item_id: Mapped[str | None] = mapped_column(String(36))
+    image_set_generation_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    image_set_generation_item_id: Mapped[str | None] = mapped_column(String(36))
+    image_set_id: Mapped[str | None] = mapped_column(
+        ForeignKey("image_sets.id", ondelete="RESTRICT", name="fk_operation_image_set"), index=True,
+    )
     prototype_task_id: Mapped[str | None] = mapped_column(ForeignKey("production_tasks.id", ondelete="RESTRICT"))
     image_session_task_id: Mapped[str | None] = mapped_column(
         ForeignKey("image_session_generation_tasks.id", ondelete="RESTRICT"),

@@ -15,7 +15,6 @@ import {
   Settings,
   Sparkles,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
 
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { GalleryImagePreviewDialog } from "../components/GalleryImagePreviewDialog";
@@ -23,7 +22,7 @@ import { ImageGenerationSettingsPanel } from "../components/ImageGenerationSetti
 import { ImageGenerationSettingsTabs, type ImageGenerationSettingsTab } from "../components/ImageGenerationSettingsTabs";
 import { ImageToolControls } from "../components/ImageToolControls";
 import { PromptPreviewDialog, type PromptPreview } from "../components/PromptPreviewDialog";
-import { TopNav } from "../components/TopNav";
+import { PageHeader } from "../components/PageHeader";
 import { api, ApiError } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { DEFAULT_IMAGE_TOOL_ALLOWED_FIELDS } from "../lib/imageToolOptions";
@@ -138,12 +137,12 @@ type PendingDeleteAction =
 
 export function ImageChatPage() {
   const { t } = useI18n();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const routeStateScope = IMAGE_CHAT_ROUTE_STATE_SCOPE;
   const autoCreateTriggered = useRef(false);
   const pendingGeneratedRoundCountRef = useRef<number | null>(null);
   const duplicateSubmitGuardRef = useRef<ImageGenerationSubmitGuard | null>(null);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
 
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     () => readImageChatRouteState(routeStateScope)?.selectedSessionId ?? null,
@@ -234,7 +233,7 @@ export function ImageChatPage() {
           historyPanelHeight,
         },
         {
-          viewportWidth: window.innerWidth,
+          viewportWidth: workspaceRef.current?.clientWidth ?? window.innerWidth,
           viewportHeight: window.innerHeight,
         },
       );
@@ -250,8 +249,15 @@ export function ImageChatPage() {
     }
 
     clampPanelSizesToViewport();
+    const observer = new ResizeObserver(clampPanelSizesToViewport);
+    if (workspaceRef.current) {
+      observer.observe(workspaceRef.current);
+    }
     window.addEventListener("resize", clampPanelSizesToViewport);
-    return () => window.removeEventListener("resize", clampPanelSizesToViewport);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", clampPanelSizesToViewport);
+    };
   }, [historyPanelHeight, leftPanelWidth, rightPanelWidth]);
 
   const sessionsQuery = useQuery({
@@ -464,14 +470,6 @@ export function ImageChatPage() {
   }, [branchBaseAssetId, imageSession]);
   const baseRequirementMessage =
     requiresGenerationBase && !branchBaseRound ? t("chat.baseRequired") : "";
-
-  const logoutMutation = useMutation({
-    mutationFn: api.destroySession,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["session"] });
-      navigate("/login", { replace: true });
-    },
-  });
 
   const renameSessionMutation = useMutation({
     mutationFn: (title: string) => api.updateImageSession(selectedSessionId!, { title }),
@@ -850,12 +848,12 @@ export function ImageChatPage() {
 
     const handlePointerMove = (moveEvent: PointerEvent) => {
       if (target === "left") {
-        const maxWidth = getLeftPanelMaxWidth(window.innerWidth, startRightWidth);
+        const maxWidth = getLeftPanelMaxWidth(workspaceRef.current?.clientWidth ?? window.innerWidth, startRightWidth);
         setLeftPanelWidth(clampPanelSize(startLeftWidth + moveEvent.clientX - startX, LEFT_PANEL_MIN_WIDTH, maxWidth));
         return;
       }
       if (target === "right") {
-        const maxWidth = getRightPanelMaxWidth(window.innerWidth, startLeftWidth);
+        const maxWidth = getRightPanelMaxWidth(workspaceRef.current?.clientWidth ?? window.innerWidth, startLeftWidth);
         setRightPanelWidth(clampPanelSize(startRightWidth + startX - moveEvent.clientX, RIGHT_PANEL_MIN_WIDTH, maxWidth));
         return;
       }
@@ -894,11 +892,9 @@ export function ImageChatPage() {
     : null;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-slate-100 text-slate-900 dark:bg-[#060a12] dark:text-slate-100">
-      <TopNav
+    <div ref={workspaceRef} className="flex h-screen flex-col overflow-hidden bg-slate-100 text-slate-900 dark:bg-[#060a12] dark:text-slate-100">
+      <PageHeader
         breadcrumbs={t("chat.breadcrumb")}
-        onHome={() => navigate("/products")}
-        onLogout={() => logoutMutation.mutate()}
       />
 
       <ExecutionIntentRecovery error={generateMutation.error ?? retryGenerationTaskMutation.error ?? cancelGenerationTaskMutation.error} onRecovered={async () => {

@@ -1,29 +1,27 @@
 <p align="center">
-  <img src="docs/assets/productflow-brand-concept.png" alt="ProductFlow brand concept: product card connected to AI copy and image workflow nodes" width="168">
+  <img src="web/public/xingbo-mark.svg" alt="星波创坊" width="64" height="64">
 </p>
 
-# ProductFlow
+# 星波创坊
 
 [中文](README.md) | English
-<p align="center">
-  <a href="https://draw.devbin.de"><strong>Live Demo / 体验站</strong></a>
-</p>
+星波创坊 serves Xiamen Xingbo's cross-border e-commerce team. It brings product-source images, references, image planning and generation, editable copy layouts, version history, and downloads into an internal creative workspace for designers, operators, and managers.
 
-ProductFlow is an open-source, self-hosted product creative workspace for solo merchants and small teams. Its core flow covers product information, reference images, AI copywriting, AI/template posters, iterative image sessions, a generated image gallery, and a visual workflow.
-
-The entire project, including the garment extension, currently supports desktop browsers only. Phone/tablet and mobile adaptation are outside the development and acceptance scope. Use a desktop browser with a mouse and keyboard.
+The application UI is Chinese-only and currently supports desktop browsers only. Phone/tablet and mobile adaptation are outside the development and acceptance scope. Use a desktop browser with a mouse and keyboard.
 
 The current form is a private single-admin instance. A self-hosted deployment requires PostgreSQL, Redis, the backend API, Dramatiq worker, Web frontend, and usable text/image model providers.
 
-> **Scope and garment extension:** This document describes the existing application's capabilities and technical state. For garment-extension product behavior and acceptance, use [the garment PRD](docs/garment/PRD.md); implementation contracts are in [the technical design](docs/garment/TECH_DESIGN.md), and AI development starts with [DEVELOPMENT](docs/garment/DEVELOPMENT.md). The extension body is maintained in Chinese. Existing single-admin, local-storage, and legacy-execution descriptions are current-product context, not limits on the extension requirements.
+> **Documentation scope:** This document covers the foundational workbench and runtime. Formal garment-production behavior and acceptance are defined in the [product PRD](docs/garment/PRD.md), [technical design](docs/garment/TECH_DESIGN.md), and [development guide](docs/garment/DEVELOPMENT.md). The independent image-set trial is documented in the [image-set guide](docs/image-sets/DEVELOPMENT.md).
 >
-> **Verification status:** This merge checks documentation only. Current-state claims not reviewed in this round and without reusable evidence remain **pending verification**; cite existing task evidence where available. Update this document and its paired language version when the corresponding feature is implemented and verified; update user-guide operations at delivery. Detailed FR/AC rules stay in the garment PRD.
+> **Implementation and verification:** Available features, prototype checks, and formal production acceptance are recorded separately in task evidence for the relevant version. Current shared-login and local-storage behavior does not change the confirmed account, permission, or production requirements.
 
 ## Feature Overview
 
-M1-01 adds prototype tasks, request accounting and controlled dispatch for a dedicated synthetic instance. See the [M1-01 verification guide](docs/garment/M1-01-VERIFICATION.en.md) for operations and isolated commands. These features require verification gates and do not support real-provider or production use. Ten base images do not establish composites, adoption or first-round quality. Historical model evidence remains separate.
+### Product Image Sets (Trial)
 
-M1-02 adds Pillow composites, versioned text/layout/fonts, zero-model edits and finite local recovery in the same isolated prototype. See the [M1-02 guide](docs/garment/M1-02-VERIFICATION.en.md). Masks, full M1 acceptance, real input/model freezing and M2 remain subsequent stages.
+- Save product information and original images, explicitly request analysis and per-image planning, then confirm the selected plan before generating images.
+- Edit copy and layout, revise an individual image, record version feedback, choose current outputs, and download results.
+- This is an independent flexible image-set trial. Formal ten-slot batches, first-round quality, and production capacity require their own acceptance evidence. See the [image-set guide](docs/image-sets/DEVELOPMENT.md) for operations and limitations.
 
 ### Products / Workbench
 
@@ -48,7 +46,9 @@ M1-02 adds Pillow composites, versioned text/layout/fonts, zero-model edits and 
 ### Gallery
 
 - `/gallery` centrally stores generated image results.
-- Entries keep source session, linked product, prompt, size, model, and download entrypoint.
+- Browse complete images in a four-column card grid that adapts to desktop window width, with light/dark themes and keyboard preview access.
+- Select a saved-date range to filter automatically, including both dates in Beijing time; clear the range to restore all images.
+- Image details retain the source session, full prompt, actual/requested dimensions, model, saved time, provider notes, and original-image download.
 
 ### Configuration and Runtime
 
@@ -61,47 +61,38 @@ M1-02 adds Pillow composites, versioned text/layout/fonts, zero-model edits and 
 
 ### In-Product Help
 
-- The top navigation provides a `/help` page.
+- The left sidebar provides a `/help` page.
 - Help is organized by real product areas: getting started, canvas workbench, gallery, text/image generation, and settings.
 - The help page includes left-side page navigation, a local table of contents, previous/next links, and local full-text search.
 
-### Preview
-
-![Product list example](images/preview1.png)
-
-![Product workbench example](images/preview2.png)
-
-![New product example](images/preview3.png)
-
-![Image-to-image panel example](images/preview4.png)
-
-![Dark mode and English mode example](images/preview5.png)
+![星波创坊 help overview](docs/assets/xingbo-help.png)
 
 ## Current Boundaries
 
-ProductFlow does not currently provide multi-user/multi-tenant support, team permissions, payments, hosted account systems, automatic ad placement/listing, video generation, Kubernetes/Helm/released container images, or other production orchestration packages. The in-repository Docker Compose self-hosting path is available.
+The project is in internal trial and ongoing development. Named accounts, team permissions, complete formal batches, and capacity/recovery targets still require implementation or verification. Video generation, public multi-tenancy, payments, and automatic ad placement/listing are not currently provided. The repository retains its Docker Compose self-hosting path.
 
 ## Product Entry Points and Docs
 
-- In-product help: top navigation **Help**, route `/help`
+- In-product help: left sidebar **Help**, route `/help`
 - New user guide reference: `docs/USER_GUIDE.en.md`
 - Architecture guide: `docs/ARCHITECTURE.en.md`
 - Current architecture health review: `docs/ARCHITECTURE_HEALTH_REVIEW.en.md`
 - Roadmap: `docs/ROADMAP.en.md`
 - Version history: `CHANGELOG.md`
-- Brand assets: `docs/assets/productflow-brand-concept.png`, `docs/assets/productflow-mark.svg`
-- Web metadata / favicon assets: `web/public/productflow-brand-concept.png`, `web/public/productflow-mark.svg`
+- Brand symbol / favicon: `web/public/xingbo-mark.svg`
+- Sharing image: `web/public/xingbo-brand.png`
+- Historical prototype checks: [M1-01](docs/garment/M1-01-VERIFICATION.en.md), [M1-02](docs/garment/M1-02-VERIFICATION.en.md), and [M1-03](docs/garment/M1-03-VERIFICATION.en.md). Each guide covers only its recorded prototype and evidence.
 
 ## Tech Stack
 
 - Backend: Python 3.12, FastAPI, SQLAlchemy, Alembic, Dramatiq, Redis, PostgreSQL, Pillow, OpenAI Python SDK.
 - Frontend: React 19, Vite, TypeScript, React Router, TanStack Query, Tailwind CSS 4.
-- Local development entrypoint: root `justfile`; if `just` is unavailable, raw commands are listed below.
+- Local development entrypoint: the registered runtime; commands are listed below.
 - Docs: `docs/PRD.en.md`, `docs/USER_GUIDE.en.md`, `docs/ARCHITECTURE.en.md`, `docs/ARCHITECTURE_HEALTH_REVIEW.en.md`, `docs/ROADMAP.en.md`, `CHANGELOG.md`.
 
 ## Open Source Dependencies and Thanks
 
-Beyond ProductFlow's application code, this repository keeps a set of project workflow assets for AI-assisted collaboration. Special thanks first to the sincere, kind, united, and professional Linuxdo community.
+Beyond 星波创坊's application code, this repository keeps a set of project workflow assets for AI-assisted collaboration. Special thanks first to the sincere, kind, united, and professional Linuxdo community.
 
 <p>
   <a href="https://linux.do">
@@ -159,8 +150,8 @@ ProductFlow/
     ROADMAP.md
     ROADMAP.en.md
     assets/
-      productflow-brand-concept.png
-      productflow-mark.svg
+      xingbo-brand.png
+      xingbo-mark.svg
   backend/
     Dockerfile
     pyproject.toml
@@ -173,8 +164,8 @@ ProductFlow/
     nginx.conf
     package.json
     public/
-      productflow-brand-concept.png
-      productflow-mark.svg
+      xingbo-brand.png
+      xingbo-mark.svg
     src/
   .trellis/
     workflow.md
@@ -293,102 +284,27 @@ docker compose down -v
 
 ## Local Development Path
 
-Use the local development path when changing code and using hot reload.
+Use the [registered local runtime](docs/agents/environment-isolation.md) for Windows development and parallel tasks. Prepare Python 3.12+, uv, Node, pnpm, and native PostgreSQL/Redis tools, then initialize the state directory and install the committed controller as documented there.
 
-### 1. Prepare tools
+Each task has its own empty mock database, accounts, Redis, storage and ports. The launcher explicitly injects configuration into each process; workspace dotenv files are not loaded and frontend processes do not receive backend secrets.
 
-Required on the host:
+After initialization, use your own registered paths and environment ID:
 
-- Python 3.12+
-- `uv`
-- Node.js 20+ or a compatible version
-- `pnpm`
-- Docker / Docker Compose
-- `just` (optional; raw commands are also listed below)
-
-### 2. Copy environment variables
-
-```bash
-cp .env.example .env
-cp .env.dev.example .env.dev
-cp web/.env.example web/.env
+```powershell
+$runtime = 'C:/ProductFlowRuntime'
+$tools = Get-Content -LiteralPath "$runtime/tools.json" -Raw | ConvertFrom-Json
+& $tools.controller_python $tools.controller_entry --state-root $runtime create example --code-root C:/Code/ProductFlow-example
+& $tools.controller_python $tools.controller_entry --state-root $runtime prepare example
+& $tools.controller_python $tools.controller_entry --state-root $runtime migrate example
+& $tools.controller_python $tools.controller_entry --state-root $runtime start example
+& $tools.controller_python $tools.controller_entry --state-root $runtime status example
 ```
 
-The `DATABASE_URL` / `REDIS_URL` in `.env.example` target the Compose container network. Local hot-reload development commands use `.env.dev` to connect through host `localhost:${POSTGRES_HOST_PORT:-15432}` and `localhost:${REDIS_HOST_PORT:-16379}`. At minimum, change these values in `.env` / `.env.dev` to your own random values:
-
-- `ADMIN_ACCESS_KEY`: admin key used to log in to the backend UI.
-- `SETTINGS_ACCESS_TOKEN`: secondary unlock token for the settings page; the current development environment may reuse the login key, but settings still require a separate unlock operation.
-- `SESSION_SECRET`: long random string used to sign session cookies.
-- `POSTGRES_PASSWORD`: local PostgreSQL password; keep it consistent with the password in `.env.dev`'s `DATABASE_URL`.
-
-`.env.dev.example` uses development ports, Redis DB 1, and `backend/storage-dev`. The database name matches the default `docker-compose.yml`. If you use a separate development database, create it in PostgreSQL first, then adjust `.env.dev`'s `DATABASE_URL`. Local development storage is isolated from production Compose storage: `just backend-run` / `just backend-worker` and their raw equivalents read `STORAGE_ROOT=./backend/storage-dev` from `.env.dev`. Do not start local development processes by shell-sourcing production `.env` or importing production `STORAGE_HOST_PATH`.
-
-### 3. Start development dependencies only
-
-For local hot reload, use Compose only for PostgreSQL and Redis. The API, worker, and Web are started by host commands in the next step. The complete self-hosted stack uses `docker compose up -d --build` from the previous section.
-
-```bash
-docker compose up -d productflow-postgres productflow-redis
-```
-
-### 4. Install dependencies and migrate the database
-
-With `just`:
-
-```bash
-just backend-install
-just web-install
-just backend-migrate
-```
-
-Without `just`:
-
-```bash
-uv sync --directory backend --extra dev
-pnpm --dir web install
-bash scripts/with_dev_env.sh uv run --directory backend alembic upgrade head
-```
-
-### 5. Start backend, worker, and frontend
-
-Run these in three terminals. With `just`:
-
-```bash
-just backend-run
-just backend-worker
-just web-dev
-```
-
-Without `just`:
-
-```bash
-bash scripts/with_dev_env.sh bash -lc 'uv run --directory backend uvicorn productflow_backend.main:app --reload --host 0.0.0.0 --port "${APP_PORT:-29282}"'
-bash scripts/with_dev_env.sh uv run --directory backend dramatiq --processes 2 --threads 4 productflow_backend.workers
-bash scripts/with_dev_env.sh bash -lc 'web_port="${WEB_PORT:-29283}"; api_target="${VITE_DEV_PROXY_TARGET:-http://127.0.0.1:${APP_PORT:-29282}}"; VITE_API_BASE_URL= VITE_DEV_PROXY_TARGET="$api_target" pnpm --dir web dev -- --host 0.0.0.0 --port "$web_port" --strictPort'
-```
-
-Default development ports come from `.env.dev.example`:
-
-- API: `http://localhost:29282`
-- Web: `http://localhost:29283`
-
-Open the Web page and log in with `ADMIN_ACCESS_KEY`. The top navigation provides **Products / Workbench**, **Image chat**, **Gallery**, **Help**, and **Settings**.
-
-### 6. Development health check
-
-```bash
-curl http://127.0.0.1:29282/healthz
-```
-
-Expected response:
-
-```json
-{"status":"ok"}
-```
+Startup validates the pinned code, resource identity and schema; it does not migrate or pull Git updates. Repeated startup also checks source identity before reusing a running instance. Public develop updates after an individually approved PR merge. Legacy local dev/prod shortcuts are retired; Compose remains the separate self-hosted production path. Static frontend builds and offline tests remain available.
 
 ## Model and Provider Configuration
 
-ProductFlow configures text and image capabilities separately. Infrastructure configuration (database, Redis, session, admin key) is still read only from environment variables. Business configuration can be written to the database from the frontend `/settings` page and override environment defaults.
+星波创坊 configures text and image capabilities separately. Infrastructure configuration (database, Redis, session, admin key) is still read only from environment variables. Business configuration can be written to the database from the frontend `/settings` page and override environment defaults.
 
 The login gate `admin_access_required` is enabled by default: normal workspace pages and private APIs require login with `ADMIN_ACCESS_KEY` first. Administrators can disable this gate after the secondary `/settings` unlock, allowing the ordinary workspace/API to be used without the admin key. `ADMIN_ACCESS_KEY` still must remain in the environment for future re-enabling, and `SETTINGS_ACCESS_TOKEN` continues to protect settings reads and writes through a separate unlock operation; the current development environment may reuse the login key.
 
@@ -403,7 +319,7 @@ Text providers:
 Image providers:
 
 - `IMAGE_PROVIDER_KIND=mock`: local fake image implementation.
-- `IMAGE_PROVIDER_KIND=openai_responses`: OpenAI Responses `image_generation` tool with reference image input. ProductFlow's current iterative image branch context is determined by the base image and reference images explicitly selected by the user; it does not automatically send the entire historical image chain to the provider.
+- `IMAGE_PROVIDER_KIND=openai_responses`: OpenAI Responses `image_generation` tool with reference image input. 星波创坊's current iterative image branch context is determined by the base image and reference images explicitly selected by the user; it does not automatically send the entire historical image chain to the provider.
 - Related variables: `IMAGE_API_KEY`, `IMAGE_BASE_URL`, `IMAGE_GENERATE_MODEL`, `IMAGE_RESPONSES_BACKGROUND_ENABLED`, `IMAGE_GENERATION_MAX_DIMENSION`, `IMAGE_MAIN_IMAGE_SIZE`, `IMAGE_PROMO_POSTER_SIZE`.
 - Advanced tool parameters: `IMAGE_TOOL_ALLOWED_FIELDS` controls which tool fields the frontend can show, the backend can persist, and the provider request can include. Optional defaults also include `IMAGE_TOOL_MODEL`, `IMAGE_TOOL_QUALITY`, `IMAGE_TOOL_OUTPUT_FORMAT`, `IMAGE_TOOL_OUTPUT_COMPRESSION`, `IMAGE_TOOL_BACKGROUND`, `IMAGE_TOOL_MODERATION`, `IMAGE_TOOL_ACTION`, `IMAGE_TOOL_INPUT_FIDELITY`, `IMAGE_TOOL_PARTIAL_IMAGES`, and `IMAGE_TOOL_N`.
 
@@ -423,12 +339,12 @@ Prompt templates:
 |---|---|---|
 | Install backend dependencies | `just backend-install` | `uv sync --directory backend --extra dev` |
 | Install frontend dependencies | `just web-install` | `pnpm --dir web install` |
-| Apply development DB migration | `just backend-migrate` | `bash scripts/with_dev_env.sh uv run --directory backend alembic upgrade head` |
-| Start development API | `just backend-run` | `bash scripts/with_dev_env.sh bash -lc 'uv run --directory backend uvicorn productflow_backend.main:app --reload --host 0.0.0.0 --port "${APP_PORT:-29282}"'` |
-| Start Dramatiq worker | `just backend-worker` | `bash scripts/with_dev_env.sh uv run --directory backend dramatiq --processes 2 --threads 4 productflow_backend.workers` |
+| Apply task DB migration | `just backend-migrate <runtime> <id>` | `python scripts/environment.py --state-root <runtime> migrate <id>` |
+| Start API, workers and Vite | `just runtime-start <runtime> <id>` | `Run-ProductFlow.ps1 -StateRoot <runtime> -Action start -Environment <id>` |
+| Inspect the registered runtime | `just runtime-status <runtime> <id>` | `python scripts/environment.py --state-root <runtime> status <id>` |
 | Run the CI-equivalent backend checks | no just wrapper | `bash scripts/test.sh` |
 | Run backend pytest | `just backend-test` | `uv run --directory backend pytest` |
-| Start Vite dev server | `just web-dev` | `bash scripts/with_dev_env.sh bash -lc 'web_port="${WEB_PORT:-29283}"; api_target="${VITE_DEV_PROXY_TARGET:-http://127.0.0.1:${APP_PORT:-29282}}"; VITE_API_BASE_URL= VITE_DEV_PROXY_TARGET="$api_target" pnpm --dir web dev -- --host 0.0.0.0 --port "$web_port" --strictPort'` |
+| Stop the registered runtime | `just runtime-stop <runtime> <id>` | `Run-ProductFlow.ps1 -StateRoot <runtime> -Action stop -Environment <id>` |
 | Run frontend lint | no just wrapper | `pnpm --dir web lint` |
 | Run frontend unit tests | no just wrapper | `pnpm --dir web test:run` |
 | TypeScript check + Vite build | `just web-build` | `pnpm --dir web build` |

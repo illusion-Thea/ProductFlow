@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">星波创坊</title>
+  <desc id="desc">深蓝圆角方形中的双星与蓝色波浪。</desc>
+  <defs>
+    <linearGradient id="night" x1="12" y1="0" x2="52" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#10142e"/>
+      <stop offset=".55" stop-color="#18224b"/>
+      <stop offset="1" stop-color="#224b91"/>
+    </linearGradient>
+    <linearGradient id="horizon" x1="4" y1="44" x2="58" y2="29" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6d9cfa"/>
+      <stop offset="1" stop-color="#8acbff"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="10" y1="59" x2="55" y2="35" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#14bcff"/>
+      <stop offset=".55" stop-color="#278dff"/>
+      <stop offset="1" stop-color="#4267ef"/>
+    </linearGradient>
+    <clipPath id="tile"><rect width="64" height="64" rx="16"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="64" height="64" fill="url(#night)"/>
+    <path d="M0 41C12 35 22 41 34 37S52 29 64 29V64H0Z" fill="url(#horizon)"/>
+    <path d="M0 48C15 38 30 42 42 42S57 36 64 34V64H0Z" fill="#2d64e5"/>
+    <path d="M0 53C13 44 26 47 39 45S56 39 64 35V64H0Z" fill="url(#wave)"/>
+    <path d="M23 9C24.2 16.2 26.8 18.8 34 20C26.8 21.2 24.2 23.8 23 31C21.8 23.8 19.2 21.2 12 20C19.2 18.8 21.8 16.2 23 9Z" fill="#fff"/>
+    <path d="M44 13C44.5 16.6 45.9 18 49.5 18.5C45.9 19 44.5 20.4 44 24C43.5 20.4 42.1 19 38.5 18.5C42.1 18 43.5 16.6 44 13Z" fill="#e5eeff"/>
+  </g>
+  <rect x=".5" y=".5" width="63" height="63" rx="15.5" fill="none" stroke="#a4c6ff" stroke-opacity=".2"/>
+</svg>

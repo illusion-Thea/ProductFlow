@@ -1,28 +1,28 @@
-# ProductFlow PRD
+# 星波创坊 PRD
 
 [中文](PRD.md) | English
 
-> **Scope and garment extension:** This document describes the existing application's capabilities and technical state. For garment-extension product behavior and acceptance, use [the garment PRD](./garment/PRD.md); implementation contracts are in [the technical design](./garment/TECH_DESIGN.md), and AI development starts with [DEVELOPMENT](./garment/DEVELOPMENT.md). The extension body is maintained in Chinese. Existing single-admin, local-storage, and legacy-execution descriptions are current-product context, not limits on the extension requirements.
+> **Documentation scope:** This document covers the foundational workbench and runtime. Formal garment-production behavior and acceptance are defined in the [product PRD](./garment/PRD.md), [technical design](./garment/TECH_DESIGN.md), and [development guide](./garment/DEVELOPMENT.md). The independent image-set trial is documented in the [image-set guide](./image-sets/DEVELOPMENT.md).
 >
-> **Verification status:** This merge checks documentation only. Current-state claims not reviewed in this round and without reusable evidence remain **pending verification**; cite existing task evidence where available. Update this document and its paired language version when the corresponding feature is implemented and verified; update user-guide operations at delivery. Detailed FR/AC rules stay in the garment PRD.
+> **Implementation and verification:** Available features, prototype checks, and formal production acceptance are recorded separately in task evidence for the relevant version. Current shared-login and local-storage behavior does not change the confirmed account, permission, or production requirements.
 
 ## 1. Product Positioning
 
-ProductFlow is an open-source, self-hosted product creative workspace for solo merchants, small operations teams, and developers who want to manage AI creative workflows on their own infrastructure.
+星波创坊 is an internal workspace for Xiamen Xingbo's design, operations, and management teams, focused on cross-border commerce product images and asset management. This document describes foundational capabilities; the garment product PRD owns formal production requirements.
 
 The entire project, including existing features and the garment extension, currently supports desktop browsers only, with mouse and keyboard interaction. Phone/tablet interfaces, mobile layouts, and touch-gesture adaptation are outside the current development and acceptance scope. Desktop window resizing, accessibility, themes, and localization remain in scope.
 
-It is not a hosted SaaS product, not a multi-tenant open platform, and does not promise to replace human operational judgment. The current core goal is:
+The current deployment is internal and self-hosted. Users verify product facts and output quality. The foundational workbench supports:
 
 > Move one product from input assets to editable copy, downloadable posters, reusable image assets, and traceable workflow state.
 
 ## 2. Target Users
 
-- Merchants who need to quickly create product titles, selling points, main images, and promotional posters.
-- Teams that want to self-host model keys, databases, and asset files.
-- Developers who want to extend AI ecommerce creative workflows.
+- Designers who create product images and adjust visuals and copy layouts.
+- Operators who organize product information, references, and generated outputs.
+- Managers who maintain runtime configuration and track delivery and verification.
 
-Non-target users: teams that need multi-tenant isolation, complex RBAC, payment settlement, asset placement platforms, or hosted account systems.
+Named accounts and team authorization are confirmed production requirements that are not established by the current shared login. Public multi-tenancy, payment settlement, and asset placement are outside the current scope.
 
 ## 3. Current Core Scenarios
 
@@ -57,12 +57,12 @@ Non-target users: teams that need multi-tenant isolation, complex RBAC, payment 
 ### 3.4 Gallery
 
 1. Save generated image-session results to the gallery.
-2. Browse collected generated images at `/gallery` by generation time.
-3. Gallery entries keep source session, prompt, size, model, and download entrypoint.
+2. Browse complete collected images at `/gallery` in descending gallery-save order. Filter by an inclusive saved-date range in Beijing time; clear the range to show all images.
+3. Cards show a short prompt or filename and dimensions. Click or use the keyboard to open the full image, prompt, source session, actual/requested dimensions, model, candidate, saved time, provider notes, and original download.
 
 ### 3.5 In-Product Help
 
-1. Open `/help` from the top navigation.
+1. Open `/help` from the left sidebar.
 2. Review quick start, workbench, templates, run state, supported operations, and common questions.
 3. Return from the help page to the product workbench or Image chat.
 

@@ -1,3 +1,6 @@
+import type { ImageSetOverlayLayout } from "./imageSetGenerationTypes";
+export type * from "./imageSetGenerationTypes";
+
 export type ProductWorkflowState = "draft" | "copy_ready" | "poster_ready" | "failed";
 export type CopyStatus = "draft" | "confirmed";
 export type PosterKind = "main_image" | "promo_poster";
@@ -564,6 +567,11 @@ export interface GalleryEntry {
   created_at: string;
 }
 
+export interface GalleryDateRange {
+  start_date: string;
+  end_date: string;
+}
+
 export interface GalleryEntryListResponse {
   items: GalleryEntry[];
 }
@@ -597,11 +605,89 @@ export interface ConfigResponse {
 }
 
 export interface RuntimeConfig {
+  image_set_max_assets: number;
+  image_set_upload_max_pixels: number;
+  image_set_info_max_length: number;
+  upload_max_pixels: number;
   image_session_prompt_max_length: number;
   image_generation_max_dimension: number;
   image_tool_allowed_fields: ImageToolOptionKey[];
   admin_access_required: boolean;
   deletion_enabled: boolean;
+}
+
+export type ImageSetInfoField = "name" | "audience" | "sellingPoints" | "profile" | "craft" | "experience" | "styling";
+export interface ImageSetDraft {
+  platform: "TikTok Shop" | "Shopee" | "Lazada";
+  language: "zh" | "ms" | "id" | "fil";
+  info: Record<ImageSetInfoField, string>;
+  groups: Record<"main" | "detail", boolean>;
+  types: Record<"selling" | "scene" | "white" | "detail", { enabled: boolean; count: number }>;
+  sizes: Record<"main" | "detail", { width: number; height: number; ratio: "1:1" | "2:3" | "3:4" | "3:2" | "custom"; locked: boolean }>;
+}
+export interface ImageSetAsset {
+  id: string; filename: string; mime_type: string; byte_size: number;
+  processed_byte_size: number | null; original_width: number | null; original_height: number | null; resized: boolean | null;
+  width: number; height: number; position: number; preview_url: string;
+}
+export interface ImageSetAnalysis {
+  id: string; operation_id: string; input_revision: number; schema_version: number; created_at: string;
+  result: Record<ImageSetInfoField, { text: string; unknowns: string[]; sources: {
+    kind: "user_input" | "visible_image" | "ai_suggestion" | "unknown"; asset_ids: string[]; explanation: string;
+  }[] }>;
+}
+export interface ImageSetSummary {
+  id: string; title: string | null; product_name: string; row_version: number; draft_revision: number;
+  active_analysis_operation_id: string | null; latest_analysis_id: string | null; created_at: string; updated_at: string;
+  active_planning_operation_id: string | null;
+}
+export interface ImageSetDetail extends ImageSetSummary {
+  draft: ImageSetDraft; assets: ImageSetAsset[]; latest_analysis: ImageSetAnalysis | null;
+}
+export interface ImageSetStatus {
+  id: string; row_version: number; draft_revision: number;
+  active_analysis_operation_id: string | null; latest_analysis_id: string | null; has_uncertain_request: boolean;
+  active_planning_operation_id: string | null;
+  operation: {
+    text_task: "analysis" | "planning";
+    id: string; state: "queued" | "running" | "dispatch_blocked" | "awaiting_local_decision" | "succeeded" | "failed" | "unknown" | "cancelled";
+    row_version: number; cancel_requested: boolean; error: string | null; wait_closed: boolean;
+    model: string; is_mock: boolean; request_id: string | null; request_outcome: string | null;
+    cost_state: string | null; cost_actual: string | null; usage: Record<string, unknown> | null;
+  } | null;
+}
+export type ImageSetAction = "cancel" | "retry" | "close-wait" | "resume-local" | "end-local";
+export interface ImageSetAccepted { operation_id: string; status: ImageSetStatus }
+export type ImageSetPlanFieldName = "purpose" | "copy" | "prompt";
+export type ImageSetPlanKind = keyof ImageSetDraft["types"];
+export interface ImageSetPlanPosition { kind: ImageSetPlanKind; number: number }
+export interface ImageSetPlanSource {
+  kind: "user_input" | "visible_image" | "ai_suggestion" | "unknown";
+  asset_ids: string[]; explanation: string; info_fields: ImageSetInfoField[];
+  plan_fields: (ImageSetPlanPosition & { field: ImageSetPlanFieldName })[];
+}
+export interface ImageSetPlanSection { text: string; sources: ImageSetPlanSource[]; unknowns: string[] }
+export interface ImageSetPlanField extends ImageSetPlanSection { user_locked: boolean; origin: "empty" | "manual" | "ai" }
+export type ImageSetPlanEntry = ImageSetPlanPosition & Record<ImageSetPlanFieldName, ImageSetPlanField> & {
+  layout?: ImageSetOverlayLayout | null; layout_origin?: "empty" | "manual" | "ai";
+};
+export interface ImageSetPlanDocument {
+  language: ImageSetDraft["language"]; items: ImageSetPlanEntry[];
+  render_mode?: "local_overlay" | "native"; style_brief?: string;
+}
+export type ImageSetPlanEdit = ImageSetPlanPosition & Record<ImageSetPlanFieldName, string> & {
+  release_fields: ImageSetPlanFieldName[]; layout?: ImageSetOverlayLayout | null;
+};
+export interface ImageSetPlanVersion {
+  id: string; language: ImageSetDraft["language"]; parent_version_id: string | null; source: "manual" | "ai";
+  operation_id: string | null; input_revision: number; input_hash: string; schema_version: number; created_at: string;
+  document: ImageSetPlanDocument;
+  suggestions: { language: ImageSetDraft["language"]; style_brief?: string; items: (ImageSetPlanPosition & { width: number; height: number }
+    & Record<ImageSetPlanFieldName, ImageSetPlanSection>)[] } | null;
+}
+export interface ImageSetPlanResponse {
+  image_set_id: string; language: ImageSetDraft["language"]; row_version: number; current_input_hash: string;
+  stale: boolean; version: ImageSetPlanVersion | null;
 }
 
 export interface GenerationQueueOverview {
