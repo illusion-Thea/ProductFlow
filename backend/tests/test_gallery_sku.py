@@ -154,17 +154,26 @@ def test_gallery_sku_migration_preserves_historical_rows(configured_env, tmp_pat
                                                 created_at=saved_at))
         before = dict(connection.execute(sa.select(table)).mappings().one())
     engine.dispose()
+    command.upgrade(config, "20261203_0044")
+    assert sa.inspect(engine).has_table("image_set_export_variants")
+    assert "sku" not in {column["name"] for column in sa.inspect(engine).get_columns("image_gallery_entries")}
     command.upgrade(config, "head")
     table = sa.Table("image_gallery_entries", sa.MetaData(), autoload_with=engine)
     with engine.connect() as connection:
         after = dict(connection.execute(sa.select(table)).mappings().one())
+        assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == "20261204_0045"
     assert after == {**before, "sku": None, "row_version": 1}
     for values in ({"sku": ""}, {"sku": "x" * 161}, {"sku": " A "}, {"row_version": 0}):
         with pytest.raises(sa.exc.IntegrityError), engine.begin() as connection:
             connection.execute(table.update().values(**values))
-    command.downgrade(config, "20261203_0043")
+    command.downgrade(config, "20261203_0044")
+    assert sa.inspect(engine).has_table("image_set_export_variants")
+    assert {"export_variant_id", "transfer_id"}.issubset(
+        column["name"] for column in sa.inspect(engine).get_columns("composite_download_events")
+    )
     table = sa.Table("image_gallery_entries", sa.MetaData(), autoload_with=engine)
     with engine.connect() as connection:
         assert dict(connection.execute(sa.select(table)).mappings().one()) == before
+        assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == "20261203_0044"
     engine.dispose()
     get_settings.cache_clear()

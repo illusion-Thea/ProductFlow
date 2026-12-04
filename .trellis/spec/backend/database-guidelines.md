@@ -925,7 +925,8 @@ The existing shared-login boundary and source-asset lifecycle remain; this does 
 
 ### 2. Signatures
 
-- Migration `20261203_0044` adds nullable `sku VARCHAR(160)` and positive `row_version INTEGER DEFAULT 1`.
+- Migration `20261204_0045` adds nullable `sku VARCHAR(160)` and positive `row_version INTEGER DEFAULT 1`.
+  Its parent is the unchanged export migration `20261203_0044`, whose parent is `20261203_0043`.
 - `GET /api/gallery?sku_query=...&start_date=...&end_date=...` returns `{items: GalleryEntryResponse[]}`.
 - `GET /api/gallery/skus` returns all non-null `{items: [{sku, count}]}`, independent of list filters.
 - `PATCH /api/gallery/sku` accepts `{items: [{id, row_version}], sku: string | null}` and returns updated entries.
@@ -966,6 +967,12 @@ literal search/date intersection, exact-case grouping, authentication, invalid i
 In-process migration tests must isolate Alembic's CLI logging setup with a scoped monkeypatch; `fileConfig` otherwise
 disables existing application loggers and contaminates later logging tests. Check migration followed by logging tests.
 Use an owned PostgreSQL task environment to verify historical upgrade and overlapping writers; SQLite does not prove locking.
+Check revision ID uniqueness and a single head across the actual combined feature tree. Keep the prerequisite export
+migration in the SKU branch so its migration graph is also runnable independently. SKU upgrade and downgrade to export
+`0044` must preserve export/download evidence. A database created by the old SKU-only `0044` is not the export revision:
+the new migration refuses missing export schema before DDL. Preserve that environment for a separately reviewed,
+data-preserving conversion; never use `stamp` to skip either schema change. These tests do not authorize downgrading a
+populated user environment or discarding assigned SKU values.
 Frontend API/helper tests cover URL encoding, cookies, cancellation, versioned payloads, exact grouping and visible selection.
 
 ### 7. Wrong vs Correct
