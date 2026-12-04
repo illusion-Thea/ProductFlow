@@ -420,6 +420,7 @@ ProductFlow 把文本和图片能力分开配置。基础设施配置（数据�
 | 应用开发库迁移 | `just backend-migrate` | `bash scripts/with_dev_env.sh uv run --directory backend alembic upgrade head` |
 | 启动开发 API | `just backend-run` | `bash scripts/with_dev_env.sh bash -lc 'uv run --directory backend uvicorn productflow_backend.main:app --reload --host 0.0.0.0 --port "${APP_PORT:-29282}"'` |
 | 启动 Dramatiq worker | `just backend-worker` | `bash scripts/with_dev_env.sh uv run --directory backend dramatiq --processes 2 --threads 4 productflow_backend.workers` |
+| 运行 backend CI 同款检查 | 无 just 包装 | `bash scripts/test.sh` |
 | 运行 backend pytest | `just backend-test` | `uv run --directory backend pytest` |
 | 启动 Vite 开发服务器 | `just web-dev` | `bash scripts/with_dev_env.sh bash -lc 'web_port="${WEB_PORT:-29283}"; api_target="${VITE_DEV_PROXY_TARGET:-http://127.0.0.1:${APP_PORT:-29282}}"; VITE_API_BASE_URL= VITE_DEV_PROXY_TARGET="$api_target" pnpm --dir web dev -- --host 0.0.0.0 --port "$web_port" --strictPort'` |
 | 运行前端 lint | 无 just 包装 | `pnpm --dir web lint` |
@@ -427,6 +428,8 @@ ProductFlow 把文本和图片能力分开配置。基础设施配置（数据�
 | TypeScript 检查 + Vite build | `just web-build` | `pnpm --dir web build` |
 | 发布 dry run | `just release-dry-run` | `DRY_RUN=1 bash scripts/release.sh` |
 | 生产更新 | `just release` | `bash scripts/release.sh` |
+
+`bash scripts/test.sh` 会使用 CI 同款的 mock provider、测试数据库/Redis/存储环境变量，显式加入 `backend/src` 到 `PYTHONPATH`，并通过 `--no-install-project` 同步依赖。该入口适合在 Windows Git Bash、Linux 或 CI 中运行；它不读取业务 `.env.dev`，也不会连接开发数据库。
 
 `just release` / `bash scripts/release.sh` 是 Docker Compose 生产更新入口。流程包括 `docker compose config --quiet`、停止可能占用 `29280/29281` 的 legacy user-level systemd 服务、`docker compose up -d --build --remove-orphans`，以及 backend `/healthz`、web `/healthz`、web 代理 `/api/healthz` 检查。该流程不会删除 Docker volumes；普通更新不要执行 `docker compose down -v`。复用旧 systemd 生产文件时，在 `.env` 中设置 `STORAGE_HOST_PATH=/home/cot/ProductFlow-release/shared/storage`。已手动迁走旧服务时，可临时执行 `LEGACY_SYSTEMD_ACTION=skip bash scripts/release.sh`，或使用 `LEGACY_SYSTEMD_ACTION=skip just release`。
 

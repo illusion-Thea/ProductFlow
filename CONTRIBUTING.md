@@ -34,9 +34,10 @@ just web-dev
 后端变更建议运行：
 
 ```bash
-uv run --directory backend ruff check .
-just backend-test
+bash scripts/test.sh
 ```
+
+该 CI 同款后端入口会固定测试环境变量和 `PYTHONPATH`，通过 `--no-install-project` 同步锁定的开发依赖，运行两次 Ruff 检查及完整 backend pytest。
 
 前端变更建议运行：
 
