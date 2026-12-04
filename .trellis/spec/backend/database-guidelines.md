@@ -506,6 +506,8 @@ client = genai.Client(
   cookie.
 - Disabling admin access must not bypass the independent settings lock. Full settings reads/writes still require
   `SETTINGS_ACCESS_TOKEN` through `require_settings_unlocked`.
+- The current development baseline may use the same value for `ADMIN_ACCESS_KEY` and `SETTINGS_ACCESS_TOKEN`; this
+  does not merge the login and settings operations, and `require_settings_unlocked` must still be enforced.
 - `POST /api/auth/session` is a no-op success when login is disabled and must leave the existing session untouched,
   including any `settings_unlocked` flag.
 - `DELETE /api/auth/session` still clears the browser session; if login is disabled, the next session-state response is

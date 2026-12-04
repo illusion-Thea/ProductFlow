@@ -37,6 +37,16 @@ database, storage, environment ID and session secret. Resolving a lost response 
 an unused key is transactionally closed so delayed work cannot commit afterwards.
 
 Draft fields are `platform`, `market`, `language`, `info`, `groups`, `types`, `sizes`.
+`market` accepts only `ID/MY/PH`, defaults to `ID`, and appears in normal model dumps, fresh responses and
+newly saved records. Reading an old record supplies the default without changing stored JSON. Null and
+unknown fields remain invalid (`extra=forbid`). Create/update request `idempotency_payload()` removes
+only a market omitted by the caller, preserving deployed legacy request hashes without changing normal
+serialization. Explicit market values remain part of the hash. Cached receipts replay their original JSON
+verbatim, which may omit market. An update omitting market preserves an existing stored value under the
+root lock/CAS transaction after request hashing. Test historical create/update receipt replay, normal
+defaults, explicit read/edit/write round trips, omitted save preservation and stale-save rejection.
+The fixed PR25 bridge's absence-preserving domain serializer remains a historical compatibility artifact;
+this combined version uses the normal defaults above and request-only hash normalization.
 Seven info fields: `name/audience/sellingPoints/profile/craft/experience/styling`.
 Languages: `zh/ms/id/fil`; analysis and UI are Chinese. Changing metadata does not call a model.
 Effective count can be zero while drafting and cannot exceed ten. Main/detail dimensions are

@@ -14,6 +14,13 @@ class ImageSetCreateRequest(BaseModel):
     draft: ImageSetDraft = Field(default_factory=ImageSetDraft)
     title: str | None = Field(default=None, max_length=160)
 
+    def idempotency_payload(self) -> dict:
+        """Retain omitted-market request hashes from the deployed legacy contract."""
+        value = self.model_dump()
+        if "market" not in self.draft.model_fields_set:
+            value["draft"].pop("market", None)
+        return value
+
 
 class ImageSetUpdateRequest(ImageSetCreateRequest):
     expected_row_version: StrictInt = Field(ge=1)

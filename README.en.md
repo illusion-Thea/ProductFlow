@@ -188,7 +188,7 @@ cp .env.example .env
 At minimum, change these values:
 
 - `ADMIN_ACCESS_KEY`: admin key used to log in to the backend UI.
-- `SETTINGS_ACCESS_TOKEN`: secondary unlock token for the settings page; it must be different from the login key.
+- `SETTINGS_ACCESS_TOKEN`: secondary unlock token for the settings page; the current development environment may reuse the login key, but settings still require a separate unlock operation.
 - `SESSION_SECRET`: long random string used to sign session cookies.
 - `POSTGRES_PASSWORD`: PostgreSQL password; Compose uses it to build the in-container `DATABASE_URL`.
 
@@ -302,12 +302,11 @@ $tools = Get-Content -LiteralPath "$runtime/tools.json" -Raw | ConvertFrom-Json
 
 Startup validates the pinned code, resource identity and schema; it does not migrate or pull Git updates. Repeated startup also checks source identity before reusing a running instance. Public develop updates after an individually approved PR merge. Legacy local dev/prod shortcuts are retired; Compose remains the separate self-hosted production path. Static frontend builds and offline tests remain available.
 
-
 ## Model and Provider Configuration
 
 星波创坊 configures text and image capabilities separately. Infrastructure configuration (database, Redis, session, admin key) is still read only from environment variables. Business configuration can be written to the database from the frontend `/settings` page and override environment defaults.
 
-The login gate `admin_access_required` is enabled by default: normal workspace pages and private APIs require login with `ADMIN_ACCESS_KEY` first. Administrators can disable this gate after the secondary `/settings` unlock, allowing the ordinary workspace/API to be used without the admin key. `ADMIN_ACCESS_KEY` still must remain in the environment for future re-enabling, and `SETTINGS_ACCESS_TOKEN` always protects settings reads and writes independently.
+The login gate `admin_access_required` is enabled by default: normal workspace pages and private APIs require login with `ADMIN_ACCESS_KEY` first. Administrators can disable this gate after the secondary `/settings` unlock, allowing the ordinary workspace/API to be used without the admin key. `ADMIN_ACCESS_KEY` still must remain in the environment for future re-enabling, and `SETTINGS_ACCESS_TOKEN` continues to protect settings reads and writes through a separate unlock operation; the current development environment may reuse the login key.
 
 Business hard deletion is disabled by default: when `DELETION_ENABLED=false`, product deletion and iterative image-session deletion APIs return 403 so demo sites can preserve evidence for policy review. Workflow node/edge editing and reference-image deletion are not affected. To remove whole products or sessions, an administrator can explicitly enable "business deletion" in `/settings`, or enable the environment default.
 
@@ -343,6 +342,7 @@ Prompt templates:
 | Apply task DB migration | `just backend-migrate <runtime> <id>` | `python scripts/environment.py --state-root <runtime> migrate <id>` |
 | Start API, workers and Vite | `just runtime-start <runtime> <id>` | `Run-ProductFlow.ps1 -StateRoot <runtime> -Action start -Environment <id>` |
 | Inspect the registered runtime | `just runtime-status <runtime> <id>` | `python scripts/environment.py --state-root <runtime> status <id>` |
+| Run the CI-equivalent backend checks | no just wrapper | `bash scripts/test.sh` |
 | Run backend pytest | `just backend-test` | `uv run --directory backend pytest` |
 | Stop the registered runtime | `just runtime-stop <runtime> <id>` | `Run-ProductFlow.ps1 -StateRoot <runtime> -Action stop -Environment <id>` |
 | Run frontend lint | no just wrapper | `pnpm --dir web lint` |
@@ -350,6 +350,8 @@ Prompt templates:
 | TypeScript check + Vite build | `just web-build` | `pnpm --dir web build` |
 | Release dry run | `just release-dry-run` | `DRY_RUN=1 bash scripts/release.sh` |
 | Production update | `just release` | `bash scripts/release.sh` |
+
+`bash scripts/test.sh` sets the CI-equivalent mock-provider, test database/Redis/storage environment, explicitly adds `backend/src` to `PYTHONPATH`, and syncs dependencies with `--no-install-project`. It is intended for Windows Git Bash, Linux, and CI; it does not read the business `.env.dev` or connect to the development database.
 
 `just release` / `bash scripts/release.sh` is the Docker Compose production update entrypoint. It first runs `docker compose config --quiet`, then attempts to stop legacy user-level systemd services that may occupy ports `29280/29281` (`productflow-backend.service`, `productflow-worker.service`, `productflow-web.service`), then runs `docker compose up -d --build --remove-orphans` and checks backend `/healthz`, web `/healthz`, and web proxy `/api/healthz`. This process does not delete Docker volumes; do not use `docker compose down -v` for normal updates. To reuse files from an old systemd production setup, set `STORAGE_HOST_PATH=/home/cot/ProductFlow-release/shared/storage` in `.env` first. If you have already manually moved old services away, you can temporarily run `LEGACY_SYSTEMD_ACTION=skip bash scripts/release.sh`, or `LEGACY_SYSTEMD_ACTION=skip just release`.
 

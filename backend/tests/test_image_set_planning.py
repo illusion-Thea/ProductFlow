@@ -350,9 +350,30 @@ def test_plan_requires_evidence_and_active_positions_and_keeps_other_roots_priva
 
 
 @pytest.mark.parametrize("http_status", [200, 429, 500])
-def test_planning_sdk_uses_frozen_multimodal_prompt_and_never_retries(client, monkeypatch, http_status):
+@pytest.mark.parametrize("accepted_version", [5, 6])
+def test_planning_sdk_uses_frozen_multimodal_prompt_and_never_retries(
+    client, monkeypatch, http_status, accepted_version,
+):
     import httpx
 
+    from productflow_backend.presentation.routes import image_set_plans
+
+    prepare = image_set_plans.prepare_planning
+
+    def accepted_prepare(*args, **kwargs):
+        snapshot = prepare(*args, **kwargs)
+        assert snapshot["planning_prompt_version"] == 6
+        if accepted_version == 5:
+            snapshot["planning_prompt_version"] = 5
+            snapshot["planning_instructions"] = "Frozen accepted version-5 planning instructions."
+            snapshot.pop("creative_context")
+            snapshot["draft"].pop("market")
+            snapshot["existing_plan"].pop("native_prompt_version")
+        else:
+            snapshot["creative_context"] = {**snapshot["creative_context"], "style_version": "frozen-accepted-style"}
+        return snapshot
+
+    monkeypatch.setattr(image_set_plans, "prepare_planning", accepted_prepare)
     monkeypatch.setattr(get_settings(), "execution_stub_only", False)
     monkeypatch.setattr(get_settings(), "image_set_real_request_limit", 1)
     with get_session_factory()() as session, session.begin():
@@ -409,11 +430,16 @@ def test_planning_sdk_uses_frozen_multimodal_prompt_and_never_retries(client, mo
     content = request["input"][0]["content"]
     assert content[1]["type"] == "input_image" and content[1]["image_url"].startswith("data:image/png;base64,")
     inputs = json.loads(content[0]["text"])
-    assert inputs["creative_context"] == snapshot["creative_context"]
-    assert "内衣" in inputs["creative_context"]["category"]
     assert inputs["positions"] == snapshot["positions"] and inputs["existing_plan"] == snapshot["existing_plan"]
+    if accepted_version == 6:
+        assert inputs["creative_context"] == snapshot["creative_context"]
+        assert "内衣" in inputs["creative_context"]["category"]
+        assert inputs["creative_context"]["style_version"] == "frozen-accepted-style"
+    else:
+        assert "creative_context" not in inputs and "creative_context" not in snapshot
     assert status(client, root)["operation"]["state"] == {200: "succeeded", 429: "failed", 500: "unknown"}[http_status]
     with get_session_factory()() as session:
+        assert session.get(ExecutionOperation, operation_id).input_snapshot_json == snapshot
         call = session.scalar(select(ModelCall))
         assert call.cost_actual is None and call.cost_state == "unconfirmed"
         if http_status == 200:

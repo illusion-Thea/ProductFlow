@@ -73,6 +73,8 @@ def update_draft(
     root = lock_image_set(session, image_set_id)
     require_editable(root, expected_version)
     value = draft.model_dump()
+    if "market" not in draft.model_fields_set and "market" in root.draft_json:
+        value["market"] = root.draft_json["market"]
     if root.draft_json != value:
         root.draft_json = value
         change_inputs(root)

@@ -76,7 +76,7 @@ def create_image_set(
         actor=actor,
         route="image_sets:create",
         key=str(idempotency_key),
-        payload=payload.model_dump(),
+        payload=payload.idempotency_payload(),
         action=action,
     )
     return JSONResponse(response, status_code=code)
@@ -110,7 +110,7 @@ def update_image_set(
         actor=actor,
         route=f"image_sets:{image_set_id}:update",
         key=str(idempotency_key),
-        payload=payload.model_dump(),
+        payload=payload.idempotency_payload(),
         action=action,
     )
     return JSONResponse(response, status_code=code)

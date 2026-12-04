@@ -9,7 +9,7 @@ Related contracts: [image-set-analysis.md](image-set-analysis.md), [local-compos
 
 ### 2026-12-03 independent native output
 
-User-approved new independent plans use planning prompt v5, `render_mode=native`, one shared `style_brief`, and per-image exact copy/visual direction. The image request renders the complete poster; no font, overlay layout or local composition is required. Missing historical modes remain `local_overlay`; the overlay-specific rules below continue for those records and formal production.
+Independent native plans use `render_mode=native`, one shared `style_brief`, and per-image exact copy/visual direction. The image request renders the complete poster; no font, overlay layout or local composition is required. Missing historical modes remain `local_overlay`; the overlay-specific rules below continue for those records and formal production.
 
 Planning v6 retains the native response schema and writes `PlanDocument.native_prompt_version=2` on materialization.
 Historical documents default to 1. `native_prompt(..., version=1|2)` preserves v1 bytes; v2 supports actual apparel wear,
@@ -22,6 +22,21 @@ Tests in `test_image_set_native.py` and `test_image_set_creative.py` cover edits
 default compilation; source, copy and reference ordering remain unchanged.
 
 Migration0043 permits native CompositeVersion rows without base/text/layout layers, linked to the actual `native_image` artifact and original image attempt. Preserve provider bytes and report actual dimensions. Native text/image edits use an explicit new image revision with selected poster plus original product evidence and optional `copy`; local composition drafts reject native sources. Each local queue consumer owns its broker middleware, separate from the model consumer.
+
+### Legacy compatibility with saved newer plans
+
+Plans recognize `native_prompt_version` 1/2; absent historical metadata defaults to version1 and normal
+serialization or plan edits emit that version. Explicit versions survive plan edits. Initial generation, pending-slot edits
+and confirmation, and image revisions use the persisted compiler version. The version1 compiler remains
+unchanged; version2 is the fixed implementation from the combined candidate. Already accepted operations
+execute their frozen prompt without recompilation. Accepted planning snapshots with prompt version6
+materialize version2; this combined branch submits new planning at prompt version6. Accepted version5
+snapshots still materialize version1, without adding current creative context to their provider payload. Planning
+hashes include a non-ID market, matching the newer reader while preserving old ID hashes. Verify both
+versions through edits, pending confirmation, revision inheritance and immutable accepted execution.
+Accepted text snapshots carrying `creative_context` pass that exact object through to the provider payload;
+old snapshots without it retain their old payload. Mock the HTTP transport to verify payload preservation
+and zero retries on success, definite refusal and uncertain responses without external requests.
 
 ## 2. Signatures
 
