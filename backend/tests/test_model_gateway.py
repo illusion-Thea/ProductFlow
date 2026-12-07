@@ -38,7 +38,9 @@ def test_real_sdk_with_fake_http_sends_exactly_once(configured_env, monkeypatch,
 
     http = httpx.Client(transport=httpx.MockTransport(transport), follow_redirects=False, trust_env=False)
     for module in ("text.openai_provider", "image.responses_provider", "image.images_provider"):
-        monkeypatch.setattr(f"productflow_backend.infrastructure.{module}.single_request_http_client", lambda: http)
+        monkeypatch.setattr(
+            f"productflow_backend.infrastructure.{module}.single_request_http_client", lambda *args: http,
+        )
     if adapter == "text":
         from productflow_backend.infrastructure.text.openai_provider import OpenAITextProvider
 

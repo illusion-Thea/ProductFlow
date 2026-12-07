@@ -12,11 +12,11 @@ def require_real_transport_disabled_in_verification() -> None:
         raise IsolationError("real_sdk_disabled_in_stub_execution")
 
 
-def single_request_http_client() -> httpx.Client:
+def single_request_http_client(timeout_seconds: float = 60.0) -> httpx.Client:
     require_real_transport_disabled_in_verification()
     return httpx.Client(
         transport=httpx.HTTPTransport(retries=0),
         follow_redirects=False,
         trust_env=False,
-        timeout=httpx.Timeout(60.0, connect=10.0),
+        timeout=httpx.Timeout(timeout_seconds, connect=min(10.0, timeout_seconds)),
     )

@@ -6,6 +6,8 @@ Supports any OpenAI-compatible image generation endpoint (DALL-E, SD WebUI, Comf
 from __future__ import annotations
 
 import logging
+import time
+from base64 import b64decode
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -13,6 +15,7 @@ from io import BytesIO
 from typing import Any
 
 from openai import OpenAI
+from PIL import Image
 
 from productflow_backend.application.contracts import PosterGenerationInput
 from productflow_backend.application.language_policy import image_visible_text_requirements
@@ -21,18 +24,27 @@ from productflow_backend.domain.enums import PosterKind
 from productflow_backend.infrastructure.image.base import (
     GeneratedImagePayload,
     ImageProvider,
-    decode_b64_image,
     image_dimensions_from_bytes,
     parse_size,
 )
+from productflow_backend.infrastructure.image.remote_output import MAX_IMAGE_BYTES, download_image
 from productflow_backend.infrastructure.image.responses_provider import (
     build_responses_reference_images_from_poster,
     poster_has_reference_input,
 )
+from productflow_backend.infrastructure.model_gateway import ProviderResponseFailure
 from productflow_backend.infrastructure.prompts import render_prompt_template
 from productflow_backend.infrastructure.provider_config import (
     ResolvedImageProviderConfig,
     resolve_image_provider_config,
+)
+from productflow_backend.infrastructure.provider_diagnostics import (
+    exception_diagnostics,
+    field,
+    request_id,
+    response_shape,
+    safe_headers,
+    safe_message,
 )
 from productflow_backend.infrastructure.provider_transport import single_request_http_client
 
@@ -94,17 +106,58 @@ class OpenAIImagesClient:
         self.style = resolved_config.images_style
         self.request_timeout_seconds = resolved_config.request_timeout_seconds
 
-    def _client(self) -> OpenAI:
+    def _client(self, default_timeout_seconds: float = 300.0) -> OpenAI:
         if not self.api_key:
             raise RuntimeError("图片供应商档案缺少 API Key")
+        http_client = single_request_http_client(self.request_timeout_seconds or default_timeout_seconds)
         kwargs: dict[str, Any] = {
-            "api_key": self.api_key, "max_retries": 0, "http_client": single_request_http_client(),
+            "api_key": self.api_key, "max_retries": 0, "http_client": http_client, "timeout": http_client.timeout,
         }
         if self.base_url:
             kwargs["base_url"] = self.base_url
-        if self.request_timeout_seconds is not None:
-            kwargs["timeout"] = self.request_timeout_seconds
         return OpenAI(**kwargs)
+
+    def _request_images(
+        self, client: OpenAI, method: str, params: dict, *, model: str, size: str,
+        provider_request_json: dict, provider_output_json: dict,
+    ) -> list[ImagesAPIResult]:
+        started = time.monotonic()
+        raw = None
+        try:
+            raw_api = getattr(client.images, "with_raw_response", None)
+            try:
+                raw = getattr(raw_api or client.images, method)(**params)
+            except Exception as exc:
+                diagnostics = exception_diagnostics(
+                    exc, elapsed_ms=int((time.monotonic() - started) * 1000),
+                    secrets=(self.api_key or "",),
+                )
+                if diagnostics["http_status"] is not None and 200 <= diagnostics["http_status"] < 300:
+                    diagnostics["transport_phase"] = "response_parse"
+                    raise ProviderResponseFailure(PROVIDER_MISSING_OUTPUT_MESSAGE, diagnostics=diagnostics) from exc
+                error = RuntimeError(PROVIDER_REQUEST_FAILURE_MESSAGE)
+                error.diagnostics = diagnostics
+                raise error from exc
+            headers = raw.headers if raw_api else {}
+            status = raw.status_code if raw_api else 200
+            try:
+                response = raw.parse() if raw_api else raw
+            except Exception as exc:
+                diagnostics = exception_diagnostics(
+                    exc, http_status=status, response_headers=headers,
+                    elapsed_ms=int((time.monotonic() - started) * 1000), transport_phase="response_parse",
+                    secrets=(self.api_key or "",),
+                )
+                diagnostics["response_structure"] = {"body": "unparseable"}
+                raise ProviderResponseFailure(PROVIDER_MISSING_OUTPUT_MESSAGE, diagnostics=diagnostics) from exc
+            return self._parse_response(
+                response, model=model, size=size, provider_request_json=provider_request_json,
+                provider_output_json=provider_output_json, response_headers=headers,
+                http_status=status, started=started,
+            )
+        finally:
+            if hasattr(client, "close"):
+                client.close()
 
     def _parse_response(
         self,
@@ -114,37 +167,69 @@ class OpenAIImagesClient:
         size: str,
         provider_request_json: dict[str, Any],
         provider_output_json: dict[str, Any] | None = None,
+        response_headers: Any = None,
+        http_status: int = 200,
+        started: float | None = None,
     ) -> list[ImagesAPIResult]:
+        started = started if started is not None else time.monotonic()
         results: list[ImagesAPIResult] = []
-        usage = getattr(response, "usage", None)
+        usage = field(response, "usage")
         receipt_metadata = {
-            "request_id": getattr(response, "_request_id", None),
-            "response_id": getattr(response, "id", None),
-            "usage": usage.model_dump(mode="json") if hasattr(usage, "model_dump") else usage,
+            "request_id": request_id(response, response_headers, (self.api_key or "",)),
+            "response_id": (safe_message(field(response, "id"), (self.api_key or "",))[:255]
+                            if isinstance(field(response, "id"), str) else None),
+            "http_status": http_status,
+            "response_headers": safe_headers(response_headers, (self.api_key or "",)),
+            "response_structure": response_shape(response),
         }
         provider_output_json = {**(provider_output_json or {}),
                                 **{key: value for key, value in receipt_metadata.items() if value is not None}}
         now = datetime.now(UTC)
-        for item in getattr(response, "data", []) or []:
-            b64 = getattr(item, "b64_json", None)
-            if not b64:
-                continue
-            image_bytes = decode_b64_image(b64)
-            results.append(
-                ImagesAPIResult(
-                    bytes_data=image_bytes,
-                    mime_type=_mime_type_from_image_bytes(image_bytes),
-                    model_name=model,
-                    size=size,
-                    generated_at=now,
-                    revised_prompt=getattr(item, "revised_prompt", None),
-                    provider_request_json=provider_request_json,
-                    provider_output_json=provider_output_json or {},
+        phase = "response_parse"
+        try:
+            provider_output_json["usage"] = usage.model_dump(mode="json") if hasattr(usage, "model_dump") else usage
+            if provider_output_json["usage"] is not None and not isinstance(provider_output_json["usage"], dict):
+                raise ValueError("image_response_usage_invalid")
+            data = field(response, "data")
+            if not isinstance(data, list) or not data:
+                raise ValueError("image_response_data_missing_or_invalid")
+            for item in data:
+                phase = "image_decode"
+                b64, url = field(item, "b64_json"), field(item, "url")
+                if b64 is not None and b64 != "":
+                    if not isinstance(b64, str):
+                        raise ValueError("image_base64_type_invalid")
+                    if len(b64) > ((MAX_IMAGE_BYTES + 2) // 3) * 4:
+                        raise ValueError("image_output_too_large")
+                    image_bytes = b64decode(b64, validate=True)
+                elif isinstance(url, str) and url:
+                    phase = "image_download"
+                    image_bytes = download_image(url)
+                else:
+                    raise ValueError("image_response_output_missing")
+                phase = "image_validation"
+                if not image_bytes or len(image_bytes) > MAX_IMAGE_BYTES:
+                    raise ValueError("image_output_size_invalid")
+                with Image.open(BytesIO(image_bytes)) as image:
+                    if image.format not in {"PNG", "JPEG", "WEBP"} or getattr(image, "is_animated", False):
+                        raise ValueError("image_output_format_invalid")
+                    mime_type = Image.MIME[image.format]
+                    image.verify()
+                results.append(
+                    ImagesAPIResult(
+                        bytes_data=image_bytes, mime_type=mime_type, model_name=model, size=size, generated_at=now,
+                        revised_prompt=field(item, "revised_prompt"), provider_request_json=provider_request_json,
+                        provider_output_json=provider_output_json,
+                    )
                 )
+        except Exception as exc:
+            diagnostics = exception_diagnostics(
+                exc, provider_request_id=receipt_metadata["request_id"], http_status=http_status,
+                response_headers=response_headers, elapsed_ms=int((time.monotonic() - started) * 1000),
+                transport_phase=phase, secrets=(self.api_key or "",),
             )
-
-        if not results:
-            raise RuntimeError(PROVIDER_MISSING_OUTPUT_MESSAGE)
+            diagnostics["response_structure"] = receipt_metadata["response_structure"]
+            raise ProviderResponseFailure(PROVIDER_MISSING_OUTPUT_MESSAGE, diagnostics=diagnostics) from exc
         return results
 
     def _with_productflow_metadata(
@@ -199,13 +284,9 @@ class OpenAIImagesClient:
         if req_style:
             request_params["style"] = req_style
 
-        try:
-            response = client.images.generate(**request_params)
-        except Exception as exc:
-            raise RuntimeError(PROVIDER_REQUEST_FAILURE_MESSAGE) from exc
         provider_output_json = self._with_productflow_metadata(None, notes=[])
-        return self._parse_response(
-            response,
+        return self._request_images(
+            client, "generate", request_params,
             model=req_model,
             size=size,
             provider_request_json={k: v for k, v in request_params.items() if k != "response_format"},
@@ -223,7 +304,7 @@ class OpenAIImagesClient:
         quality: str | None = None,
         n: int = 1,
     ) -> list[ImagesAPIResult]:
-        client = self._client()
+        client = self._client(240.0)
         req_model = model or self.model
         req_quality = quality or self.quality
 
@@ -253,15 +334,11 @@ class OpenAIImagesClient:
             has_mask=mask is not None,
         )
 
-        try:
-            response = client.images.edit(**request_params)
-        except Exception as exc:
-            raise RuntimeError(PROVIDER_REQUEST_FAILURE_MESSAGE) from exc
         provider_output_json = self._with_productflow_metadata(
             None, notes=[], requested_image_count=len(image_files), effective_image_count=len(image_files),
         )
-        return self._parse_response(
-            response,
+        return self._request_images(
+            client, "edit", request_params,
             model=req_model,
             size=size,
             provider_request_json=log_params,

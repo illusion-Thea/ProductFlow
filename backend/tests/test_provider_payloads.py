@@ -1698,7 +1698,9 @@ def test_openai_images_provider_factory_and_client_generate_payload(
         "quality": "high",
         "style": "vivid",
     }
-    assert result.provider_output_json == {}
+    assert result.provider_output_json["http_status"] == 200
+    assert result.provider_output_json["response_headers"] == {}
+    assert result.provider_output_json["response_structure"]["data"]["count"] == 1
 
 
 def test_google_gemini_provider_factory_and_client_generate_payload(

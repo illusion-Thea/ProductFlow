@@ -46,6 +46,9 @@ def operation_response(session: Session, operation: ExecutionOperation) -> dict:
         "image_provider_rate_limited": "图片供应商限流或额度不足，请检查额度后明确重试。",
         "image_provider_rejected": "图片供应商拒绝了本次输入，请检查模型能力、尺寸与输入限制。",
         "image_provider_outcome_unknown": "图片请求结果未知，可能已经计费；不会自动重试。",
+        "provider_response_processing_failed": (
+            "供应商已返回响应，但图片解析、下载或校验失败，可能已计费；不会自动重试。请凭请求编号核对结果。"
+        ),
     }.get(attempt.outcome_reason, error)
     if operation.state in {"failed", "dispatch_blocked", "awaiting_local_decision"} and not error:
         error = ("本地排版或保存需要处理，可恢复原任务，不会再次调用模型。"

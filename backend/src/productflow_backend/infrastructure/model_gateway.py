@@ -14,6 +14,7 @@ from PIL import Image, ImageOps
 from productflow_backend.application.execution.ports import DispatchPermit, TransportResult
 from productflow_backend.config import get_settings
 from productflow_backend.infrastructure.logging import log_execution_event
+from productflow_backend.infrastructure.provider_diagnostics import exception_diagnostics
 from productflow_backend.infrastructure.verification import IsolationError, inside_run, manifest
 
 
@@ -21,12 +22,30 @@ class DefinitiveProviderFailure(RuntimeError):
     """A received refusal/invalid payload is a spent, definite failed request."""
 
 
+class ProviderResponseFailure(DefinitiveProviderFailure):
+    """Received response, but local parsing/download failed; billing is unconfirmed."""
+
+    def __init__(self, message: str, *, diagnostics: dict) -> None:
+        super().__init__(message)
+        self.diagnostics = diagnostics
+        self.request_id = diagnostics.get("provider_request_id")
+
+
 class UnknownProviderOutcome(RuntimeError):
     """May have reached the provider: never repeat generation implicitly."""
 
-    def __init__(self, message: str, *, request_id: str | None = None) -> None:
+    def __init__(
+        self, message: str, *, request_id: str | None = None, cause: BaseException | None = None,
+        diagnostics: dict | None = None,
+    ) -> None:
         super().__init__(message)
-        self.request_id = request_id
+        self.diagnostics = diagnostics or exception_diagnostics(cause or self, provider_request_id=request_id)
+        self.request_id = request_id or self.diagnostics.get("provider_request_id")
+        self.diagnostics["provider_request_id"] = self.request_id
+        for key, value in self.diagnostics.items():
+            setattr(self, key, value)
+        if cause is not None:
+            self.__cause__ = cause
 
 
 class SyntheticTransport:

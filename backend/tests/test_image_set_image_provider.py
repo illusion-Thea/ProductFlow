@@ -61,7 +61,8 @@ def test_images_sdk_sends_original_once_keeps_usage_request_id_and_unknown_cost(
             headers={"x-request-id": "req-image-fixture"})
 
     monkeypatch.setattr("productflow_backend.infrastructure.image.images_provider.single_request_http_client",
-                        lambda: httpx.Client(transport=httpx.MockTransport(respond)))
+                        lambda seconds: httpx.Client(transport=httpx.MockTransport(respond),
+                                                     timeout=httpx.Timeout(seconds, connect=10)))
     op_id = generation["items"][0]["operation"]["id"]
     finish_image(op_id)
     finish_image(op_id)
@@ -73,7 +74,7 @@ def test_images_sdk_sends_original_once_keeps_usage_request_id_and_unknown_cost(
     assert b'name="quality"\r\n\r\nmedium\r\n' in request.content
     assert b'\x89PNG\r\n\x1a\n' in request.content
     assert b"Hello" not in request.content  # Copy is rendered locally, never sent for rasterized text.
-    assert all(value == 180 for value in request.extensions["timeout"].values())
+    assert request.extensions["timeout"] == {"connect": 10, "read": 180, "write": 180, "pool": 180}
     item = round_detail(client, root, generation)["items"][0]
     expected = {200: "succeeded", 429: "failed", 500: "unknown", 408: "unknown"}[http_status]
     assert item["operation"]["state"] == expected
@@ -115,7 +116,7 @@ def test_revision_sdk_uses_selected_jpeg_base_first_and_original_second_without_
             headers={"x-request-id": f"req-revision-fixture-{len(requests)}"})
 
     monkeypatch.setattr("productflow_backend.infrastructure.image.images_provider.single_request_http_client",
-                        lambda: httpx.Client(transport=httpx.MockTransport(respond)))
+                        lambda *args: httpx.Client(transport=httpx.MockTransport(respond)))
     root = generation_ready
     generation = start(client, root).json()
     finish_image(generation["items"][0]["operation"]["id"])
