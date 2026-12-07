@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
+from pydantic import Field, ValidationError, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -128,6 +128,10 @@ class Settings(BaseSettings):
     session_cookie_name: str = "session"
     prototype_execution_enabled: bool = False
     execution_stub_only: bool = True
+    image_set_execution_enabled: bool = False
+    image_set_real_request_limit: int = Field(default=0, ge=0)
+    image_set_analysis_timeout_seconds: int = Field(default=180, ge=1, le=600)
+    image_set_generation_timeout_seconds: int = Field(default=180, ge=1, le=600)
     execution_environment_id: str = "disabled"
     execution_release_id: str = "m1-01-stub-v1"
     execution_queue_name: str = "m101_disabled"
@@ -195,6 +199,9 @@ class Settings(BaseSettings):
     image_session_prompt_max_length: int = Field(default=16_000, ge=1, le=100_000)
 
     upload_max_image_bytes: int = 10 * 1024 * 1024
+    image_set_max_assets: int = Field(default=6, ge=1, le=6)
+    image_set_upload_max_pixels: int = Field(default=80_000_000, ge=1, le=80_000_000)
+    image_set_info_max_length: int = Field(default=16_000, ge=1, le=100_000)
     upload_max_reference_images: int = 6
     upload_max_pixels: int = 16_000_000
     upload_allowed_image_mime_types: str = "image/png,image/jpeg,image/webp"
@@ -255,12 +262,6 @@ class Settings(BaseSettings):
     def _normalize_image_tool_allowed_fields(cls, value: Any) -> str:
         return normalize_image_tool_allowed_fields(value)
 
-    @model_validator(mode="after")
-    def _validate_distinct_settings_token(self) -> Settings:
-        if self.settings_access_token and self.settings_access_token.strip() == self.admin_access_key:
-            raise ValueError("SETTINGS_ACCESS_TOKEN 必须与 ADMIN_ACCESS_KEY 分开设置")
-        return self
-
     @property
     def cors_origins(self) -> list[str]:
         return [origin.strip() for origin in self.backend_cors_origins.split(",") if origin.strip()]
@@ -287,12 +288,25 @@ def get_settings() -> Settings:
 
 
 def _settings_from_environment(**overrides: str) -> Settings:
+    if os.environ.get("PF_RUNTIME_CONTRACT"):
+        from productflow_backend.infrastructure.managed_runtime import validate_settings
+
+        settings = Settings(_env_file=None, **overrides)
+        validate_settings(settings)
+        return settings
     if os.environ.get("M101_MANIFEST"):
         from productflow_backend.infrastructure.verification import validate_settings
 
         settings = Settings(_env_file=None, **overrides)
         validate_settings(settings)
         return settings
+    if os.environ.get("APP_ENV", "development") not in {"production", "test"}:
+        raise ValueError(
+            "本机开发服务必须通过已登记的环境启动；请使用 Run-ProductFlow.ps1，"
+            "验证任务使用验证入口。不会读取工作区 .env 或选择其他环境。"
+        )
+    if os.environ.get("APP_ENV") == "test":
+        return Settings(_env_file=None, **overrides)
     return Settings(**overrides)
 
 
@@ -515,6 +529,19 @@ CONFIG_DEFINITIONS: tuple[ConfigDefinition, ...] = (
         category="海报与上传",
         input_type="number",
         minimum=1,
+    ),
+    ConfigDefinition(
+        key="image_set_max_assets", label="套图素材数量上限", category="海报与上传",
+        input_type="number", minimum=1, maximum=6,
+    ),
+    ConfigDefinition(
+        key="image_set_info_max_length", label="套图七段信息字符上限", category="海报与上传",
+        input_type="number", minimum=1, maximum=100_000,
+    ),
+    ConfigDefinition(
+        key="image_set_upload_max_pixels", label="套图原图最大像素数", category="海报与上传",
+        input_type="number", minimum=1, maximum=80_000_000,
+        description="默认 8000 万像素。优先保留原分辨率，仅在最终 PNG 超过 10 MiB 时等比例缩小；原文件完整保留。",
     ),
     ConfigDefinition(
         key="upload_max_reference_images",

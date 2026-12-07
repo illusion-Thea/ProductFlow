@@ -14,6 +14,7 @@ from sqlalchemy import select
 from productflow_backend.config import (
     CONFIG_DEFINITION_BY_KEY,
     RUNTIME_CONFIG_KEYS,
+    Settings,
     get_runtime_settings,
     get_settings,
     normalize_config_values,
@@ -28,6 +29,38 @@ from productflow_backend.infrastructure.provider_config import (
     resolve_image_provider_config,
     resolve_text_provider_config,
 )
+
+
+@pytest.mark.parametrize("app_env", ["development", "test", "verification", "production"])
+def test_shared_access_credentials_are_valid_in_every_environment(configured_env: Path, app_env: str) -> None:
+    values = get_settings().model_dump() | {
+        "app_env": app_env,
+        "admin_access_key": "shared-access-example",
+        "settings_access_token": "shared-access-example",
+    }
+    settings = Settings(_env_file=None, **values)
+    assert settings.admin_access_key == settings.settings_access_token
+
+
+def test_matching_access_values_still_require_explicit_settings_unlock(
+    configured_env: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from productflow_backend.presentation.api import create_app
+
+    monkeypatch.setenv("ADMIN_ACCESS_KEY", "shared-access-example")
+    monkeypatch.setenv("SETTINGS_ACCESS_TOKEN", "shared-access-example")
+    get_settings.cache_clear()
+    client = TestClient(create_app())
+    assert client.get("/api/settings").status_code == 401
+    assert client.post("/api/auth/session", json={"admin_key": "shared-access-example"}).status_code == 200
+    assert client.get("/api/settings").status_code == 403
+    assert client.post("/api/settings/unlock", json={"token": "incorrect-example"}).status_code == 401
+    assert client.post("/api/settings/unlock", json={"token": "shared-access-example"}).status_code == 200
+    response = client.get("/api/settings")
+    assert response.status_code == 200
+    assert "shared-access-example" not in response.text
+    assert client.post("/api/auth/session", json={"admin_key": "shared-access-example"}).status_code == 200
+    assert client.get("/api/settings").status_code == 403
 
 
 def test_auth_session_required(configured_env: Path) -> None:
@@ -168,8 +201,7 @@ def test_settings_api_requires_secondary_unlock(configured_env: Path) -> None:
     config = client.get("/api/settings")
     assert config.status_code == 200
     payload = config.json()
-    assert "super-secret-settings-token" not in str(payload)
-    assert "super-secret-admin-key" not in str(payload)
+    assert "super-secret-access-key" not in str(payload)
 
     _login(client)
     relogin_state = client.get("/api/settings/lock-state")
@@ -205,8 +237,8 @@ def test_runtime_config_ignores_database_rows_for_env_only_settings(configured_e
         session.close()
 
     settings = get_runtime_settings()
-    assert settings.admin_access_key == "super-secret-admin-key"
-    assert settings.settings_access_token == "super-secret-settings-token"
+    assert settings.admin_access_key == "super-secret-access-key"
+    assert settings.settings_access_token == "super-secret-access-key"
     assert settings.session_secret == "super-secret-session-key-123"
     assert settings.database_url != "sqlite:///database-override.db"
     assert settings.redis_url == get_settings().redis_url
@@ -365,7 +397,8 @@ def test_settings_export_includes_migratable_runtime_config_provider_secrets_and
     assert exported.status_code == 200
     payload = exported.json()
     assert payload["metadata"]["schema_version"] == 1
-    assert payload["metadata"]["app"] == "ProductFlow"
+    assert payload["metadata"]["app"] == "星波创坊"
+    assert payload["metadata"]["compatibility"] == "productflow-settings-v1"
     assert payload["metadata"]["app_version"]
     assert payload["runtime_config"]["generation_max_concurrent_tasks"] == 2
     assert payload["runtime_config"]["deletion_enabled"] is True
@@ -380,8 +413,7 @@ def test_settings_export_includes_migratable_runtime_config_provider_secrets_and
         "app_port",
         "storage_root",
     }.isdisjoint(payload["runtime_config"])
-    assert "super-secret-settings-token" not in str(payload)
-    assert "super-secret-admin-key" not in str(payload)
+    assert "super-secret-access-key" not in str(payload)
     assert "super-secret-session-key-123" not in str(payload)
     assert "sqlite:///" not in str(payload)
     assert "redis://localhost:6379/9" not in str(payload)
@@ -406,6 +438,8 @@ def test_settings_import_preview_and_commit_replaces_runtime_and_provider_config
     exported = client.get("/api/settings/export")
     assert exported.status_code == 200
     document = exported.json()
+    # Existing exports retain the old informational brand and remain importable.
+    document["metadata"]["app"] = "ProductFlow"
     imported_profile_id = "11111111-1111-4111-8111-111111111111"
     document["runtime_config"]["generation_max_concurrent_tasks"] = 4
     document["runtime_config"]["deletion_enabled"] = True
@@ -480,6 +514,40 @@ def test_settings_import_preview_and_commit_replaces_runtime_and_provider_config
         assert bindings["image"].config_json == {"responses_background_enabled": True}
     finally:
         session.close()
+
+
+def test_settings_import_accepts_retired_image_set_raw_limit_without_restoring_it(configured_env: Path) -> None:
+    from productflow_backend.presentation.api import create_app
+
+    client = TestClient(create_app())
+    _login(client)
+    _unlock_settings(client)
+    document = client.get("/api/settings/export").json()
+    assert "image_set_upload_max_bytes" not in document["runtime_config"]
+    document["runtime_config"]["image_set_upload_max_bytes"] = 25 * 1024 * 1024
+    document["runtime_config"].pop("image_set_upload_max_pixels")
+    updated = client.patch("/api/settings", json={"values": {"image_set_upload_max_pixels": 32_000_000}})
+    assert updated.status_code == 200
+    preview = client.post("/api/settings/import/preview", json=document)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["runtime_config_count"] == len(RUNTIME_CONFIG_KEYS)
+    imported = client.post("/api/settings/import", json=document)
+    assert imported.status_code == 200, imported.text
+    assert "image_set_upload_max_bytes" not in {item["key"] for item in imported.json()["config"]["items"]}
+    assert "image_set_upload_max_bytes" not in client.get("/api/settings/export").json()["runtime_config"]
+    assert client.get("/api/settings/runtime").json()["image_set_upload_max_pixels"] == 32_000_000
+
+
+@pytest.mark.parametrize("limit", [0, 80_000_001])
+def test_image_set_pixel_setting_rejects_out_of_range_values(configured_env: Path, limit: int) -> None:
+    from productflow_backend.presentation.api import create_app
+
+    client = TestClient(create_app())
+    _login(client)
+    _unlock_settings(client)
+    response = client.patch("/api/settings", json={"values": {"image_set_upload_max_pixels": limit}})
+    assert response.status_code == 400
+    assert client.get("/api/settings/runtime").json()["image_set_upload_max_pixels"] == 80_000_000
 
 
 def test_settings_import_rejects_unknown_version_and_rolls_back_invalid_bindings(configured_env: Path) -> None:
@@ -1351,6 +1419,10 @@ def test_image_generation_max_dimension_runtime_config_controls_size_bounds(conf
     runtime = client.get("/api/settings/runtime")
     assert runtime.status_code == 200
     assert runtime.json() == {
+        "image_set_max_assets": 6,
+        "image_set_upload_max_pixels": 80_000_000,
+        "image_set_info_max_length": 16000,
+        "upload_max_pixels": 16_000_000,
         "image_session_prompt_max_length": 16000,
         "image_generation_max_dimension": 3840,
         "image_tool_allowed_fields": [

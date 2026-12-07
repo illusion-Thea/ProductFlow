@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, LayoutGrid } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
 import { api, ApiError } from "../lib/api";
 import { useI18n } from "../lib/preferences";
+import { Brand } from "../components/Brand";
 
 interface LoginPageProps {
   authenticated: boolean;
@@ -52,11 +53,7 @@ export function LoginPage({ authenticated }: LoginPageProps) {
 
       <div className="relative w-full max-w-sm px-6">
         <div className="mb-10">
-          <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-900 shadow-sm shadow-zinc-900/20 dark:border dark:border-violet-400/35 dark:bg-violet-500/18 dark:shadow-violet-950/30">
-            <LayoutGrid size={20} className="text-white" strokeWidth={2} />
-          </div>
-          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-white">ProductFlow</h1>
-          <p className="mt-1 text-sm text-zinc-500 dark:text-slate-400">{t("login.subtitle")}</p>
+          <h1 className="text-zinc-900 dark:text-white"><Brand size={40} /></h1>
         </div>
 
         <form onSubmit={handleLogin} className="space-y-4">

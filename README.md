@@ -1,29 +1,27 @@
 <p align="center">
-  <img src="docs/assets/productflow-brand-concept.png" alt="ProductFlow brand concept: product card connected to AI copy and image workflow nodes" width="168">
+  <img src="web/public/xingbo-mark.svg" alt="星波创坊" width="64" height="64">
 </p>
 
-# ProductFlow
+# 星波创坊
 
 [中文](README.md) | [English](README.en.md)
-<p align="center">
-  <a href="https://draw.devbin.de"><strong>体验站 / Live Demo</strong></a>
-</p>
+星波创坊服务厦门星波跨境电商团队，辅助商品图片制作与素材管理。设计、运营和管理人员可以整理商品原图与参考素材，策划和生成图片，编辑文案排版，并查看历史版本和下载结果。
 
-ProductFlow 是面向单人或小团队商家的开源自托管商品素材工作台。核心链路覆盖商品资料、参考图、AI 文案、AI/模板海报、连续生图会话、生成图画廊和可视化工作流。
-
-当前整个项目（含服饰二开）仅支持桌面浏览器；手机、平板及移动端适配不在开发与验收范围。请使用桌面浏览器配合鼠标和键盘操作。
+当前界面使用中文，仅支持桌面浏览器；手机、平板及移动端适配不在开发与验收范围。请使用桌面浏览器配合鼠标和键盘操作。
 
 当前形态为私有单管理员实例。自托管部署需要 PostgreSQL、Redis、后端 API、Dramatiq worker、Web 前端，以及可用的文本/图片模型供应商。
 
-> **适用范围与服饰二开：** 本文说明原项目当前功能与技术状态。服饰二开的产品行为与验收以 [二开 PRD](docs/garment/PRD.md) 为准，实现约束见 [技术设计](docs/garment/TECH_DESIGN.md)，AI 开发从 [DEVELOPMENT](docs/garment/DEVELOPMENT.md) 进入。二开正文先维护中文。本文中的单管理员、本地存储及旧执行行为说明原有状态，不限制二开目标。
+> **文档范围：** 本文记录基础工作台的功能与运行方式。服饰正式生产的产品规则和验收标准见 [产品 PRD](docs/garment/PRD.md)，技术契约见 [技术设计](docs/garment/TECH_DESIGN.md)，阶段安排见 [开发入口](docs/garment/DEVELOPMENT.md)。独立商品套图的当前操作和边界见 [套图说明](docs/image-sets/DEVELOPMENT.md)。
 >
-> **验证状态：** 本轮仅核对文档接入；未在本轮复核且无可复用证据的现状内容均标记为 **待验证**，已有结论以具体任务证据为准。对应功能实现并验证后，同步本文及中英文对应文件，用户指南的具体操作随功能交付更新；详细 FR/AC 规则只维护在二开 PRD 中。
+> **实现与验证：** 功能可用、原型验证、正式生产验收分别记录，以对应版本的任务和测试证据为准。共享登录、本地存储等当前实现描述不改变已确认的账号、权限和生产要求。
 
 ## 功能概览
 
-M1-01 已增加仅用于独立替身实例的原型任务、请求账本与受控派发，操作与隔离验证命令见 [M1-01 验证指南](docs/garment/M1-01-VERIFICATION.md)。这部分需验证环境标记，尚不支持真实模型或生产部署；十张底图不代表成品、采用或首轮质量通过。历史模型验证记录保持独立。
+### 商品套图（试用）
 
-M1-02 在同一隔离原型中增加 Pillow 本地成品、文字/布局/字体版本、零模型修改和有限本地恢复，操作与验收入口见 [M1-02 指南](docs/garment/M1-02-VERIFICATION.md)。蒙版、完整 M1、真实样本/模型冻结及 M2 仍属后续阶段。
+- 保存商品资料与原图，显式发起商品分析和逐图策划，确认所选方案后生成图片。
+- 支持编辑文案排版、单张画面修改、版本反馈、当前成品选择和下载。
+- 当前为独立的灵活套图试用功能；正式固定十位置批次、首轮质量和生产容量仍需按产品基线独立验收。操作与限制见 [商品套图说明](docs/image-sets/DEVELOPMENT.md)。
 
 ### 商品/工作台
 
@@ -48,7 +46,9 @@ M1-02 在同一隔离原型中增加 Pillow 本地成品、文字/布局/字体�
 ### 画廊
 
 - `/gallery` 集中保存文/图生图结果。
-- 条目保留来源会话、关联商品、提示词、尺寸、模型和下载入口。
+- 以四列图片卡片浏览，随桌面窗口宽度调整列数；图片完整展示，支持亮暗主题和键盘打开大图。
+- 用“保存日期”选择范围后自动筛选，包含北京时间的起止两天；清除日期恢复全部图片。
+- 大图详情保留来源会话、完整提示词、实际/请求尺寸、模型、保存时间、供应商备注和原图下载入口。
 
 ### 配置与运行
 
@@ -61,47 +61,38 @@ M1-02 在同一隔离原型中增加 Pillow 本地成品、文字/布局/字体�
 
 ### 产品内帮助
 
-- 顶部导航提供 `/help` 帮助页。
+- 左侧导航提供 `/help` 帮助页。
 - 帮助页按真实页面域组织：入门、画布工作台、画廊、文/图生图、配置。
 - 文档页包含左侧分页导航、本页目录、上一页/下一页和本地全文搜索。
 
-### 界面预览
-
-![商品列表示例](images/preview1.png)
-
-![商品工作台示例](images/preview2.png)
-
-![新建商品示例](images/preview3.png)
-
-![图生图面板示例](images/preview4.png)
-
-![暗色模式与英文模式示例](images/preview5.png)
+![星波创坊帮助总览](docs/assets/xingbo-help.png)
 
 ## 当前边界
 
-暂不提供多用户/多租户、团队权限、支付、托管账号体系、自动投放/自动上架、视频生成、Kubernetes/Helm/发布版容器镜像等生产编排包。仓库内 Docker Compose 自托管路径已可用。
+项目处于内部试用与持续迭代阶段。独立账号、团队权限、完整正式批次及容量/恢复目标仍需建设或验证；当前不提供视频生成、公共多租户、支付、自动投放或自动上架。仓库保留 Docker Compose 自托管路径。
 
 ## 产品入口与文档
 
-- 产品内帮助：顶部导航 **帮助**，路由 `/help`
+- 产品内帮助：左侧导航 **帮助**，路由 `/help`
 - 新手操作参考：`docs/USER_GUIDE.md`
 - 架构说明：`docs/ARCHITECTURE.md`
 - 当前架构健康度复审：`docs/ARCHITECTURE_HEALTH_REVIEW.md`
 - 路线图：`docs/ROADMAP.md`
 - 版本记录：`CHANGELOG.md`
-- 品牌资产：`docs/assets/productflow-brand-concept.png`、`docs/assets/productflow-mark.svg`
-- Web metadata / favicon 资产：`web/public/productflow-brand-concept.png`、`web/public/productflow-mark.svg`
+- 品牌标志 / favicon：`web/public/xingbo-mark.svg`
+- 分享图片：`web/public/xingbo-brand.png`
+- 历史原型验证：[M1-01](docs/garment/M1-01-VERIFICATION.md)、[M1-02](docs/garment/M1-02-VERIFICATION.md)、[M1-03](docs/garment/M1-03-VERIFICATION.md)。各指南只代表对应原型和证据范围。
 
 ## 技术栈
 
 - 后端：Python 3.12、FastAPI、SQLAlchemy、Alembic、Dramatiq、Redis、PostgreSQL、Pillow、OpenAI Python SDK。
 - 前端：React 19、Vite、TypeScript、React Router、TanStack Query、Tailwind CSS 4。
-- 本地开发入口：根目录 `justfile`；无 `just` 时可直接执行下文列出的原始命令。
+- 本地开发入口：已登记的运行环境；具体命令见下文和环境隔离说明。
 - 文档：`docs/PRD.md`、`docs/USER_GUIDE.md`、`docs/ARCHITECTURE.md`、`docs/ARCHITECTURE_HEALTH_REVIEW.md`、`docs/ROADMAP.md`、`CHANGELOG.md`。
 
 ## 开源依赖与致谢
 
-ProductFlow 的应用代码之外，仓库还保留了一套面向 AI 协作的项目工作流资产。特别感谢**真诚、友善、团结、专业**的 Linuxdo 社区。
+星波创坊 的应用代码之外，仓库还保留了一套面向 AI 协作的项目工作流资产。特别感谢**真诚、友善、团结、专业**的 Linuxdo 社区。
 <p>
   <a href="https://linux.do">
     <img src="https://img.shields.io/badge/LinuxDo-community-1f6feb" alt="LinuxDo">
@@ -155,8 +146,8 @@ ProductFlow/
     ROADMAP.md
     ROADMAP.en.md
     assets/
-      productflow-brand-concept.png
-      productflow-mark.svg
+      xingbo-brand.png
+      xingbo-mark.svg
   backend/
     Dockerfile
     pyproject.toml
@@ -169,8 +160,8 @@ ProductFlow/
     nginx.conf
     package.json
     public/
-      productflow-brand-concept.png
-      productflow-mark.svg
+      xingbo-brand.png
+      xingbo-mark.svg
     src/
   .trellis/
     workflow.md
@@ -193,7 +184,7 @@ cp .env.example .env
 至少修改以下值：
 
 - `ADMIN_ACCESS_KEY`：登录后台使用的管理员密钥；密钥本身只从环境变量读取，不写入数据库。
-- `SETTINGS_ACCESS_TOKEN`：配置页二次解锁令牌，必须与登录密钥分开。
+- `SETTINGS_ACCESS_TOKEN`：配置页二次解锁令牌；当前开发环境可以与登录密钥相同，但仍需单独执行设置解锁。
 - `SESSION_SECRET`：签名 session cookie 的长随机字符串。
 - `POSTGRES_PASSWORD`：PostgreSQL 密码；Compose 会用它拼出容器内的 `DATABASE_URL`。
 
@@ -289,7 +280,7 @@ docker compose down -v
 
 ## 本地开发路径
 
-修改代码并使用热重载开发时，使用本地开发路径。
+修改代码或并行开发时，使用[本机环境隔离入口](docs/agents/environment-isolation.md)。先登记任务环境，再启动同一环境的 API、worker 和前端。
 
 ### 1. 准备工具
 
@@ -299,94 +290,38 @@ docker compose down -v
 - `uv`
 - Node.js 20+ 或兼容版本
 - `pnpm`
-- Docker / Docker Compose
+- 本机 PostgreSQL 和 Redis 可执行文件（Compose 部署是另一条路径）
 - `just`（可选；下文同时列出原始命令）
 
-### 2. 复制环境变量
+### 2. 登记本机工具和环境
 
-```bash
-cp .env.example .env
-cp .env.dev.example .env.dev
-cp web/.env.example web/.env
+按[初始化步骤](docs/agents/environment-isolation.md#初始化与日常命令)配置独立的状态目录、工具路径和 mock PostgreSQL 实例，安装已提交的控制程序。每个任务从空库开始，使用独立数据库账号、Redis、存储和端口。登录与设置解锁可读取私有默认配置中的同一开发访问值，session 凭据独立生成；既有环境不会随默认配置更新而自动切换。详见[当前开发访问基线](docs/agents/environment-isolation.md#当前开发访问基线)。托管进程不补读 `.env` / `.env.dev`，前端不获得后端密钥。
+
+### 3. 安装依赖、迁移、启动
+
+以下命令在完成初始化后运行，路径和环境 ID 使用自己的登记值：
+
+```powershell
+$runtime = 'C:/ProductFlowRuntime'
+$tools = Get-Content -LiteralPath "$runtime/tools.json" -Raw | ConvertFrom-Json
+& $tools.controller_python $tools.controller_entry --state-root $runtime create example --code-root C:/Code/ProductFlow-example
+& $tools.controller_python $tools.controller_entry --state-root $runtime prepare example
+& $tools.controller_python $tools.controller_entry --state-root $runtime migrate example
+& $tools.controller_python $tools.controller_entry --state-root $runtime start example
+& $tools.controller_python $tools.controller_entry --state-root $runtime status example
 ```
 
-`.env.example` 的 `DATABASE_URL` / `REDIS_URL` 面向 Compose 容器网络；本地热重载开发命令会通过 `.env.dev` 使用宿主机 `localhost:${POSTGRES_HOST_PORT:-15432}` 和 `localhost:${REDIS_HOST_PORT:-16379}`。至少需要把 `.env` / `.env.dev` 中的这些值改成自己的随机值：
+`prepare` 使用冻结的 uv/pnpm lockfile；`migrate` 只操作选定任务库；`start` 校验 schema、身份和端口后同时启动服务，不自动迁移。查看 `status` 返回的 Web 地址、服务状态和独立日志目录。API `/healthz` 应返回 `{"status":"ok"}`。
 
-- `ADMIN_ACCESS_KEY`：登录后台使用的管理员密钥；密钥本身只从环境变量读取，不写入数据库。
-- `SETTINGS_ACCESS_TOKEN`：配置页二次解锁令牌，必须与登录密钥分开。
-- `SESSION_SECRET`：签名 session cookie 的长随机字符串。
-- `POSTGRES_PASSWORD`：本地 PostgreSQL 密码，同时保持 `.env.dev` 的 `DATABASE_URL` 中密码一致。
-
-`.env.dev.example` 使用开发端口、Redis DB 1 和 `backend/storage-dev`，数据库名与默认 `docker-compose.yml` 保持一致。使用单独开发数据库时，需要先在 PostgreSQL 中创建对应数据库，再调整 `.env.dev` 的 `DATABASE_URL`。本地开发 storage 与生产 Compose 隔离：`just backend-run` / `just backend-worker` 及对应原始命令会读取 `.env.dev` 中的 `STORAGE_ROOT=./backend/storage-dev`。避免通过 `source .env` 或生产 `STORAGE_HOST_PATH` 启动开发进程。
-
-### 3. 仅启动开发依赖
-
-本地热重载开发只用 Compose 启动 PostgreSQL 和 Redis；API、worker 和 Web 由下一步的本机命令启动。完整自托管栈使用上文的 `docker compose up -d --build`。
-
-```bash
-docker compose up -d productflow-postgres productflow-redis
-```
-
-### 4. 安装依赖并迁移数据库
-
-使用 `just`：
-
-```bash
-just backend-install
-just web-install
-just backend-migrate
-```
-
-无 `just` 时：
-
-```bash
-uv sync --directory backend --extra dev
-pnpm --dir web install
-bash scripts/with_dev_env.sh uv run --directory backend alembic upgrade head
-```
-
-### 5. 启动后端、worker 和前端
-
-开三个终端分别运行。使用 `just`：
-
-```bash
-just backend-run
-just backend-worker
-just web-dev
-```
-
-无 `just` 时：
-
-```bash
-bash scripts/with_dev_env.sh bash -lc 'uv run --directory backend uvicorn productflow_backend.main:app --reload --host 0.0.0.0 --port "${APP_PORT:-29282}"'
-bash scripts/with_dev_env.sh uv run --directory backend dramatiq --processes 2 --threads 4 productflow_backend.workers
-bash scripts/with_dev_env.sh bash -lc 'web_port="${WEB_PORT:-29283}"; api_target="${VITE_DEV_PROXY_TARGET:-http://127.0.0.1:${APP_PORT:-29282}}"; VITE_API_BASE_URL= VITE_DEV_PROXY_TARGET="$api_target" pnpm --dir web dev -- --host 0.0.0.0 --port "$web_port" --strictPort'
-```
-
-默认开发端口来自 `.env.dev.example`：
-
-- API：`http://localhost:29282`
-- Web：`http://localhost:29283`
-
-打开 Web 页面后使用 `ADMIN_ACCESS_KEY` 登录。顶部导航提供 **商品/工作台**、**文/图生图**、**画廊**、**帮助** 和 **配置**。
-
-### 6. 开发健康检查
-
-```bash
-curl http://127.0.0.1:29282/healthz
-```
-
-预期返回：
-
-```json
-{"status":"ok"}
-```
+日常也可使用 `Run-ProductFlow.ps1 -StateRoot <runtime> -Action start -Environment <id>`。公共 develop 经精确批准的 PR 合并后自动更新；首次迁入现有开发数据和兼容性不明确的迁移按[操作规则](docs/agents/environment-isolation.md)处理。旧无环境参数的 dotenv 启动 recipes 已停用。
 
 ## 模型与供应商配置
 
-ProductFlow 把文本和图片能力分开配置。基础设施配置（数据库、Redis、session、管理员密钥）仍然只从环境变量读取；业务配置可在前端 `/settings` 页面写入数据库并覆盖环境变量默认值。
+星波创坊 把文本和图片能力分开配置。基础设施配置（数据库、Redis、session、管理员密钥）仍然只从环境变量读取；业务配置可在前端 `/settings` 页面写入数据库并覆盖环境变量默认值。
 
-登录门禁 `admin_access_required` 默认开启。普通工作台和私有 API 需要 `ADMIN_ACCESS_KEY` 登录。二次解锁 `/settings` 后可关闭该开关，让普通工作台/API 免登录访问。`ADMIN_ACCESS_KEY` 仍必须保留在环境变量中，作为重新开启登录后的管理员入口。`SETTINGS_ACCESS_TOKEN` 始终独立保护配置页读取和写入。
+托管任务和公共开发环境强制使用 mock；下述真实供应商配置用于单独管理的试用或部署环境。
+
+登录门禁 `admin_access_required` 默认开启。普通工作台和私有 API 需要 `ADMIN_ACCESS_KEY` 登录。二次解锁 `/settings` 后可关闭该开关，让普通工作台/API 免登录访问。`ADMIN_ACCESS_KEY` 仍必须保留在环境变量中，作为重新开启登录后的管理员入口。`SETTINGS_ACCESS_TOKEN` 仍通过单独的设置解锁步骤保护配置页读取和写入；当前开发环境可以与登录密钥相同，但仍需单独执行设置解锁。
 
 业务整删默认关闭：`DELETION_ENABLED=false` 时商品删除和连续生图会话删除 API 会返回 403，以便体验站保留违规内容溯源证据。工作流节点/连线编辑和参考图删除不受该开关影响。需要清理整条商品或会话数据时，管理员可在 `/settings` 显式开启“启用业务删除”，或通过环境默认值开启。
 
@@ -396,8 +331,8 @@ ProductFlow 把文本和图片能力分开配置。基础设施配置（数据�
 - `TEXT_PROVIDER_KIND`、`TEXT_API_KEY`、`TEXT_BASE_URL`、`TEXT_BRIEF_MODEL`、`TEXT_COPY_MODEL`、`IMAGE_PROVIDER_KIND`、`IMAGE_API_KEY`、`IMAGE_BASE_URL`、`IMAGE_GENERATE_MODEL`、`IMAGE_RESPONSES_BACKGROUND_ENABLED`、`IMAGE_IMAGES_QUALITY`、`IMAGE_IMAGES_STYLE` 是升级迁移输入。升级后的首次启动会读取这些值并创建 `provider_profiles` / `provider_bindings`；新配置请在 `/settings` 修改。
 - Docker Compose 会把上述 legacy provider 变量传入 backend 和 worker 容器，保证旧 `.env` 中的真实 provider 能参与首次 bootstrap。默认值保持 mock，适合本地开发和无外部 API Key 的部署。
 - 文案用途支持 `mock` 和 `openai`。图片用途支持 `mock`、`openai_responses`、`openai_images`。
-- `openai_responses` 使用 OpenAI Responses `image_generation` 工具，支持参考图输入。ProductFlow 当前的连续生图分支上下文由用户显式选择的基图和参考图决定，不会自动把整段历史图片都传给 provider。
-- `openai_images` 使用 OpenAI Images API 兼容接口，适合直接生成/编辑图片；连续生图由 ProductFlow 显式传入所选基图和参考图，不使用 `previous_response_id`。
+- `openai_responses` 使用 OpenAI Responses `image_generation` 工具，支持参考图输入。星波创坊 当前的连续生图分支上下文由用户显式选择的基图和参考图决定，不会自动把整段历史图片都传给 provider。
+- `openai_images` 使用 OpenAI Images API 兼容接口，适合直接生成/编辑图片；连续生图由 星波创坊 显式传入所选基图和参考图，不使用 `previous_response_id`。
 - 图片尺寸默认值仍可通过 `IMAGE_MAIN_IMAGE_SIZE`、`IMAGE_PROMO_POSTER_SIZE` 提供，并可在 `/settings` 中覆盖。
 - 高级 tool 参数：`IMAGE_TOOL_ALLOWED_FIELDS` 控制前端可展示、后端可持久化并发送给 provider 的 tool 字段；可选默认值还包括 `IMAGE_TOOL_MODEL`、`IMAGE_TOOL_QUALITY`、`IMAGE_TOOL_OUTPUT_FORMAT`、`IMAGE_TOOL_OUTPUT_COMPRESSION`、`IMAGE_TOOL_BACKGROUND`、`IMAGE_TOOL_MODERATION`、`IMAGE_TOOL_ACTION`、`IMAGE_TOOL_INPUT_FIDELITY`、`IMAGE_TOOL_PARTIAL_IMAGES`、`IMAGE_TOOL_N`。
 
@@ -417,16 +352,19 @@ ProductFlow 把文本和图片能力分开配置。基础设施配置（数据�
 |---|---|---|
 | 安装后端依赖 | `just backend-install` | `uv sync --directory backend --extra dev` |
 | 安装前端依赖 | `just web-install` | `pnpm --dir web install` |
-| 应用开发库迁移 | `just backend-migrate` | `bash scripts/with_dev_env.sh uv run --directory backend alembic upgrade head` |
-| 启动开发 API | `just backend-run` | `bash scripts/with_dev_env.sh bash -lc 'uv run --directory backend uvicorn productflow_backend.main:app --reload --host 0.0.0.0 --port "${APP_PORT:-29282}"'` |
-| 启动 Dramatiq worker | `just backend-worker` | `bash scripts/with_dev_env.sh uv run --directory backend dramatiq --processes 2 --threads 4 productflow_backend.workers` |
+| 应用任务库迁移 | `just backend-migrate <runtime> <id>` | `python scripts/environment.py --state-root <runtime> migrate <id>` |
+| 启动开发 API、worker、Vite | `just runtime-start <runtime> <id>` | `Run-ProductFlow.ps1 -StateRoot <runtime> -Action start -Environment <id>` |
+| 查看已登记环境状态 | `just runtime-status <runtime> <id>` | `python scripts/environment.py --state-root <runtime> status <id>` |
+| 运行 backend CI 同款检查 | 无 just 包装 | `bash scripts/test.sh` |
 | 运行 backend pytest | `just backend-test` | `uv run --directory backend pytest` |
-| 启动 Vite 开发服务器 | `just web-dev` | `bash scripts/with_dev_env.sh bash -lc 'web_port="${WEB_PORT:-29283}"; api_target="${VITE_DEV_PROXY_TARGET:-http://127.0.0.1:${APP_PORT:-29282}}"; VITE_API_BASE_URL= VITE_DEV_PROXY_TARGET="$api_target" pnpm --dir web dev -- --host 0.0.0.0 --port "$web_port" --strictPort'` |
+| 停止任务服务 | `just runtime-stop <runtime> <id>` | `Run-ProductFlow.ps1 -StateRoot <runtime> -Action stop -Environment <id>` |
 | 运行前端 lint | 无 just 包装 | `pnpm --dir web lint` |
 | 运行前端单测 | 无 just 包装 | `pnpm --dir web test:run` |
 | TypeScript 检查 + Vite build | `just web-build` | `pnpm --dir web build` |
 | 发布 dry run | `just release-dry-run` | `DRY_RUN=1 bash scripts/release.sh` |
 | 生产更新 | `just release` | `bash scripts/release.sh` |
+
+`bash scripts/test.sh` 会使用 CI 同款的 mock provider、测试数据库/Redis/存储环境变量，显式加入 `backend/src` 到 `PYTHONPATH`，并通过 `--no-install-project` 同步依赖。该入口适合在 Windows Git Bash、Linux 或 CI 中运行；它不读取业务 `.env.dev`，也不会连接开发数据库。
 
 `just release` / `bash scripts/release.sh` 是 Docker Compose 生产更新入口。流程包括 `docker compose config --quiet`、停止可能占用 `29280/29281` 的 legacy user-level systemd 服务、`docker compose up -d --build --remove-orphans`，以及 backend `/healthz`、web `/healthz`、web 代理 `/api/healthz` 检查。该流程不会删除 Docker volumes；普通更新不要执行 `docker compose down -v`。复用旧 systemd 生产文件时，在 `.env` 中设置 `STORAGE_HOST_PATH=/home/cot/ProductFlow-release/shared/storage`。已手动迁走旧服务时，可临时执行 `LEGACY_SYSTEMD_ACTION=skip bash scripts/release.sh`，或使用 `LEGACY_SYSTEMD_ACTION=skip just release`。
 

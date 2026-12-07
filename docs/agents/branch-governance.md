@@ -76,7 +76,9 @@ python scripts/governance.py promotion-report <PR-number> --trusted-commit <revi
 
 `config/branch-governance/rulesets.json` 是待审查规则模板，保持 update 冻结，不直接提交给 API。只有实际 PR 检查成功并证实来源后，才可把观察到的 integration_id 填入必需检查；配置/解冻须按具体执行记录批准。[GitHub 规则说明](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-status-checks-to-pass-before-merging)解释了检查与指定 app 的约束。
 
-用户已确认 strict_required_status_checks_policy=false：不要求任务 head 包含最新目标分支，但五项必需检查、冻结和逐次确认仍保留。晋级报告核验当前 source/base/merge SHA；目标或源变化后旧 CI 不能复用，须触发针对新合并结果的检查并重新出具报告。GitHub 的绿色检查本身不替代报告；本工具不自动部署服务。
+用户已确认 strict_required_status_checks_policy=false：不要求任务 head 包含最新目标分支，但五项必需检查、冻结和逐次确认仍保留。晋级报告核验当前 source/base/merge SHA；目标或源变化后旧 CI 不能复用，须触发针对新合并结果的检查并重新出具报告。GitHub 的绿色检查本身不替代报告。`governance.py` 仍只出具晋级报告；[受控环境入口](environment-isolation.md)执行精确批准的 develop 合并后自动更新公共开发服务。
+
+环境控制程序、清理代码及其测试属于晋级可信树比较范围。`environment.py cleanup` 是已批准的任务自动回收入口：在公共 develop 验证成功后，先检查并归档验收资料，保存已提交代码 bundle、实际索引及引用记录，再移除干净工作区和任务分支。它不对共享根工作区制作或执行破坏性快照操作；未知忽略文件、后续提交、进程引用和远程 SHA 变化均阻止相应删除。远程使用精确 SHA lease，本地使用 `branch -d`。失败保留恢复资料，长期分支和历史快照不适用。
 
 ## 验证维护
 

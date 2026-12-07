@@ -4,6 +4,11 @@
 
 > Actual database, ORM, migration, and query patterns used by ProductFlow.
 
+Local development and task resource ownership now follows [Managed Runtime](./runtime-environments.md).
+Use the explicit registry and dedicated mock cluster with per-database application/migration roles. Startup verifies
+database identity and Alembic revision; migration is separate. Existing `.env.dev` examples do not authorize a database
+connection, schema change, data copy or use of the reserved/trial databases.
+
 ## Scenario: Confirmed garment production records (planned)
 
 ### 1. Scope / Trigger
@@ -236,6 +241,62 @@ failed runs/nodes on inactive workflows do not affect product state.
 Keep the response shape unchanged. If product state semantics change, update both `derive_product_state(...)` and the SQL
 status filter together, then add a query behavior test. Do not reintroduce full-table product loads for list pages.
 
+### Gallery saved-date query contract
+
+#### 1. Scope / Trigger
+
+Changes to gallery listing, date filtering or saved-time display. This is browsing saved gallery entries; filtering
+does not change source assets, generation timestamps, feedback or download state.
+
+#### 2. Signatures
+
+- `GET /api/gallery?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+- `application.gallery.list_gallery_entries(session, *, start_date=None, end_date=None, sku_query=None)`
+- `api.listGalleryEntries(filters?: GalleryFilters, signal?: AbortSignal)`
+- SQL owner: `ImageGalleryEntry.created_at`; response remains `{ items: GalleryEntry[] }` in descending saved-time order.
+
+#### 3. Contracts
+
+Omit both dates for the full list. Supply both for an inclusive calendar-date range in Beijing (UTC+08:00).
+Application code converts it to a UTC half-open interval `[start midnight, day after end midnight)` and filters in SQL
+before materializing entries. Keep eager loading, existing authentication, metadata and download URLs.
+No schema or environment changes are required. New dates do not depend on browser, server or database local timezone.
+
+The frontend uses `['gallery', 'entries', filters]`; writes still invalidate the `['gallery']` prefix. A completed
+`DatePicker.RangePicker` selection automatically queries, and clearing restores all items. New range requests must not
+display the previous range's results. Gallery saved-time labels use `Asia/Shanghai`; legacy timestamps without a timezone
+are UTC. The Chinese-only UI uses shared translation helpers.
+
+#### 4. Validation & Error Matrix
+
+| Input | Result |
+| --- | --- |
+| Neither date | 200, full list |
+| Same start/end date | 200, that entire Beijing day |
+| Valid range without matches | 200, empty items |
+| Only one date | 400, both dates required |
+| Start later than end | 400, invalid order |
+| Unrepresentable UTC boundary or day after end | 400, unsupported date range |
+| Invalid date | FastAPI 422, normalized by the frontend API helper |
+| Missing required session | Existing authentication rejection |
+
+#### 5. Good/Base/Bad Cases
+
+Base: unfiltered clients retain the old response. Good: December 1 includes November 30 at 16:00 UTC and excludes
+December 1 at 16:00 UTC. Bad: filtering on asset creation or converting a local browser midnight to UTC.
+
+#### 6. Tests Required
+
+`backend/tests/test_gallery.py` covers inclusive boundaries, fractional final seconds, same-day ranges, save-vs-generation
+timestamps, invalid/missing dates, unfiltered compatibility and auth. `web/src/lib/galleryApi.test.ts` covers exact date
+query parameters, credentials and cancellation. `web/src/pages/gallery/helpers.test.ts` covers Beijing display and legacy
+UTC timestamps. Browser checks cover date selection/clearing, request errors/retry, both empty states and themes.
+
+#### 7. Wrong vs Correct
+
+Wrong: `DATE(created_at)` using the database session timezone, or filtering only loaded thumbnails in JavaScript.
+Correct: compare `created_at >= start_utc` and `created_at < end_exclusive_utc` in SQL and return the selected list.
+
 ### Runtime settings registry
 
 `config.py::CONFIG_DEFINITIONS` is the owner registry for settings that may be stored in `app_settings`.
@@ -445,6 +506,8 @@ client = genai.Client(
   cookie.
 - Disabling admin access must not bypass the independent settings lock. Full settings reads/writes still require
   `SETTINGS_ACCESS_TOKEN` through `require_settings_unlocked`.
+- The current development baseline may use the same value for `ADMIN_ACCESS_KEY` and `SETTINGS_ACCESS_TOKEN`; this
+  does not merge the login and settings operations, and `require_settings_unlocked` must still be enforced.
 - `POST /api/auth/session` is a no-op success when login is disabled and must leave the existing session untouched,
   including any `settings_unlocked` flag.
 - `DELETE /api/auth/session` still clears the browser session; if login is disabled, the next session-state response is
@@ -797,7 +860,7 @@ storage root; `LocalStorage.resolve()` guards against path traversal.
 
 ### 2. Signatures
 
-- DB table: `image_gallery_entries(id, image_session_asset_id, image_session_round_id, created_at)`.
+- DB table: `image_gallery_entries(id, image_session_asset_id, image_session_round_id, created_at, sku, row_version)`.
 - Unique index: `uq_image_gallery_entries_asset_id` on `image_session_asset_id`.
 - API:
   - `GET /api/gallery` -> `{items: GalleryEntryResponse[]}`.
@@ -809,7 +872,7 @@ storage root; `LocalStorage.resolve()` guards against path traversal.
 - `image_session_round_id` references the round that generated the asset and may be set null by database delete behavior.
 - Gallery entries reference existing generated files through `/api/image-session-assets/{asset_id}/download` URLs; they
   must not duplicate image bytes into product storage or a gallery-specific storage tree.
-- Repeated saves for the same generated asset are idempotent and return the existing gallery entry.
+- Repeated saves for the same generated asset are idempotent and return the existing gallery entry, SKU and row version.
 - Response metadata should include prompt, requested size, actual size, provider/model, candidate metadata, session ID/title,
   and `created_at`.
 
@@ -825,7 +888,7 @@ storage root; `LocalStorage.resolve()` guards against path traversal.
 - Good: a continuous image candidate can be saved once, then repeated clicks keep one gallery row.
 - Base: generated assets from continuous image sessions appear in one global gallery list.
 - Bad: copying generated image bytes into `source_assets` or product storage when the user only chose "save to gallery".
-- Bad: adding product-level grouping, bulk management, tags, or search inside this global display-only gallery task.
+- SKU classification and batch updates follow the approved SKU contract below; do not infer Product ownership or copy files.
 
 ### 6. Tests Required
 
@@ -854,6 +917,71 @@ ImageGalleryEntry(image_session_asset_id=asset.id, image_session_round_id=round_
 The gallery keeps a curated pointer to the generated asset and reuses existing download URLs.
 
 ---
+
+## Scenario: Gallery SKU classification
+
+### 1. Scope / Trigger
+
+Changing gallery grouping, SKU search or bulk assignment. SKU is a nullable gallery label, independent of Product.
+The existing shared-login boundary and source-asset lifecycle remain; this does not implement garment team permissions.
+
+### 2. Signatures
+
+- Migration `20261204_0045` adds nullable `sku VARCHAR(160)` and positive `row_version INTEGER DEFAULT 1`.
+  Its parent is the unchanged export migration `20261203_0044`, whose parent is `20261203_0043`.
+- `GET /api/gallery?sku_query=...&start_date=...&end_date=...` returns `{items: GalleryEntryResponse[]}`.
+- `GET /api/gallery/skus` returns all non-null `{items: [{sku, count}]}`, independent of list filters.
+- `PATCH /api/gallery/sku` accepts `{items: [{id, row_version}], sku: string | null}` and returns updated entries.
+
+### 3. Contracts
+
+Historical rows and newly saved images start with null SKU and version 1. Trim input ends; preserve case, leading zeros
+and internal characters; allow 1–160 Unicode code points. Exact SKU values identify groups, and empty groups disappear.
+Search trims its input, ignores blank input and uses escaped case-insensitive SQL substring matching (`icontains` with
+`autoescape=True`), intersected with the saved-date range. `%`, `_` and the escape character are literals.
+The SKU index supports exact/group queries; it does not promise fast leading-wildcard searches.
+
+Each batch names 1–500 distinct entry IDs and positive expected versions. Apply compare-and-set updates in sorted ID
+order inside one transaction; increment each version and roll back the whole batch on missing/stale entries. No automatic
+write retries. `sku: null` explicitly unbinds; omitted SKU is invalid. Never change saved time, asset identity, source bytes,
+generation history or product facts. Existing `POST /api/gallery` remains idempotent and never resets SKU/version.
+
+### 4. Validation & Error Matrix
+
+| Input/state | Result |
+| --- | --- |
+| Valid binding, rebinding or null unbinding | 200; whole batch committed |
+| Blank/overlong SKU or duplicate entry IDs | 400; no changes |
+| Missing SKU, empty/over-500 list, malformed/boolean/nonpositive version | 422; no changes |
+| Missing entry | 404; roll back all earlier updates |
+| Stale entry version | 409; roll back all earlier updates |
+| Missing login | Existing 401 boundary |
+
+### 5. Good/Base/Bad Cases
+
+Base: old gallery rows appear under Unclassified. Good: `00Ab_%` remains an exact group while `%` searches literally.
+Bad: guessing historical SKU from prompts, deriving a Product foreign key, or committing one entry at a time.
+
+### 6. Tests Required
+
+`test_gallery_sku.py` covers migration preservation, bind/rebind/unbind, unchanged source/time, idempotent save,
+literal search/date intersection, exact-case grouping, authentication, invalid inputs and atomic 404/409 rollback.
+In-process migration tests must isolate Alembic's CLI logging setup with a scoped monkeypatch; `fileConfig` otherwise
+disables existing application loggers and contaminates later logging tests. Check migration followed by logging tests.
+Use an owned PostgreSQL task environment to verify historical upgrade and overlapping writers; SQLite does not prove locking.
+Check revision ID uniqueness and a single head across the actual combined feature tree. Keep the prerequisite export
+migration in the SKU branch so its migration graph is also runnable independently. SKU upgrade and downgrade to export
+`0044` must preserve export/download evidence. A database created by the old SKU-only `0044` is not the export revision:
+the new migration refuses missing export schema before DDL. Preserve that environment for a separately reviewed,
+data-preserving conversion; never use `stamp` to skip either schema change. These tests do not authorize downgrading a
+populated user environment or discarding assigned SKU values.
+Frontend API/helper tests cover URL encoding, cookies, cancellation, versioned payloads, exact grouping and visible selection.
+
+### 7. Wrong vs Correct
+
+Wrong: `UPDATE ... WHERE id IN (...)` after a separate version read, or a loop of independent commits.
+Correct: `UPDATE ... WHERE id=:id AND row_version=:expected SET sku=:sku, row_version=row_version+1`, sorted by ID,
+with a single commit after every affected-row count is one. A competing writer must receive 409 and preserve its draft.
 
 ## Migrations
 

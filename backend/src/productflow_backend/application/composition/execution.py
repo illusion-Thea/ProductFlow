@@ -30,7 +30,8 @@ from productflow_backend.infrastructure.storage import LocalStorage
 
 def attach_to_base(session, operation, attempt, base: ExecutionArtifact) -> bool:
     config = operation.input_snapshot_json.get("composition")
-    if not config or not operation.item_id or operation.kind != "image" or base.asset_kind != "base_image":
+    if (not config or not (operation.item_id or operation.image_set_item_id)
+            or operation.kind != "image" or base.asset_kind != "base_image"):
         return False
     if session.scalar(
         select(ExecutionStage.id).where(ExecutionStage.attempt_id == attempt.id, ExecutionStage.stage_key == "compose")
@@ -47,7 +48,13 @@ def attach_to_base(session, operation, attempt, base: ExecutionArtifact) -> bool
         "source_plan_id": operation.plan_id,
         "parent_composite_id": config.get("parent_composite_id"),
     }
-    if operation.input_snapshot_json.get("mask_edit"):
+    if operation.image_set_item_id:
+        from productflow_backend.application.image_sets.rendering import create_overlay_layers
+
+        text_id, layout_id = create_overlay_layers(
+            session, operation, snapshot, operation.authorization_snapshot_json["actor_label"],
+        )
+    elif operation.input_snapshot_json.get("mask_edit"):
         text_id, layout_id = config["text_layer_version_id"], config["layout_version_id"]
         snapshot["mask_edit"] = operation.input_snapshot_json["mask_edit"]
         snapshot["mask_asset_id"] = operation.input_snapshot_json["mask_asset_id"]
@@ -103,7 +110,10 @@ def register_composite(session, operation, attempt, artifact: ExecutionArtifact,
     snapshot = receipt["composition"]
     version = 1 + (
         session.scalar(
-            select(func.max(CompositeVersion.version_no)).where(CompositeVersion.item_id == operation.item_id)
+            select(func.max(CompositeVersion.version_no)).where(
+                CompositeVersion.image_set_item_id == operation.image_set_item_id if operation.image_set_item_id
+                else CompositeVersion.item_id == operation.item_id,
+            )
         )
         or 0
     )
@@ -111,6 +121,10 @@ def register_composite(session, operation, attempt, artifact: ExecutionArtifact,
         id=new_id(),
         task_id=operation.prototype_task_id,
         item_id=operation.item_id,
+        image_set_id=operation.image_set_id,
+        image_set_item_id=operation.image_set_item_id,
+        image_set_generation_id=operation.image_set_generation_id,
+        image_set_generation_item_id=operation.image_set_generation_item_id,
         artifact_id=artifact.id,
         base_artifact_id=snapshot["base"]["id"],
         text_layer_version_id=snapshot["text_layer_version_id"],
@@ -179,7 +193,10 @@ def execute_compose(stage_id: str, generation: int) -> None:
     # A single immutable bundle is the durable success receipt for the render step.
     # A crash after it is published never calls Pillow again for this stage/input.
     try:
-        if snapshot["renderer"] != renderer_config():
+        from productflow_backend.infrastructure.poster.overlay import compose_overlay, overlay_renderer_config
+
+        overlay = snapshot["renderer"].get("version") == "image-set-overlay-v1"
+        if snapshot["renderer"] != (overlay_renderer_config() if overlay else renderer_config()):
             raise CompositionError("render_config_mismatch", "renderer")
         storage = LocalStorage()
         bundle_path = f"spool/{attempt_id}/{stage_id}/composition.json"
@@ -201,7 +218,7 @@ def execute_compose(stage_id: str, generation: int) -> None:
                 comparison = compare_result(
                     read_saved_input(snapshot, "base"), read_saved_input(snapshot, "alpha"), base_bytes
                 )
-            output, report = compose(snapshot, base_bytes, read_font(snapshot))
+            output, report = (compose_overlay if overlay else compose)(snapshot, base_bytes, read_font(snapshot))
             if comparison is not None:
                 report["mask_comparison"] = comparison
                 report["mask_asset_id"] = snapshot["mask_asset_id"]

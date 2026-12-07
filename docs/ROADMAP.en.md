@@ -1,4 +1,4 @@
-# ProductFlow Roadmap
+# 星波创坊 Roadmap
 
 [中文](ROADMAP.md) | English
 
@@ -18,8 +18,8 @@ Previously documented baseline capabilities (this documentation merge does not r
 - Iterative image sessions and attaching generated images back to products.
 - Generated image gallery: iterative image results can be collected at `/gallery`, keeping source session, prompt, size, model, and download entrypoint.
 - Product DAG workflow editing, execution, persistent state, and recovery.
-- Shared top navigation.
-- ProductFlow workbench canvas interactions: desktop mouse-wheel zoom, left-drag pan, node drag positioning, box selection / multi-select, and edge drag creation/deletion.
+- Shared left sidebar.
+- 星波创坊 workbench canvas interactions: desktop mouse-wheel zoom, left-drag pan, node drag positioning, box selection / multi-select, and edge drag creation/deletion.
 - Full scenario templates for product creation: blank canvas, marketplace hero images, detail persuasion, scene galleries, content covers, and campaign assets.
 - Workbench templates: the same built-in scenario templates can be inserted into existing canvases and automatically reuse the product node; users can save selected nodes as their own node-group templates with rename and archive-delete support.
 - Single-slot semantics for reference images, image drag-and-drop upload, compact right sidebar for Details / Runs / Library / Templates, and asset fill.
@@ -72,7 +72,7 @@ Named accounts, team collaboration permissions, private MinIO, and file lifecycl
 
 ### 4. Documentation and Productization
 
-- Add README / user-guide screenshots so ProductFlow workbench nodes, template panel, and sidebar are more intuitive.
+- Add README / user-guide screenshots so 星波创坊 workbench nodes, template panel, and sidebar are more intuitive.
 - Capture lightweight brand usage guidance, including recommended sizes and usage boundaries for logo, favicon, and README hero.
 - Add provider configuration examples and common-error troubleshooting instead of expanding dependency lists.
 

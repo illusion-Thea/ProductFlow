@@ -23,11 +23,18 @@ Common commands:
 
 ```bash
 just web-install
-just web-dev
+python scripts/environment.py --state-root <runtime> start <environment>
 just web-build
 pnpm --dir web lint
 pnpm --dir web test:run
+node --test web/verification.config.test.mjs
 ```
+
+For local Vite startup, use a registered environment or the existing explicit verification manifest. Managed Vite
+checks `PF_RUNTIME_CONTRACT`/role/SHA/source root, port, proxy and cache location, forbids backend credentials and
+unregistered `VITE_*` variables, and disables dotenv loading. A missing contract fails development startup; normal
+production build checks do not need a running environment. The full cross-layer contract is in
+[Managed Runtime](../backend/runtime-environments.md).
 
 `just web-build` runs `pnpm --dir web build`, which type-checks app and Vite/Vitest config before building. Frontend
 changes should also run the executable quality gate added under `web/package.json`:
@@ -205,7 +212,12 @@ Development and preview ports are configured through `web/vite.config.ts`:
 - Dev API proxy target default: `http://127.0.0.1:29282`.
 - Allowed hosts default to `draw.devbin.de` unless `WEB_ALLOWED_HOSTS` is provided.
 
-Use `just web-dev` so `.env.dev` and proxy behavior match backend dev commands.
+Use the registered runtime so API, workers and Vite share one environment and code identity.
+Legacy `just web-dev` and `web-preview-prod` refuse execution; Vite serve/preview requires a runtime contract.
+Ports and the proxy come from the environment registration, not `.env.dev`.
+
+Help content is Chinese-only. Keep shared legacy-label dictionaries, but do not add unreachable translated
+help-page copies. Help tests verify Chinese content and resolvable navigation/section identifiers.
 
 ---
 
@@ -233,7 +245,7 @@ Before accepting frontend changes, check:
 - Are query keys and invalidations complete for every mutation?
 - Are backend enum/DTO changes mirrored in `web/src/lib/types.ts`?
 - Are loading/error/disabled states present for async actions?
-- Does the UI match the existing Tailwind/zinc visual language?
-- Does visible UI chrome render correctly in supported locales (`zh-CN`, `en-US`, `ja-JP`, `vi-VN`)?
+- Does new/migrated UI use Ant Design, existing shared wrappers, and default design tokens?
+- Does UI chrome remain Chinese even with a legacy non-Chinese locale preference?
 - Does the changed UI remain readable in `light`, `dark`, and `system` theme modes?
 - Are primary actions, status, and error feedback accessible with a mouse and keyboard after desktop window resizing?

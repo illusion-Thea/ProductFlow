@@ -1,8 +1,8 @@
-# Contributing to ProductFlow
+# Contributing to 星波创坊
 
 [中文](CONTRIBUTING.md) | [English](CONTRIBUTING.en.md)
 
-感谢你考虑为 ProductFlow 贡献代码、文档或问题反馈。ProductFlow 当前定位为开源自托管项目，优先保证本地可运行、文档真实、数据和密钥边界清晰。
+感谢你考虑为 星波创坊 贡献代码、文档或问题反馈。星波创坊服务厦门星波跨境电商团队，当前聚焦商品图片制作与素材管理。贡献应保持文档与实际交付一致，并遵循现行产品规则、数据和密钥边界。
 
 ## 开始前
 
@@ -34,9 +34,10 @@ just web-dev
 后端变更建议运行：
 
 ```bash
-uv run --directory backend ruff check .
-just backend-test
+bash scripts/test.sh
 ```
+
+该 CI 同款后端入口会固定测试环境变量和 `PYTHONPATH`，通过 `--no-install-project` 同步锁定的开发依赖，运行两次 Ruff 检查及完整 backend pytest。
 
 前端变更建议运行：
 
@@ -78,7 +79,7 @@ just web-build
 正式版本 tag 使用 annotated tag，并写中英双语说明。tag message 应包含版本定位、主要包含内容、已验证命令和明确边界；不要把一次性的发布准备清单写进仓库文档。建议格式：
 
 ```text
-ProductFlow vX.Y.Z
+星波创坊 vX.Y.Z
 
 中文：
 <一句话版本定位>

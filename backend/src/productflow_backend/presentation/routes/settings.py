@@ -221,7 +221,7 @@ def _build_settings_export_document(session: Session) -> SettingsExportDocument:
         metadata=SettingsExportMetadataResponse(
             schema_version=SETTINGS_EXPORT_SCHEMA_VERSION,
             exported_at=now_utc(),
-            app="ProductFlow",
+            app="星波创坊",
             app_version=__version__,
             compatibility=SETTINGS_EXPORT_COMPATIBILITY,
         ),
@@ -266,13 +266,17 @@ def _parse_settings_import_document(payload: Any) -> SettingsExportDocument:
 
 
 def _normalize_runtime_import_config(document: SettingsExportDocument) -> dict[str, str]:
-    unknown_keys = set(document.runtime_config) - RUNTIME_CONFIG_KEYS
+    # Accept older exports without restoring the retired image-set raw-file cap.
+    values = {key: value for key, value in document.runtime_config.items() if key != "image_set_upload_max_bytes"}
+    # Older exports predate the separate image-set pixel limit; preserve the current effective value.
+    values.setdefault("image_set_upload_max_pixels", str(get_runtime_settings().image_set_upload_max_pixels))
+    unknown_keys = set(values) - RUNTIME_CONFIG_KEYS
     if unknown_keys:
         raise ValueError(f"未知配置项: {', '.join(sorted(unknown_keys))}")
-    missing_keys = RUNTIME_CONFIG_KEYS - set(document.runtime_config)
+    missing_keys = RUNTIME_CONFIG_KEYS - set(values)
     if missing_keys:
         raise ValueError(f"配置文件缺少配置项: {', '.join(sorted(missing_keys))}")
-    normalized_values = normalize_config_values(document.runtime_config)
+    normalized_values = normalize_config_values(values)
     _validate_runtime_settings(normalized_values)
     return normalized_values
 
@@ -638,6 +642,10 @@ def update_provider_binding_endpoint(
 def get_runtime_config_endpoint() -> RuntimeConfigResponse:
     settings = get_runtime_settings()
     return RuntimeConfigResponse(
+        image_set_max_assets=settings.image_set_max_assets,
+        image_set_upload_max_pixels=settings.image_set_upload_max_pixels,
+        image_set_info_max_length=settings.image_set_info_max_length,
+        upload_max_pixels=settings.upload_max_pixels,
         image_session_prompt_max_length=settings.image_session_prompt_max_length,
         image_generation_max_dimension=settings.image_generation_max_dimension,
         image_tool_allowed_fields=list(parse_image_tool_allowed_fields(settings.image_tool_allowed_fields)),

@@ -46,7 +46,7 @@ All paths below are repository-relative. Backend module paths are relative to `b
 
 | Area | Existing entry points |
 | --- | --- |
-| Routes and navigation | `web/src/App.tsx`, `web/src/components/TopNav.tsx` |
+| Routes and navigation | `web/src/App.tsx`, `web/src/components/AppShell.tsx`, `web/src/components/PageHeader.tsx` |
 | Image sessions | `web/src/pages/ImageChatPage.tsx`, `web/src/pages/image-chat/` |
 | Branches, candidates, and selection | `web/src/pages/image-chat/branching.ts`; `ImageChatHistoryPanel.tsx` and `ImageChatMainStage.tsx` in the same directory |
 | References and desktop panel layout | `web/src/pages/image-chat/ReferencePanels.tsx`; `resizableLayout.ts` in the same directory |
@@ -87,20 +87,22 @@ Run these commands from the repository root. Prefer the existing `justfile`; com
 | Install backend dependencies | `just backend-install` or `uv sync --directory backend --extra dev` |
 | Install frontend dependencies | `just web-install` or `pnpm --dir web install` |
 | Start only Compose development dependencies | `docker compose up -d productflow-postgres productflow-redis` |
-| Apply development migrations | `just backend-migrate`; loads the development environment through `scripts/with_dev_env.sh` |
-| Run the development API | `just backend-run`; default port 29282 |
-| Run development workers | `just backend-worker`; use the same development database, queue, storage, and configuration as the API |
-| Run Vite | `just web-dev`; default port 29283, with `/api` proxied to port 29282 |
+| Apply task migrations | `python scripts/environment.py --state-root <runtime> migrate <environment>`; public migrations require verified update evidence |
+| Run the registered development stack | `Run-ProductFlow.ps1 -StateRoot <runtime> -Action start -Environment <environment>` |
+| Inspect API, workers, Vite and resource ownership | `python scripts/environment.py --state-root <runtime> status <environment>` |
+| Stop the registered stack gracefully | `Run-ProductFlow.ps1 -StateRoot <runtime> -Action stop -Environment <environment>` |
 | Backend lint | `uv run --directory backend ruff check .` |
 | Backend tests | `just backend-test` or `uv run --directory backend pytest` |
 | Frontend lint | `pnpm --dir web lint` |
 | Frontend tests | `pnpm --dir web test:run` |
 | Frontend type checks and build | `just web-build` or `pnpm --dir web build` |
 
-- Windows has `Start-ProductFlow.ps1` and `Stop-ProductFlow.ps1`, backed by the local `.local/` environment. Startup runs migrations. Identify the active deployment before starting services; do not launch overlapping stacks or restart a running user environment for documentation checks.
+- Windows uses the registered runtime described in [environment isolation](docs/agents/environment-isolation.md). Explicitly select its state root and environment ID. Startup validates ownership and never migrates. Old dotenv launch recipes refuse execution; untracked legacy Start/Stop files are inventoried and retired during first-dev adoption, not silently reused.
+- Already-authorized tasks may self-manage newly registered independent mock databases, roles, Redis, storage and ports. Start from empty data; do not copy development/trial data by default. Shared develop updates only after an individually approved, checked PR merge through the controlled entry. Unknown ownership, incompatible migrations and abandoned-task cleanup go to the user.
+- A task PR fully merged into a verified public develop deployment permits automatic cleanup of owned runtime resources, clean task worktree and local/remote task branches. Preserve hash-verified evidence/backups outside the worktree; inspect ignored/untracked files and later commits. Historical snapshots and main/develop/release stay outside cleanup. See the runtime contract for exact guards.
 - Some `just` recipes require Bash. Verify available tooling before using them from PowerShell; do not invent an untested translation of environment-loading commands.
 - Use `uv` with `backend/uv.lock` and `pnpm` with `web/pnpm-lock.yaml`. Do not introduce npm/yarn lockfiles. Use `test:run` for automated verification, not Vitest watch mode.
-- Run migrations only against the intended environment. The `.env.dev` filename and example values do not prove database isolation; production isolation remains a separate requirement.
+- Run migrations only against the explicitly registered environment with its migration role. Managed children never inherit ambient project variables or supplement configuration from workspace dotenv files. Real trial/production deployment isolation remains a separate scope.
 
 ### 2.3 Coding Style and Frontend Contracts
 

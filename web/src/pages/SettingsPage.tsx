@@ -31,7 +31,7 @@ import { useNavigate } from "react-router-dom";
 
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { SelectField } from "../components/SelectField";
-import { TopNav } from "../components/TopNav";
+import { PageHeader } from "../components/PageHeader";
 import { api, ApiError } from "../lib/api";
 import type { TranslationKey } from "../lib/i18n";
 import { useI18n } from "../lib/preferences";
@@ -504,13 +504,13 @@ function itemsForSection(config: ConfigResponse | undefined, section: SettingsSe
 
 export function settingsExportFilename(exportedAt: string | null | undefined): string {
   if (!exportedAt) {
-    return "productflow-settings.json";
+    return "xingbo-settings.json";
   }
   const date = new Date(exportedAt);
   if (Number.isNaN(date.getTime())) {
-    return "productflow-settings.json";
+    return "xingbo-settings.json";
   }
-  return `productflow-settings-${date.toISOString().slice(0, 19).replace("T", "-").replace(/:/g, "")}.json`;
+  return `xingbo-settings-${date.toISOString().slice(0, 19).replace("T", "-").replace(/:/g, "")}.json`;
 }
 
 export function settingsImportSummaryCounts(preview: SettingsImportPreviewResponse): {
@@ -2003,17 +2003,6 @@ export function SettingsPage() {
     },
   });
 
-  const logoutMutation = useMutation({
-    mutationFn: api.destroySession,
-    onSuccess: async () => {
-      queryClient.removeQueries({ queryKey: ["settings-lock-state"] });
-      queryClient.removeQueries({ queryKey: ["config"] });
-      queryClient.removeQueries({ queryKey: ["provider-config"] });
-      await queryClient.invalidateQueries({ queryKey: ["session"] });
-      navigate("/login", { replace: true });
-    },
-  });
-
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
@@ -2056,10 +2045,8 @@ export function SettingsPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-white dark:bg-[#060a12] dark:text-slate-100">
-      <TopNav
+      <PageHeader
         breadcrumbs={t("settings.breadcrumb")}
-        onHome={() => navigate("/products")}
-        onLogout={() => logoutMutation.mutate()}
       />
 
       <main className="mx-auto flex w-full max-w-[1440px] flex-1">

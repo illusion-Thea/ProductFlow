@@ -18,6 +18,12 @@ def require_admin(request: Request) -> None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="请先登录")
 
 
+def require_verified_admin(request: Request) -> str:
+    if not request.session.get("is_authenticated") or not request.session.get("admin_key_verified"):
+        raise HTTPException(status_code=401, detail="请先使用共享管理员密钥登录套图")
+    return "shared_admin:image_sets"
+
+
 def require_deletion_enabled() -> None:
     if not get_runtime_settings().deletion_enabled:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="删除功能已关闭，请联系管理员")

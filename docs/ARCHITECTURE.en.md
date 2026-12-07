@@ -1,4 +1,4 @@
-# ProductFlow Architecture
+# 星波创坊 Architecture
 
 [中文](ARCHITECTURE.md) | English
 
@@ -6,13 +6,13 @@ Current architecture health, completed cleanup, and remaining risks are tracked 
 
 The current client scope is desktop browsers for both existing features and the garment extension. Phone/tablet interfaces, mobile layouts, and touch-gesture adaptation are outside the current development and acceptance scope.
 
-> **Scope and garment extension:** This document describes the existing application's capabilities and technical state. For garment-extension product behavior and acceptance, use [the garment PRD](./garment/PRD.md); implementation contracts are in [the technical design](./garment/TECH_DESIGN.md), and AI development starts with [DEVELOPMENT](./garment/DEVELOPMENT.md). The extension body is maintained in Chinese. Existing single-admin, local-storage, and legacy-execution descriptions are current-product context, not limits on the extension requirements.
+> **Documentation scope:** This document covers the foundational workbench and runtime. Formal garment-production behavior and acceptance are defined in the [product PRD](./garment/PRD.md), [technical design](./garment/TECH_DESIGN.md), and [development guide](./garment/DEVELOPMENT.md). The independent image-set trial is documented in the [image-set guide](./image-sets/DEVELOPMENT.md).
 >
-> **Verification status:** This merge checks documentation only. Current-state claims not reviewed in this round and without reusable evidence remain **pending verification**; cite existing task evidence where available. Update this document and its paired language version when the corresponding feature is implemented and verified; update user-guide operations at delivery. Detailed FR/AC rules stay in the garment PRD.
+> **Implementation and verification:** Available features, prototype checks, and formal production acceptance are recorded separately in task evidence for the relevant version. Current shared-login and local-storage behavior does not change the confirmed account, permission, or production requirements.
 
 ## 1. System Overview
 
-ProductFlow consists of the frontend, backend API, background worker, PostgreSQL, Redis, and local file storage:
+星波创坊 consists of the frontend, backend API, background worker, PostgreSQL, Redis, and local file storage:
 
 ```text
 React/Vite web
@@ -29,7 +29,7 @@ The default self-hosted path is driven by the root `docker-compose.yml`. `docker
 
 The production update entrypoint is `just release`, which calls `scripts/release.sh` to validate Compose configuration, stop legacy user-level systemd services (`productflow-backend.service`, `productflow-worker.service`, `productflow-web.service`, used to free old release ports 29280/29281), run `docker compose up -d --build --remove-orphans`, and perform HTTP health checks. `just release-dry-run` only validates configuration and prints the plan; it does not stop old services, build, or start containers. Normal updates do not delete Docker volumes.
 
-Local hot-reload development is still driven by the root `justfile`: you can start only `productflow-postgres` and `productflow-redis`, then run the API, worker, and frontend separately with `just backend-run`, `just backend-worker`, and `just web-dev`. The development environment uses `STORAGE_ROOT=./backend/storage-dev` from `.env.dev`, isolated from production Compose storage. Do not start local development processes by shell-sourcing production `.env`.
+The [local runtime entrypoint](agents/environment-isolation.md) starts the API, workers and frontend for one registered environment. Public develop is pinned to an approved commit; parallel tasks have independent mock database accounts, Redis, storage and ports. Configuration is injected per process without reading workspace dotenv files. Compose self-hosting remains a separate deployment path.
 
 ## 2. Backend Layering
 
@@ -49,7 +49,7 @@ The route layer only handles input adaptation, authentication, error mapping, an
 Frontend code lives under `web/src/`:
 
 - `pages/`: login, product list, product creation, product detail, gallery, help, settings, and image-session pages (current routes include `/image-chat`, `/gallery`, `/help`, and `/settings`).
-- `components/`: shared UI such as the top navigation, status tags, and image drag-and-drop upload area.
+- `components/`: shared UI such as the left sidebar, status tags, and image drag-and-drop upload area.
 - `lib/api.ts`: centralized REST API request wrapper.
 - `lib/types.ts`: frontend DTO types that must stay aligned with backend schemas.
 
@@ -60,7 +60,7 @@ The frontend uses TanStack Query for server state. The product detail page and i
 
 Do not reintroduce active polling for complete `ImageSessionDetailResponse` or complete `ProductWorkflowResponse`; those payloads include image history, node configuration, artifact references, and run records, and high-frequency refresh increases frontend render cost and backend serialization work.
 
-The product detail page is currently the ProductFlow workbench: the canvas handles nodes, edges, zoom, pan, node dragging, box selection, and multi-select. On desktop, the right sidebar handles Details, Runs, Library, and Templates. Canvas zoom ratio and sidebar width are browser-local preferences. Workflow nodes, edges, run state, and artifacts remain database-backed.
+The product detail page is currently the 星波创坊 workbench: the canvas handles nodes, edges, zoom, pan, node dragging, box selection, and multi-select. On desktop, the right sidebar handles Details, Runs, Library, and Templates. Canvas zoom ratio and sidebar width are browser-local preferences. Workflow nodes, edges, run state, and artifacts remain database-backed.
 
 ## 4. Main Data Model Lines
 
@@ -154,7 +154,7 @@ Related entrypoints:
 
 ## 6. Provider Architecture
 
-ProductFlow separates model capabilities by modality.
+星波创坊 separates model capabilities by modality.
 
 Text providers live under `infrastructure/text/` with a unified interface:
 
@@ -170,8 +170,8 @@ Image providers live under `infrastructure/image/` and serve poster generation a
 
 - `mock`
 - `openai_responses` (Responses API `image_generation` tool, supporting `input_image`; iterative image generation prefers background response + retrieve polling and writes provider status into task progress)
-- `openai_images` (Images API `images.generate` / `images.edit` compatible interface; it does not use Responses `previous_response_id`, and ProductFlow explicitly sends the selected base image plus references for iterative image sessions)
-- `google_gemini_image` (Google Gemini native `generateContent` image API through the official `google-genai` SDK; ProductFlow explicitly sends the selected base image plus references for iterative image sessions)
+- `openai_images` (Images API `images.generate` / `images.edit` compatible interface; it does not use Responses `previous_response_id`, and 星波创坊 explicitly sends the selected base image plus references for iterative image sessions)
+- `google_gemini_image` (Google Gemini native `generateContent` image API through the official `google-genai` SDK; 星波创坊 explicitly sends the selected base image plus references for iterative image sessions)
 
 Provider selection is controlled by `provider_profiles`, `provider_bindings`, and corresponding factories. Legacy
 `TEXT_*` / `IMAGE_*` environment values are only first-migration input; runtime resolvers read interface kind,

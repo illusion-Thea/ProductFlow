@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Upload } from "antd";
 import type { DragEvent, KeyboardEvent, ReactNode } from "react";
 
 interface ImageDropZoneState {
@@ -15,6 +16,7 @@ interface ImageDropZoneProps {
   inputClassName?: string;
   ariaLabel?: string;
   onFiles: (files: File[]) => void;
+  variant?: "legacy" | "antd";
   children: ReactNode | ((state: ImageDropZoneState) => ReactNode);
 }
 
@@ -23,7 +25,23 @@ function filesFromList(fileList: FileList, multiple: boolean) {
   return multiple ? files : files.slice(0, 1);
 }
 
-export function ImageDropZone({
+export function ImageDropZone(props: ImageDropZoneProps) {
+  if (props.variant === "antd") {
+    return <Upload.Dragger accept={props.accept ?? "image/png,image/jpeg,image/webp"}
+      multiple={props.multiple} disabled={props.disabled} showUploadList={false}
+      className={props.className} aria-label={props.ariaLabel}
+      beforeUpload={(file, files) => {
+        // Ant Design invokes this once per file; forward the selection exactly once.
+        if (file === files[0]) props.onFiles(props.multiple ? files : files.slice(0, 1));
+        return Upload.LIST_IGNORE;
+      }}>
+      {typeof props.children === "function" ? props.children({ isDragging: false }) : props.children}
+    </Upload.Dragger>;
+  }
+  return <LegacyImageDropZone {...props} />;
+}
+
+function LegacyImageDropZone({
   accept = "image/png,image/jpeg,image/webp",
   multiple = false,
   disabled = false,

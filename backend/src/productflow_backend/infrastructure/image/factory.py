@@ -11,6 +11,9 @@ from productflow_backend.infrastructure.provider_config import resolve_image_pro
 def get_image_provider() -> ImageProvider:
     """根据统一供应商用途绑定选择图片生成供应商。"""
     provider_config = resolve_image_provider_config()
+    from productflow_backend.infrastructure.managed_runtime import require_mock
+
+    require_mock(provider_config.provider_kind)
     if provider_config.provider_kind == "mock":
         return MockImageProvider()
     if provider_config.provider_kind == "openai_responses":

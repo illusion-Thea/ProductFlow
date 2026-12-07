@@ -37,7 +37,7 @@ def _read_image_size(image_bytes: bytes) -> tuple[int, int]:
 
 
 def _login(client: TestClient) -> None:
-    login = client.post("/api/auth/session", json={"admin_key": "super-secret-admin-key"})
+    login = client.post("/api/auth/session", json={"admin_key": "super-secret-access-key"})
     assert login.status_code == 200
     assert get_settings().session_cookie_name in client.cookies, "login did not persist session cookie"
     state = client.get("/api/auth/session")
@@ -49,7 +49,7 @@ def _login(client: TestClient) -> None:
 
 
 def _unlock_settings(client: TestClient) -> None:
-    unlock = client.post("/api/settings/unlock", json={"token": "super-secret-settings-token"})
+    unlock = client.post("/api/settings/unlock", json={"token": "super-secret-access-key"})
     assert unlock.status_code == 200
 
 

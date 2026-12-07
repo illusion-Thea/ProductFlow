@@ -6,12 +6,13 @@
 
 ## Overview
 
-ProductFlow components are simple React function components with TypeScript props, Tailwind CSS classes, and named exports.
+ProductFlow components are React function components with TypeScript props and named exports.
+New and migrated UI uses Ant Design (user instruction, 2026-12-01). Existing page internals still contain Tailwind UI.
 Route-level pages own data fetching and mutations; shared components stay mostly presentational.
 
 Real examples:
 
-- `web/src/components/TopNav.tsx`
+- `web/src/components/AppShell.tsx` and `PageHeader.tsx`
 - `web/src/components/StatusPill.tsx`
 - Page-local components/helpers in `web/src/pages/SettingsPage.tsx` and `web/src/pages/ProductDetailPage.tsx`
 
@@ -22,13 +23,11 @@ Real examples:
 Use named function exports:
 
 ```tsx
-interface TopNavProps {
+interface PageHeaderProps {
   breadcrumbs?: string;
-  onHome?: () => void;
-  onLogout?: () => void;
 }
 
-export function TopNav({ breadcrumbs, onHome, onLogout }: TopNavProps) {
+export function PageHeader({ breadcrumbs }: PageHeaderProps) {
   return (...);
 }
 ```
@@ -49,17 +48,26 @@ so every workflow status has a label and classes.
 
 ## Props Conventions
 
-- Use `interface` for reusable component props (`TopNavProps`, `ConfigFieldProps`).
+- Use `interface` for reusable component props (`AppShellProps`, `ConfigFieldProps`).
 - Use explicit callback props for UI actions: `onHome`, `onLogout`, `onChange`, `onReset`.
 - Keep props serializable/simple when possible; pages should pass already-derived values into shared components.
-- Prefer optional props for optional UI affordances, and render `null` when absent. `TopNav` renders breadcrumbs and logout
-  button only when props exist.
+- Prefer optional props for optional UI affordances. `PageHeader` adds the page breadcrumb when provided;
+  `AppShell` receives logout state/actions from the authenticated routing layer.
 
 ---
 
 ## Styling Patterns
 
-Styling is Tailwind-first:
+Before writing Ant Design code, read https://ant.design/llms-full.txt and its applicable component documentation.
+Search `web/src/components/` first and reuse existing wrappers; directly import `antd` only when no suitable wrapper exists.
+`AntdProvider` fixes the component locale to `zh_CN` and maps `PreferencesProvider.resolvedTheme` to
+`theme.defaultAlgorithm` / `theme.darkAlgorithm`. Use `theme.useToken()` for surrounding chrome. Do not override default
+colors, radii, or shadows without an explicit design requirement. Layout dimensions and spacing can adapt to the workbench.
+
+The global shell uses `Layout.Sider`, `Menu`, `Button`, `Dropdown`, and `Tooltip`. Existing Tailwind pages are migrated
+incrementally within the requested scope; do not rewrite unrelated pages merely to remove all legacy styles.
+
+Legacy styling patterns:
 
 - Global CSS stays minimal in `web/src/index.css`.
 - Components/pages use `className` utility strings directly.
@@ -67,11 +75,10 @@ Styling is Tailwind-first:
   `CONFIG` in `StatusPill.tsx`.
 - Icons come from `lucide-react` and are imported directly by each page/component.
 
-Current visual language uses zinc/slate surfaces, thin borders, small rounded corners, and restrained hover/focus states.
-Every new visible surface should include dark-mode variants when it uses explicit light backgrounds, borders, shadows, or
-text colors. The app uses a root `dark` class from `PreferencesProvider`, so Tailwind `dark:*` utilities are the normal
-path for component-level theme variants. Existing examples include `TopNav.tsx`, `ProductListPage.tsx`,
-`ProductCreatePage.tsx`, and `SettingsPage.tsx`.
+Unmigrated pages use zinc/slate surfaces, thin borders, and Tailwind `dark:*` utilities driven by the root `dark` class
+from `PreferencesProvider`. Maintain both themes when editing these existing surfaces. Examples include
+`ProductListPage.tsx`, `ProductCreatePage.tsx`, and `SettingsPage.tsx`. New Ant Design wrappers use the provider's theme
+algorithm and tokens instead of duplicating these legacy color rules.
 
 When adding image preview or canvas surfaces, keep images inspectable in both themes. Dark variants should change chrome
 and empty/loading/error states, not tint or obscure product thumbnails.
@@ -80,10 +87,23 @@ and empty/loading/error states, not tint or obscure product thumbnails.
 
 ## Internationalized UI Text
 
+### Product identity
+
+- The visible product name is `星波创坊`. Use `t("brand.name")` and the shared `Brand({ compact?, size? })`
+  component for the login header and sidebar. The approved lockup is the blue star-and-wave mark, a separator,
+  and the Chinese wordmark; it has no subtitle. The collapsed sidebar shows the mark with an accessible name.
+- `/xingbo-mark.svg` is the scalable icon and favicon. `/xingbo-brand.png` is the social preview; keep the
+  corresponding files in `docs/assets/` synchronized. Wordmark text inherits the theme's foreground color.
+- Company-purpose copy may describe 厦门星波's cross-border product image work. Label planned capabilities
+  explicitly; the brand does not establish video generation, formal-batch acceptance, or account permissions.
+- Branding does not rename technical identifiers: retain package/import names, persisted keys, deployment
+  scripts and the `productflow-settings-v1` settings format. The export's informational `metadata.app` may
+  use the new name; imports must still accept documents whose informational name is `ProductFlow`.
+
 User-visible UI chrome should use the local i18n helpers instead of hard-coded one-off strings:
 
 - Per the user's 2026-11-24 confirmation, the current workbench UI supports Chinese only. `PreferencesProvider`
-  fixes the UI locale to `zh-CN`, ignoring legacy saved UI locales; `TopNav` has no UI language picker.
+  fixes the UI locale to `zh-CN`, ignoring legacy saved UI locales; `AppShell` has no UI language picker.
 - Translation keys remain in `web/src/lib/i18n.ts`. Retained `en-US`, `ja-JP`, and `vi-VN` dictionaries support legacy
   system-label recognition and do not expose selectable UI languages. Continue using the shared translation helpers.
 - Image-copy language remains an independent business choice: Chinese (default), Malay, Indonesian, or Filipino.
@@ -136,13 +156,16 @@ return locale === "en-US" ? translateProductName(product.name) : product.name;
 
 Follow the patterns already present:
 
-- Buttons include `type="button"` unless they submit a form. See `TopNav.tsx`, `ProductListPage.tsx`, and `SettingsPage.tsx`.
+- Buttons include `type="button"` unless they submit a form. See `AppShell.tsx`, `ProductListPage.tsx`, and `SettingsPage.tsx`.
 - Form submit handlers call `event.preventDefault()` and trigger a mutation, e.g. `ProductCreatePage.tsx` and
   `LoginPage.tsx`.
 - Inputs in settings use `label htmlFor={item.key}` and matching `id={item.key}` in `ConfigField`.
 - Image upload drop zones use the shared `ImageDropZone` component. Pages own the upload mutation and pass an `onFiles`
   callback; the shared component only handles click, keyboard, drag/drop, `accept`, `multiple`, and disabled/focus states.
   Use the default single-file mode for product/workflow images and `multiple` for session reference images.
+  New Ant Design surfaces can opt into `variant="antd"`. It uses `Upload.Dragger` and `beforeUpload` with `LIST_IGNORE`
+  to forward one selected batch without starting an upload. Existing consumers keep the legacy default. The page owns
+  validation, object-URL lifetime and any later API operation; displaying a local file does not mean it was uploaded.
 - Loading states use `Loader2` with `animate-spin`; disabled buttons use `disabled` and reduced opacity.
 - Errors are rendered near the relevant action as text or red alert blocks.
 
@@ -157,9 +180,26 @@ Shared components should not call the API directly today. API calls live in page
 
 - `ProductListPage.tsx` calls `useQuery({ queryKey: ['products'], queryFn: api.listProducts })`.
 - `SettingsPage.tsx` calls `api.getConfig` / `api.updateConfig` from page-level mutations.
-- `TopNav.tsx` receives `onLogout` instead of knowing about sessions or `api.destroySession`.
+- `AppShell.tsx` receives `onLogout` instead of knowing about sessions or `api.destroySession`.
 
 If a component starts needing API calls, consider whether it is actually a route/page-level component.
+
+## Gallery browsing and shared image preview
+
+`GalleryPage` uses a compact header, a saved-date range and an equal-width image grid. Desktop content width selects
+four, three or two columns; images use `object-fit: contain` within the card media surface. Keep the full prompt and
+metadata in the detail modal, with only a short prompt/filename and dimensions on cards. Preserve actual/requested
+dimension differences. No hero or permanent inspector is part of this layout.
+
+Reuse `GalleryImage` for loading/failure feedback and `GalleryImagePreviewDialog` for both gallery and image-chat
+details. The latter keeps its existing prop contract, uses Ant Design Modal/Descriptions/Button, and must restore focus
+to its trigger on close. Keep the modal mounted through its close animation and call the parent's cleanup in
+`afterClose`; immediate unmounting bypasses Ant Design's focus restoration. Preview and download URLs remain distinct.
+
+Cards support Enter/Space and visible keyboard focus. Modal chrome, states and cards use the provider's default tokens
+in both themes. Verify desktop resizing, long metadata, image failure and the existing image-chat preview consumer.
+The [gallery saved-date contract](../backend/database-guidelines.md#gallery-saved-date-query-contract) defines date
+boundaries, cache keys, error behavior and tests.
 
 ## Feature Page Extraction Boundary
 
@@ -276,134 +316,81 @@ Pages provide data and mutations; the shared picker owns only presentational siz
 
 ---
 
-## TopNav Global Navigation Contract
+## Global Navigation Contract
 
-`web/src/components/TopNav.tsx` is the shared authenticated product navigation bar, not just a page title strip.
+`web/src/components/AppShell.tsx` is mounted once by the authenticated layout route in `App.tsx`.
 
-- Every primary authenticated page should render `TopNav` so the same frequent entries are always available:
-  `商品/工作台`, `文/图生图`, `画廊`, `帮助`, and `配置`.
-- The entries link to `/products`, `/image-chat`, `/gallery`, `/help`, and `/settings`; keep route declarations centralized in
-  `web/src/App.tsx`.
-- Page components may still pass `breadcrumbs`, `onHome`, and `onLogout`, but should not duplicate these global nav links
-  in a separate header unless that page needs an additional hero call-to-action.
-- `TopNav` may use React Router primitives such as `NavLink` / `useLocation`, but must not fetch session or settings data
-  directly. Session logout remains a page-owned mutation passed in through `onLogout`.
-- `TopNav` owns the compact global locale and theme controls. Do not add separate per-page language/theme toggles unless a
-  page-specific workflow requires an additional local affordance.
+- All private pages share the six entries: 商品/工作台 (`/products`), 商品套图 (`/product-images`),
+  文/图生图 (`/image-chat`), 画廊 (`/gallery`), 帮助 (`/help`), 配置 (`/settings`).
+- Sidebar width is 180px expanded and 64px collapsed. Collapse state survives client-side route changes.
+- Derive selection from the exact route or its slash-delimited children. Preserve React Router links and their native
+  keyboard/new-tab behavior. Ant Design arrow navigation focuses the link inside the menu item on an animation frame;
+  browser tests must wait for that link to have focus before pressing Enter.
+- `AppShell` accepts `onLogout`, `loggingOut`, and `logoutError`; `AppRoutes` owns the API mutation and cache cleanup.
+  Pages use `PageHeader` only for breadcrumb context and do not repeat global navigation or logout mutations.
+- Theme selection uses the shared preferences. UI is Chinese only and has no language selector.
+- `AntdProvider` uses the default light/dark algorithms. Test computed colors after transitions, as root theme attributes
+  can change before the component animations finish.
+- Product image sets use `ImageSetAccess` for verified shared login and the saved-draft/analysis contract in
+  [Image-Set Analysis](image-set-analysis.md). Opening the page does not submit analysis or generation.
+- On desktop resize, keep navigation reachable and let existing page scroll containers handle content below the fold.
 
-Wrong:
-
-```tsx
-<TopNav breadcrumbs="配置" />
-<button onClick={() => navigate("/settings")}>配置</button>
-```
-
-Correct:
-
-```tsx
-<TopNav breadcrumbs="配置" onHome={() => navigate("/products")} onLogout={() => logoutMutation.mutate()} />
-```
-
-The shared nav itself exposes the settings/image-chat/product/gallery links; pages only add page-specific actions.
-
-## Scenario: Global gallery display page
+## Scenario: Gallery SKU browsing and assignment
 
 ### 1. Scope / Trigger
 
-- Trigger: editing `GalleryPage`, gallery route registration, gallery API DTO consumption, or continuous image-chat save
-  to gallery affordances.
-- The gallery is a visual browsing surface for generated images, not a management dashboard.
+Editing `/gallery`, its API DTOs or the image-chat save affordance. Reuse the current `AppShell`, `PageHeader` and
+Ant Design theme; the approved SKU UI replaces the earlier gallery feed/masonry design.
 
 ### 2. Signatures
 
-- Route: `/gallery` in `web/src/App.tsx`.
-- API client:
-  - `api.listGalleryEntries()`.
-  - `api.saveGalleryEntry(imageSessionAssetId)`.
-- Query key: `['gallery']`.
-- DTO: `GalleryEntry` in `web/src/lib/types.ts`.
+- `api.listGalleryEntries(filters?: GalleryFilters, signal?: AbortSignal)` and `api.listGallerySkus(signal?)`.
+- `api.updateGallerySku({items: [{id, row_version}], sku})`; `api.saveGalleryEntry(assetId)` remains available.
+- List key: `['gallery', 'entries', filters]`; directory key: `['gallery', 'sku-options']`; invalidate prefix `['gallery']`.
+- `GalleryEntry` adds `sku: string | null` and `row_version: number`; see the backend SKU contract.
 
 ### 3. Contracts
 
-- `GalleryPage` lists global gallery entries and uses `api.toApiUrl(...)` for `image.thumbnail_url`, `image.preview_url`,
-  and `image.download_url`.
-- Continuous image chat saves only the selected generated candidate to the gallery; existing save-to-product behavior must
-  remain separate.
-- Successful save invalidates `['gallery']` so the global page refreshes without a hard reload.
-- The page should emphasize image-led browsing: a strong selected/hero image, a visual grid that adapts to desktop window
-  size, and compact prompt and metadata context. Do not turn it into product filters, bulk tools, or a table-first admin page.
-- Gallery feed cards should preserve the full generated image instead of cropping it. Derive card aspect from
-  `actual_size` first and `size` second, clamp extreme ratios, and use a stable id/index-based score for featured cards
-  so the layout feels varied without changing on every render.
-- If the feed uses CSS Grid masonry behavior with `auto-rows-*` and `gridRowEnd: span N`, the span calculation must include
-  both the row unit and the grid gap. A span that ignores `gap-*` will produce oversized dark bars because CSS Grid adds
-  every inter-row gap inside the spanned area.
-- Desktop masonry row spans must be calculated from the measured grid width, not a fixed container width. Account for
-  column gaps when deriving tile width: subtract `gap * (columns - 1)` before dividing into columns, then add the gaps
-  inside the tile span back. Recalculate row spans when the desktop grid width changes.
+Default to SKU groups with All Images and Unclassified views. Derive groups only from returned results, preserve saved-time
+order and exact labels, and use the full SKU directory for assignment suggestions. Keep selected IDs, filters, open group,
+preview and assignment draft local. Changing filters clears selection; switching views preserves filters. Batch payloads
+contain only visible, explicitly selected entries, up to 500. No hidden selection or automatic assignment from prompts.
+
+Use a regular desktop grid with uncropped `GalleryImage` content; check window resizing and collapsed navigation.
+Preserve loading/failure feedback, prompt, actual/requested size, model/provider, candidate, source session, saved time and
+provider notes. `GalleryImagePreviewDialog` remains shared with image chat; gallery-only actions are an optional prop.
+Preview/download use the existing controlled URLs through `api.toApiUrl`; SKU changes never upload/copy image bytes.
+
+The bind dialog accepts new/existing SKUs, preserves invalid/failed input and displays destination/move counts. Submission
+locks dismissal and inputs. On 404/409 retain the original selection versions and draft; explicitly refresh selected records
+before another submission. Directory load failure permits manual input. Unbind has a confirmation and preserves images.
+Use contextual `message.useMessage` / `Modal.useModal`, Chinese translation helpers and theme tokens in both themes.
 
 ### 4. Validation & Error Matrix
 
-- Empty gallery -> styled empty state, no broken image placeholders.
-- API load failure -> visible page-local error state.
-- Missing selected ID after refresh/list change -> fall back to the newest available entry.
-- Save-to-gallery API error from image chat -> show page-local mutation error near existing image-chat feedback.
+- Empty library, no groups, no unclassified images and no filter matches have distinct Chinese empty states.
+- Query failure shows a retry action. New filters never show previous-filter images while loading.
+- Missing preview ID after refresh closes the preview; navigation is bounded to the visible list.
+- Empty/overlong SKU retains input; 404/409 requires explicit selection refresh, with no automatic write retry.
+- Save-to-gallery errors remain in image chat's existing mutation feedback; successful saves invalidate the gallery prefix.
 
 ### 5. Good/Base/Bad Cases
 
-- Good: the selected generated candidate appears in the gallery after saving and refreshes via `['gallery']`.
-- Bad: raw `fetch('/api/gallery')` from a page.
-- Bad: adding gallery grouping/filtering/bulk controls under this display-only contract.
+Base: old images start under Unclassified. Good: date and SKU search intersect and only visible checked images are changed.
+Bad: raw page fetch, rebuilding global navigation, deleting image chat's shared preview, or treating a SKU label as a Product.
 
 ### 6. Tests Required
 
-- Pure helper tests for selected-entry fallback, size/actual-size labels, aspect-ratio parsing/clamping, stable featured
-  tile placement, masonry row-span behavior, gap-aware tile width, and measured grid width changes.
-- Frontend build must type-check `GalleryEntry` DTOs and API methods.
-- When save behavior changes, run image-chat related helper tests and `pnpm --dir web test:run`.
+`galleryApi.test.ts` covers filters/encoding, credentials/cancellation, directory reads, versioned writes and conflict errors.
+Gallery helper tests cover exact groups, order, visible selections, size labels and Beijing saved time. Run lint, test and
+build plus real browser checks for selection, binding/rebinding/unbinding, refresh persistence, empty states, filters,
+preview/download, keyboard actions, themes, desktop resizing and the shared image-chat preview.
 
 ### 7. Wrong vs Correct
 
-#### Wrong
-
-```tsx
-fetch('/api/gallery')
-```
-
-#### Correct
-
-```tsx
-useQuery({ queryKey: ['gallery'], queryFn: api.listGalleryEntries })
-```
-
-#### Wrong
-
-```tsx
-const rowSpan = Math.ceil(tileHeight / 8)
-```
-
-This ignores the `gap-4` space that CSS Grid adds between every spanned row.
-
-#### Correct
-
-```tsx
-const rowSpan = Math.ceil((tileHeight + gridGapPx) / (rowUnitPx + gridGapPx))
-```
-
-#### Wrong
-
-```tsx
-const tileWidth = (1280 * columnSpan) / 12
-```
-
-This ignores the 11 grid gaps in a 12-column desktop grid.
-
-#### Correct
-
-```tsx
-const columnWidth = (gridWidth - gridGapPx * (columns - 1)) / columns
-const tileWidth = columnWidth * columnSpan + gridGapPx * (columnSpan - 1)
-```
+Wrong: building a batch from every cached ID or retrying a stale write using silently refreshed versions.
+Correct: capture `{id, row_version}` from selected visible results, retain that snapshot on error, and require an explicit
+refresh/review before resubmission. Keep input text when refreshed versions arrive.
 
 ---
 

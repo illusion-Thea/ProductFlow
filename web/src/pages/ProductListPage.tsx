@@ -11,7 +11,7 @@ import { useNavigate } from "react-router-dom";
 
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { StatusPill } from "../components/StatusPill";
-import { TopNav } from "../components/TopNav";
+import { PageHeader } from "../components/PageHeader";
 import { api, ApiError } from "../lib/api";
 import { formatPrice, formatShortDate } from "../lib/format";
 import { useI18n } from "../lib/preferences";
@@ -54,14 +54,6 @@ export function ProductListPage() {
     }
   }, [page, productsQuery.data, totalPages]);
 
-  const logoutMutation = useMutation({
-    mutationFn: api.destroySession,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["session"] });
-      navigate("/login", { replace: true });
-    },
-  });
-
   const deleteProductMutation = useMutation({
     mutationFn: (productId: string) => api.deleteProduct(productId),
     onSuccess: async () => {
@@ -88,10 +80,7 @@ export function ProductListPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-[#060a12]">
-      <TopNav
-        onHome={() => navigate("/products")}
-        onLogout={() => logoutMutation.mutate()}
-      />
+      <PageHeader />
 
       <main className="mx-auto flex w-full max-w-6xl flex-1 px-6 py-10">
         <div className="w-full space-y-4 lg:space-y-6">

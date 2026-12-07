@@ -30,6 +30,12 @@ from productflow_backend.infrastructure.storage import LocalStorage
 
 
 def project_task(session, operation: ExecutionOperation) -> None:
+    if operation.source_kind == "image_set":
+        from productflow_backend.application.image_sets.analysis import project_analysis
+        from productflow_backend.application.image_sets.generation_execution import project_generation
+
+        (project_generation if operation.image_set_generation_id else project_analysis)(session, operation)
+        return
     if not operation.prototype_task_id:
         from productflow_backend.application.execution.legacy_materialization import project_legacy
 
@@ -67,12 +73,14 @@ def project_task(session, operation: ExecutionOperation) -> None:
         )
 
 
-def record_failure(stage_id: str, outcome: str, reason: str) -> None:
+def record_failure(stage_id: str, outcome: str, reason: str, *, request_id: str | None = None) -> None:
     with get_session_factory()() as session, session.begin():
         operation, attempt, stage = lock_stage(session, stage_id)
         call = session.scalar(select(ModelCall).where(ModelCall.stage_id == stage.id).with_for_update())
         if not call or call.outcome == "succeeded":
             return
+        if request_id and call.provider_request_id is None:
+            call.provider_request_id = request_id
         call.outcome = outcome
         stage.state = outcome
         operation.state = outcome
@@ -146,13 +154,17 @@ def spool_result(permit: DispatchPermit, result: TransportResult) -> str:
     return spool
 
 
-def reconcile_spooled_results() -> int:
+def reconcile_spooled_results(*, source_kind: str | None = None) -> int:
     """Read local receipts only. Missing/invalid evidence never permits dispatch."""
     with get_session_factory()() as session:
         rows = session.execute(
             select(ModelCall, ExecutionStage)
             .join(ExecutionStage, ModelCall.stage_id == ExecutionStage.id)
+            .join(ExecutionAttempt, ExecutionAttempt.id == ExecutionStage.attempt_id)
+            .join(ExecutionOperation, ExecutionOperation.id == ExecutionAttempt.operation_id)
             .where(ModelCall.response_hash.is_(None), ModelCall.transport_started_at.is_not(None))
+            .where(ExecutionOperation.source_kind == source_kind if source_kind
+                   else ExecutionOperation.source_kind != "image_set")
             .order_by(ModelCall.created_at, ModelCall.id)
         ).all()
         permits = [
@@ -350,12 +362,16 @@ def execute_local(stage_id: str, generation: int) -> None:
             # artifact; it must not create a second row or reset its provenance.
             artifact = existing
         else:
+            native = (operation.source_kind == "image_set"
+                      and operation.input_snapshot_json.get("render_mode") == "native"
+                      and mime_type.startswith("image/"))
             artifact = ExecutionArtifact(
                 attempt_id=attempt_id,
                 stage_id=stage.id,
                 artifact_index=1,
                 asset_kind=receipt_data.get("asset_kind", "base_image") if receipt_data else (
-                    "provider_text" if mime_type == "application/json" else "base_image"
+                    "provider_text" if mime_type == "application/json" else (
+                        "native_image" if native else "base_image")
                 ),
                 storage_path=destination,
                 sha256=digest,
@@ -368,6 +384,10 @@ def execute_local(stage_id: str, generation: int) -> None:
             )
             session.add(artifact)
         session.flush()
+        if artifact.asset_kind == "native_image":
+            from productflow_backend.application.image_sets.native_results import register_native_result
+
+            register_native_result(session, operation, attempt, artifact)
         if artifact.asset_kind == "composite_image":
             from productflow_backend.application.composition.execution import register_composite
 
@@ -378,6 +398,13 @@ def execute_local(stage_id: str, generation: int) -> None:
             )
             return
         recovery.state, stage.state = "succeeded", "succeeded"
+        if operation.source_kind == "image_set":
+            from productflow_backend.application.image_sets.analysis import settle_analysis
+            from productflow_backend.application.image_sets.generation_execution import settle_generation
+
+            settle = settle_generation if operation.image_set_generation_id else settle_analysis
+            settle(session, operation, attempt, stage, artifact, payload, late=late)
+            return
         if not late and artifact.asset_kind == "base_image" and operation.source_kind == "prototype":
             from productflow_backend.application.composition.execution import attach_to_base
 

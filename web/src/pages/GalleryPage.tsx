@@ -1,207 +1,223 @@
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { Alert, Button, Checkbox, DatePicker, Empty, Flex, Input, Modal, Segmented, Spin, Typography, message, theme, type GetProps } from "antd";
+import { ArrowLeft, ChevronLeft, ChevronRight, Folder, Grid2X2, Images, Link2, Search, Tag, Unlink2 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Image as ImageIcon, Loader2 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
 
 import { GalleryImagePreviewDialog } from "../components/GalleryImagePreviewDialog";
-import { TopNav } from "../components/TopNav";
-import { api } from "../lib/api";
-import { formatDateTime } from "../lib/format";
+import { PageHeader } from "../components/PageHeader";
+import { api, ApiError } from "../lib/api";
 import { useI18n } from "../lib/preferences";
-import type { GalleryEntry } from "../lib/types";
-import { galleryEntrySizeLabel, galleryTileLayout } from "./gallery/helpers";
+import type { GalleryEntry, GalleryFilters, UpdateGallerySkuInput } from "../lib/types";
+import { GalleryCard } from "./gallery/GalleryCard";
+import { GallerySkuCard } from "./gallery/GallerySkuCard";
+import { GallerySkuDialog } from "./gallery/GallerySkuDialog";
+import { GALLERY_BATCH_LIMIT, formatGallerySavedAt, galleryEntrySizeLabel, groupGalleryEntries, selectedGalleryEntries, type GalleryView } from "./gallery/helpers";
+import "./gallery/gallery.css";
+
+type DateRange = GetProps<typeof DatePicker.RangePicker>["value"];
 
 function metadataRows(entry: GalleryEntry, locale: ReturnType<typeof useI18n>["locale"], t: ReturnType<typeof useI18n>["t"]) {
   return [
+    ["gallery.sku", entry.sku ?? t("gallery.unassigned")],
     ["gallery.meta.size", galleryEntrySizeLabel(entry, locale)],
     ["gallery.meta.model", [entry.provider_name, entry.model_name].filter(Boolean).join(" / ") || t("common.unknown")],
     ["gallery.meta.session", entry.image_session_title],
-    [
-      "gallery.meta.candidate",
-      entry.candidate_index != null && entry.candidate_count != null
-        ? `${entry.candidate_index}/${entry.candidate_count}`
-        : t("common.unknown"),
-    ],
-    ["gallery.meta.savedAt", formatDateTime(entry.created_at, locale)],
+    ["gallery.meta.candidate", entry.candidate_index != null && entry.candidate_count != null
+      ? `${entry.candidate_index}/${entry.candidate_count}` : t("common.unknown")],
+    ["gallery.meta.savedAtBeijing", formatGallerySavedAt(entry.created_at, locale)],
   ] as const;
 }
 
 export function GalleryPage() {
+  const { token } = theme.useToken();
   const { locale, t } = useI18n();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [previewEntry, setPreviewEntry] = useState<GalleryEntry | null>(null);
-  const [gridContentWidth, setGridContentWidth] = useState<number | null>(null);
-  const gridRef = useRef<HTMLDivElement | null>(null);
-
-  const galleryQuery = useQuery({
-    queryKey: ["gallery"],
-    queryFn: api.listGalleryEntries,
-  });
+  const [messageApi, messageHolder] = message.useMessage();
+  const [modal, modalHolder] = Modal.useModal();
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [dateRange, setDateRange] = useState<DateRange>(null);
+  const [skuSearch, setSkuSearch] = useState("");
+  const [view, setView] = useState<GalleryView>("groups");
+  const [activeSku, setActiveSku] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bindingEntries, setBindingEntries] = useState<GalleryEntry[]>([]);
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [refreshingSelection, setRefreshingSelection] = useState(false);
+  const filters: GalleryFilters = {
+    ...(dateRange?.[0] && dateRange?.[1] ? { start_date: dateRange[0].format("YYYY-MM-DD"), end_date: dateRange[1].format("YYYY-MM-DD") } : {}),
+    ...(skuSearch.trim() ? { sku_query: skuSearch.trim() } : {}),
+  };
+  const hasFilters = Boolean(filters.start_date || filters.sku_query);
+  const galleryQuery = useQuery({ queryKey: ["gallery", "entries", filters], queryFn: ({ signal }) => api.listGalleryEntries(filters, signal) });
+  const skuOptionsQuery = useQuery({ queryKey: ["gallery", "sku-options"], queryFn: ({ signal }) => api.listGallerySkus(signal) });
   const entries = galleryQuery.data?.items ?? [];
-
-  useEffect(() => {
-    const updateGridMetrics = () => {
-      if (gridRef.current) {
-        setGridContentWidth(gridRef.current.clientWidth);
-      }
-    };
-
-    updateGridMetrics();
-    window.addEventListener("resize", updateGridMetrics);
-
-    const gridElement = gridRef.current;
-    const resizeObserver =
-      typeof ResizeObserver === "undefined" || !gridElement ? null : new ResizeObserver(updateGridMetrics);
-    if (gridElement) {
-      resizeObserver?.observe(gridElement);
-    }
-
-    return () => {
-      window.removeEventListener("resize", updateGridMetrics);
-      resizeObserver?.disconnect();
-    };
-  }, []);
-
-  const logoutMutation = useMutation({
-    mutationFn: api.destroySession,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["session"] });
-      navigate("/login", { replace: true });
+  const options = skuOptionsQuery.data?.items ?? [];
+  const currentSku = activeSku && skuOptionsQuery.isSuccess && !options.some(option => option.sku === activeSku) ? null : activeSku;
+  const groups = groupGalleryEntries(entries);
+  const unassigned = entries.filter(entry => entry.sku === null);
+  const showingGroups = view === "groups" && currentSku === null;
+  const visible = currentSku !== null ? entries.filter(entry => entry.sku === currentSku) : view === "unassigned" ? unassigned : entries;
+  const selected = selectedGalleryEntries(visible, selectedIds);
+  const allSelected = visible.length > 0 && selected.length === visible.length;
+  const previewEntry = visible.find(entry => entry.id === previewId);
+  const previewIndex = visible.findIndex(entry => entry.id === previewId);
+  const mutation = useMutation({
+    mutationFn: (input: UpdateGallerySkuInput) => api.updateGallerySku(input),
+    retry: false,
+    onSuccess: async result => {
+      setBindingEntries([]); setSelectedIds(new Set()); setMutationError(null); setNeedsRefresh(false);
+      void messageApi.success(t("gallery.saveSuccess", { count: result.items.length }));
+      await queryClient.invalidateQueries({ queryKey: ["gallery"] });
+    },
+    onError: error => {
+      setMutationError(error instanceof ApiError ? error.detail : t("gallery.saveFailed"));
+      setNeedsRefresh(error instanceof ApiError && [404, 409].includes(error.status));
+      void queryClient.invalidateQueries({ queryKey: ["gallery"] });
     },
   });
 
-  return (
-    <div className="min-h-screen bg-[#07111d] text-slate-950">
-      <TopNav breadcrumbs={t("gallery.title")} onHome={() => navigate("/products")} onLogout={() => logoutMutation.mutate()} />
+  useEffect(() => {
+    if (!previewEntry) return;
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable || ["INPUT", "TEXTAREA"].includes(event.target.tagName))) return;
+      if (event.key === "ArrowRight" && previewIndex < visible.length - 1) setPreviewId(visible[previewIndex + 1].id);
+      if (event.key === "ArrowLeft" && previewIndex > 0) setPreviewId(visible[previewIndex - 1].id);
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [previewEntry, previewIndex, visible]);
 
-      <main className="w-full">
-        {galleryQuery.isLoading ? (
-          <div className="flex min-h-[calc(100svh-80px)] items-center justify-center bg-[#f3eadc] text-slate-500">
-            <Loader2 size={28} className="animate-spin" />
-          </div>
-        ) : galleryQuery.isError ? (
-          <div className="flex min-h-[calc(100svh-80px)] items-center justify-center bg-[#f3eadc] px-6 text-sm font-medium text-red-700">
-            {t("gallery.loadFailed")}
-          </div>
-        ) : entries.length ? (
-          <>
-            <section className="relative isolate min-h-[420px] overflow-hidden bg-[#f4eddf] sm:min-h-[480px] lg:min-h-[460px]">
-              <img
-                src="/hero.png"
-                alt=""
-                decoding="async"
-                className="absolute inset-y-0 right-0 h-full w-full object-cover object-center opacity-35 sm:opacity-50 lg:w-[62%] lg:opacity-100"
-              />
-              <div className="absolute inset-0 bg-[linear-gradient(90deg,#f4eddf_0%,rgba(244,237,223,0.99)_36%,rgba(244,237,223,0.72)_52%,rgba(244,237,223,0.08)_76%,rgba(244,237,223,0)_100%)]" />
-              <div className="absolute inset-x-0 bottom-0 h-px bg-[#020617]/10" />
-              <div className="absolute left-5 top-16 hidden h-64 flex-col items-center gap-4 text-[#1d4cff] sm:flex">
-                <span className="h-2 w-2 rounded-full bg-[#1d4cff]" />
-                <span className="h-28 w-px bg-[#1d4cff]/30" />
-                <span className="[writing-mode:vertical-rl] text-xs font-black uppercase tracking-[0.18em]">Gallery</span>
-                <span className="h-2 w-2 rounded-full border-2 border-[#1d4cff]" />
-              </div>
+  function changeView(next: GalleryView) {
+    setView(next); setActiveSku(null); setSelectedIds(new Set()); setPreviewId(null);
+  }
+  function clearFilters() { setSkuSearch(""); setDateRange(null); setSelectedIds(new Set()); }
+  function openBinding(targets: GalleryEntry[]) {
+    if (targets.length > GALLERY_BATCH_LIMIT) { void messageApi.warning(t("gallery.limit")); return; }
+    setBindingEntries(targets); setMutationError(null); setNeedsRefresh(false); setPreviewId(null);
+  }
+  function toggleEntry(id: string) {
+    setSelectedIds(previous => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id); else if (next.size < GALLERY_BATCH_LIMIT) next.add(id);
+      return next;
+    });
+  }
+  function selectAll() {
+    if (visible.length > GALLERY_BATCH_LIMIT && !allSelected) { void messageApi.warning(t("gallery.limit")); return; }
+    setSelectedIds(allSelected ? new Set() : new Set(visible.map(entry => entry.id)));
+  }
+  function submitSku(targets: GalleryEntry[], sku: string | null) {
+    mutation.mutate({ items: targets.map(({ id, row_version }) => ({ id, row_version })), sku });
+  }
+  function unbind() {
+    const targets = selected.filter(entry => entry.sku !== null);
+    modal.confirm({ title: t("gallery.unbindTitle", { count: targets.length }), content: t("gallery.unbindHint"),
+      okText: t("gallery.unbind"), cancelText: t("common.cancel"), centered: true,
+      onOk: () => { submitSku(targets, null); },
+    });
+  }
+  async function refreshBindingSelection() {
+    setRefreshingSelection(true);
+    try {
+      const result = await api.listGalleryEntries();
+      const ids = new Set(bindingEntries.map(entry => entry.id));
+      const fresh = result.items.filter(entry => ids.has(entry.id));
+      if (fresh.length !== ids.size) { setMutationError(t("gallery.selectionMissing")); return; }
+      setBindingEntries(fresh); setNeedsRefresh(false); setMutationError(null);
+      void messageApi.info(t("gallery.selectionRefreshed"));
+      await queryClient.invalidateQueries({ queryKey: ["gallery"] });
+    } catch (error) { setMutationError(error instanceof ApiError ? error.detail : t("gallery.saveFailed")); }
+    finally { setRefreshingSelection(false); }
+  }
+  const title = currentSku ?? t(view === "groups" ? "gallery.sets" : view === "all" ? "gallery.allImages" : "gallery.unassigned");
+  const isEmpty = showingGroups ? groups.length === 0 : visible.length === 0;
+  const emptyMessage = hasFilters ? "gallery.filterEmpty" : !entries.length ? "gallery.empty"
+    : showingGroups ? "gallery.noGroups" : view === "unassigned" ? "gallery.noUnassigned" : "gallery.empty";
 
-              <div className="relative z-10 mx-auto grid min-h-[420px] max-w-7xl grid-cols-1 px-6 py-14 sm:min-h-[480px] sm:px-10 lg:min-h-[460px] lg:grid-cols-[minmax(0,0.43fr)_minmax(360px,0.57fr)] lg:items-center lg:px-14">
-                <div className="max-w-xl">
-                  <div className="mb-7 h-px w-44 bg-[#020617]/22" />
-                  <h1 className="text-6xl font-black leading-none text-[#020617] sm:text-7xl lg:text-8xl">
-                    {t("gallery.title")}
-                  </h1>
-                  <p className="mt-6 max-w-md text-base leading-7 text-[#1f2937]">
-                    {t("gallery.description")}
-                  </p>
-                  <div className="mt-7 flex max-w-xs items-center gap-3">
-                    <span className="relative h-4 w-4 rounded-full border-2 border-[#020617]">
-                      <span className="absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#020617]" />
-                    </span>
-                    <span className="h-px flex-1 bg-[#020617]/18" />
-                  </div>
-                </div>
+  return <div style={{ minHeight: "100vh", background: token.colorBgLayout, color: token.colorText }}>
+    {messageHolder}{modalHolder}
+    <PageHeader breadcrumbs={t("gallery.title")} />
+    <main className="gallery-content" style={{ paddingBottom: selected.length ? 112 : undefined }}>
+      <Flex align="center" justify="space-between" wrap gap="middle" style={{ marginBottom: token.marginLG }}>
+        <Flex align="center" gap="middle">
+          <Typography.Title level={1} style={{ margin: 0, fontSize: token.fontSizeHeading3 }}>{t("gallery.title")}</Typography.Title>
+          {galleryQuery.isSuccess && <Typography.Text type="secondary" role="status">{t("gallery.count", { count: showingGroups ? entries.length : visible.length })}</Typography.Text>}
+          {galleryQuery.isFetching && !galleryQuery.isPending && <Spin size="small" aria-label={t("app.loading")} />}
+        </Flex>
+        <Flex align="center" wrap gap="middle" role="group" aria-label={t("gallery.title")}>
+          <Flex align="center" gap="small"><label htmlFor="gallery-sku-search">{t("gallery.sku")}</label>
+            <Input id="gallery-sku-search" className="gallery-sku-search" prefix={<Search size={15} />} value={skuSearch}
+              placeholder={t("gallery.skuSearch")} allowClear disabled={mutation.isPending} maxLength={160}
+              onChange={event => { setSkuSearch(event.target.value); setActiveSku(null); setSelectedIds(new Set()); }} /></Flex>
+          <Flex align="center" gap="small" role="group" aria-labelledby="gallery-date-label">
+            <Typography.Text id="gallery-date-label">{t("gallery.savedDate")}</Typography.Text>
+            <DatePicker.RangePicker value={dateRange} onChange={value => { setDateRange(value); setSelectedIds(new Set()); }}
+              format="YYYY-MM-DD" placeholder={[t("gallery.startDate"), t("gallery.endDate")]}
+              allowClear needConfirm={false} disabled={mutation.isPending} className="gallery-date-filter" />
+          </Flex>
+          {hasFilters && <Button type="link" onClick={clearFilters} disabled={mutation.isPending}>{t("gallery.resetFilters")}</Button>}
+        </Flex>
+      </Flex>
 
-                <div className="hidden lg:block" />
-              </div>
-            </section>
-
-            <section className="bg-[#07111d] px-4 py-8 sm:px-6 lg:px-10">
-              <div className="mx-auto mb-6 flex max-w-7xl items-end justify-between gap-4 border-b border-white/10 pb-5">
-                <div>
-                  <div className="text-xs font-bold uppercase text-indigo-300">{t("gallery.feed")}</div>
-                  <h2 className="mt-2 text-2xl font-black text-white">{t("gallery.works")}</h2>
-                </div>
-                <div className="text-sm font-medium text-white/55">{t("gallery.count", { count: entries.length })}</div>
-              </div>
-
-              <div
-                ref={gridRef}
-                className="mx-auto grid max-w-7xl grid-flow-dense grid-cols-12 auto-rows-[8px] gap-4"
-              >
-                {entries.map((entry, index) => {
-                  const tileLayout = galleryTileLayout(entry, index, gridContentWidth ?? undefined);
-                  const tileStyle: CSSProperties = {
-                    aspectRatio: tileLayout.aspectRatio,
-                    gridRowEnd: `span ${tileLayout.rowSpan}`,
-                  };
-                  return (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      onClick={() => setPreviewEntry(entry)}
-                      className={`group relative min-w-0 overflow-hidden rounded-md bg-slate-900 text-left shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-[#0b4eea]/20 ${tileLayout.className}`}
-                      style={tileStyle}
-                    >
-                      <div className="relative h-full overflow-hidden bg-slate-900">
-                        <img
-                          src={api.toApiUrl(entry.image.thumbnail_url)}
-                          alt={entry.prompt ?? entry.image.original_filename}
-                          loading="lazy"
-                          decoding="async"
-                          className="h-full w-full object-contain transition duration-300"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/82 via-slate-950/10 to-transparent opacity-80 transition-opacity group-hover:opacity-95" />
-                        <div className="absolute inset-x-0 bottom-0 p-4 text-white">
-                          <div className="line-clamp-2 text-sm font-semibold leading-5">
-                            {entry.prompt ?? entry.image.original_filename}
-                          </div>
-                          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-white/70">
-                            <span>{galleryEntrySizeLabel(entry, locale)}</span>
-                            <span>{formatDateTime(entry.created_at, locale)}</span>
-                          </div>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-            </section>
-          </>
-        ) : (
-          <div className="flex min-h-[calc(100svh-80px)] flex-col items-center justify-center bg-[#f3eadc] px-6 text-sm text-slate-600">
-            <ImageIcon size={30} className="mb-4 text-indigo-500" />
-            <div className="text-5xl font-black text-slate-950">{t("gallery.title")}</div>
-            <div className="mt-4 text-center">{t("gallery.empty")}</div>
-          </div>
-        )}
-      </main>
-
-      {previewEntry ? (
-        <GalleryImagePreviewDialog
-          ariaLabel={t("gallery.previewLabel")}
-          imageUrl={api.toApiUrl(previewEntry.image.preview_url)}
-          imageAlt={previewEntry.prompt ?? previewEntry.image.original_filename}
-          title={t("gallery.prompt")}
-          subtitle={previewEntry.image.original_filename}
-          body={previewEntry.prompt ?? t("gallery.noPrompt")}
-          metadataRows={metadataRows(previewEntry, locale, t).map(([label, value]) => ({ label: t(label), value }))}
-          providerNotes={previewEntry.provider_notes}
-          providerNotesTitle={t("gallery.providerNotes")}
-          downloadUrl={previewEntry.image.download_url}
-          downloadLabel={t("gallery.download")}
-          closeLabel={t("gallery.closePreview")}
-          onClose={() => setPreviewEntry(null)}
-        />
-      ) : null}
-    </div>
-  );
+      <Flex align="center" justify="space-between" gap="middle" wrap style={{ marginBottom: token.marginLG }}>
+        <Segmented<GalleryView> value={view} onChange={changeView} disabled={mutation.isPending} aria-label={t("gallery.title")}
+          options={[
+            { value: "groups", label: <Flex gap={6} align="center"><Folder size={15} />{t("gallery.groups")} <Typography.Text type="secondary">{groups.length}</Typography.Text></Flex> },
+            { value: "all", label: <Flex gap={6} align="center"><Grid2X2 size={15} />{t("gallery.allImages")} <Typography.Text type="secondary">{entries.length}</Typography.Text></Flex> },
+            { value: "unassigned", label: <Flex gap={6} align="center"><Images size={15} />{t("gallery.unassigned")} <Typography.Text type="secondary">{unassigned.length}</Typography.Text></Flex> },
+          ]} />
+        <Button icon={<Tag size={15} />} onClick={() => changeView("unassigned")} disabled={!unassigned.length || mutation.isPending}>{t("gallery.organize")} {unassigned.length}</Button>
+      </Flex>
+      {mutationError && !bindingEntries.length && <Alert type="error" showIcon title={mutationError} closable onClose={() => setMutationError(null)} style={{ marginBottom: token.margin }} />}
+      {galleryQuery.isPending ? <Flex align="center" justify="center" gap="small" role="status" style={{ minHeight: 320 }}>
+        <Spin /><Typography.Text type="secondary">{t("app.loading")}</Typography.Text>
+      </Flex> : galleryQuery.isError ? <Alert type="error" showIcon title={t("gallery.loadFailed")}
+        description={galleryQuery.error instanceof ApiError ? galleryQuery.error.detail : undefined}
+        action={<Button onClick={() => void galleryQuery.refetch()} loading={galleryQuery.isFetching}>{t("gallery.reload")}</Button>} /> : <>
+        <Flex align="center" justify="space-between" gap="middle" wrap style={{ marginBottom: token.margin }}>
+          <Flex align="center" gap="small">{currentSku !== null && <Button type="text" size="small" icon={<ArrowLeft size={17} />} aria-label={t("gallery.backGroups")} onClick={() => changeView("groups")} />}
+            <Typography.Title level={2} style={{ margin: 0, fontSize: token.fontSizeLG, overflowWrap: "anywhere" }}>{title}</Typography.Title>
+            <Typography.Text type="secondary">{t(showingGroups ? "gallery.groupCount" : "gallery.imageCount", { count: showingGroups ? groups.length : visible.length })}</Typography.Text>
+          </Flex>
+          <Flex align="center" gap="large">{!showingGroups && <Checkbox checked={allSelected} indeterminate={selected.length > 0 && !allSelected}
+            disabled={!visible.length || mutation.isPending} onChange={selectAll}>{t("gallery.selectAll")}</Checkbox>}
+            <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>{t("gallery.sortSaved")}</Typography.Text></Flex>
+        </Flex>
+        {currentSku !== null && <Typography.Paragraph type="secondary">{t(hasFilters ? "gallery.filteredGroupHint" : "gallery.groupHint")}</Typography.Paragraph>}
+        {view === "unassigned" && visible.length > 0 && <Typography.Paragraph type="secondary">{t("gallery.unassignedHint")}</Typography.Paragraph>}
+        {isEmpty ? <Flex vertical align="center" gap="middle" style={{ paddingBlock: 80 }}><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t(emptyMessage)} />
+          {hasFilters ? <Button onClick={clearFilters}>{t("gallery.clearFilters")}</Button> : showingGroups && unassigned.length > 0 ? <Button onClick={() => changeView("unassigned")}>{t("gallery.bind")}</Button> : null}
+        </Flex> : <div className="gallery-grid">{showingGroups
+          ? groups.map(group => <GallerySkuCard key={group.sku} group={group} onOpen={() => { setActiveSku(group.sku); setSelectedIds(new Set()); }} />)
+          : visible.map(entry => <GalleryCard key={entry.id} entry={entry} selected={selectedIds.has(entry.id)}
+            selectionDisabled={mutation.isPending || (!selectedIds.has(entry.id) && selected.length >= GALLERY_BATCH_LIMIT)}
+            onSelect={() => toggleEntry(entry.id)} onPreview={() => setPreviewId(entry.id)} />)}</div>}
+        {showingGroups && unassigned.length > 0 && <Flex align="center" justify="space-between" gap="middle" wrap
+          style={{ marginTop: token.marginLG, padding: token.padding, borderRadius: token.borderRadiusLG, background: token.colorBgContainer, border: `1px solid ${token.colorBorderSecondary}` }}>
+          <div><Typography.Text>{t("gallery.pendingTitle", { count: unassigned.length })}</Typography.Text><div><Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>{t("gallery.pendingHint")}</Typography.Text></div></div>
+          <Button onClick={() => changeView("unassigned")}>{t("gallery.organize")}</Button>
+        </Flex>}
+      </>}
+      {selected.length > 0 && !bindingEntries.length && <div className="gallery-bulk-region"><Flex className="gallery-bulk-bar" align="center" gap="small" wrap role="region" aria-label={t("gallery.batchActions")}
+        style={{ background: token.colorBgContainer, border: `1px solid ${token.colorBorderSecondary}`, borderRadius: token.borderRadiusLG, boxShadow: token.boxShadowSecondary }}>
+        <Typography.Text role="status">{t("gallery.selected", { count: selected.length })}</Typography.Text>
+        <Button type="primary" icon={<Link2 size={15} />} onClick={() => openBinding(selected)} disabled={mutation.isPending}>{t(selected.some(entry => entry.sku) ? "gallery.rebind" : "gallery.bind")}</Button>
+        {selected.some(entry => entry.sku !== null) && <Button icon={<Unlink2 size={15} />} onClick={unbind} loading={mutation.isPending}>{t("gallery.unbind")}</Button>}
+        <Button type="text" onClick={() => setSelectedIds(new Set())} disabled={mutation.isPending}>{t("gallery.cancelSelection")}</Button>
+      </Flex></div>}
+    </main>
+    {bindingEntries.length > 0 && <GallerySkuDialog entries={bindingEntries} options={options} optionsFailed={skuOptionsQuery.isError}
+      saving={mutation.isPending} error={mutationError} needsRefresh={needsRefresh} refreshing={refreshingSelection}
+      onRefresh={() => void refreshBindingSelection()} onSave={sku => submitSku(bindingEntries, sku)} onCancel={() => { setBindingEntries([]); setMutationError(null); setNeedsRefresh(false); }} />}
+    {previewEntry && <GalleryImagePreviewDialog ariaLabel={t("gallery.previewLabel")} imageUrl={api.toApiUrl(previewEntry.image.preview_url)}
+      imageAlt={previewEntry.prompt || previewEntry.image.original_filename} title={t("gallery.prompt")} subtitle={previewEntry.image.original_filename}
+      body={previewEntry.prompt || t("gallery.noPrompt")} metadataRows={metadataRows(previewEntry, locale, t).map(([label, value]) => ({ label: t(label), value }))}
+      providerNotes={previewEntry.provider_notes} providerNotesTitle={t("gallery.providerNotes")} downloadUrl={previewEntry.image.download_url}
+      downloadLabel={t("gallery.download")} closeLabel={t("gallery.closePreview")} onClose={() => setPreviewId(null)}
+      extraActions={<><Button icon={<Link2 size={15} />} onClick={() => openBinding([previewEntry])}>{t(previewEntry.sku ? "gallery.rebind" : "gallery.bind")}</Button>
+        <Flex align="center" justify="center" gap="middle"><Button icon={<ChevronLeft size={17} />} aria-label={t("gallery.previousImage")} disabled={previewIndex <= 0} onClick={() => setPreviewId(visible[previewIndex - 1].id)} />
+          <Typography.Text type="secondary">{t("gallery.previewPosition", { index: previewIndex + 1, count: visible.length })}</Typography.Text>
+          <Button icon={<ChevronRight size={17} />} aria-label={t("gallery.nextImage")} disabled={previewIndex >= visible.length - 1} onClick={() => setPreviewId(visible[previewIndex + 1].id)} /></Flex></>} />}
+  </div>;
 }

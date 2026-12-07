@@ -62,6 +62,30 @@ When writing mutations, update/invalidate every key that can show stale data.
 
 ## Local UI and Form State
 
+### Product image-set drafts and remaining UI preview
+
+`ProductImageSetPage` persists files, configuration and seven information fields through `useImageSet` and TanStack
+Query. Explicit analysis saves inputs before submission; follow [Image-Set Analysis](image-set-analysis.md) for locks,
+autofill, provenance, planning versions and uncertain writes. Per-language plans are saved server-side through
+`useImageSetPlans`; only unsaved plan edits remain local with a root/language backup. Example feedback and example
+image version history remain ephemeral UI state. Label examples and unavailable server actions clearly; an example edit is
+not a generated image or a saved business record. Formal prototype batches remain separate.
+
+Keep example results separate from the user's upload/configuration draft. Switching content language preserves each
+language's own plan edits without relabelling old copy as a new language. Reducing counts or disabling a group retains
+its drafts and counts. Restoring a group must reject totals above ten instead of silently reducing another group.
+Only explicit example feedback changes feedback; selecting a version does not adopt it. A new example version starts
+undecided and retains all earlier versions, including when editing from an older version.
+
+The size dialog has its own draft: Cancel discards it, Done applies it to only the chosen group. Reuse `imageSizes.ts`
+boundary constants but validate exact pixels without the existing picker's silent calibration. Saved uploads use
+authenticated preview URLs; unconfirmed file selections stay local and reset when the root changes. Use unique form
+IDs between inline and expanded information editors.
+
+Verification: `pages/product-image-set/model.test.ts`, upload/intent helpers and the isolated browser verifier cover
+drafts, uploads, explicit analysis, dialogs, example history, themes and keyboard navigation. Model mocks do not prove
+real-model quality; record separately authorized real validation independently.
+
 The M1-02 composition controller/editor use the draft, confirmation and preview-selection contract in
 [Local Composition](local-composition.md). New results preserve explicit old-version selection and unsaved edits.
 
@@ -123,6 +147,14 @@ React Router owns route selection and route params:
 - `useParams()` supplies `productId` for `ProductDetailPage.tsx`.
 - Auth redirects are centralized in `App.tsx` route elements and `LoginPage.tsx` redirects authenticated users away from
   `/login`.
+
+`AppShell` is the shared private-route layout. Its 180px sidebar collapses to 64px with local UI state that survives route
+changes while the shell stays mounted. Menu selection derives from path segments, so product detail and creation keep
+the product entry selected. Do not recreate the shell inside pages or store the current module independently of the URL.
+Keep the shell outside lazy-page Suspense so navigation remains available during page loading.
+
+ImageChat panel constraints use the workspace element's `clientWidth`, observed with `ResizeObserver`; the browser's
+full width includes the global sidebar and is no longer the page's available width. Drag bounds must use the same element.
 
 Do not introduce a global store just to track current page or product ID; use the URL.
 

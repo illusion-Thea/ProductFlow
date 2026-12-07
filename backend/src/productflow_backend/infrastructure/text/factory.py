@@ -9,6 +9,9 @@ from productflow_backend.infrastructure.text.openai_provider import OpenAITextPr
 def get_text_provider() -> TextProvider:
     """根据统一供应商用途绑定选择文本生成供应商。"""
     provider_config = resolve_text_provider_config()
+    from productflow_backend.infrastructure.managed_runtime import require_mock
+
+    require_mock(provider_config.provider_kind)
     if provider_config.provider_kind == "openai":
         return OpenAITextProvider(provider_config)
     return MockTextProvider()

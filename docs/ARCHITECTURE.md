@@ -1,4 +1,4 @@
-# ProductFlow Architecture
+# 星波创坊 Architecture
 
 [中文](ARCHITECTURE.md) | [English](ARCHITECTURE.en.md)
 
@@ -6,13 +6,13 @@
 
 当前客户端范围为桌面浏览器，覆盖原有功能与服饰二开；手机、平板、移动端布局及触控手势适配不在当前开发与验收范围。
 
-> **适用范围与服饰二开：** 本文说明原项目当前功能与技术状态。服饰二开的产品行为与验收以 [二开 PRD](./garment/PRD.md) 为准，实现约束见 [技术设计](./garment/TECH_DESIGN.md)，AI 开发从 [DEVELOPMENT](./garment/DEVELOPMENT.md) 进入。二开正文先维护中文。本文中的单管理员、本地存储及旧执行行为说明原有状态，不限制二开目标。
+> **文档范围：** 本文记录基础工作台的功能与运行方式。服饰正式生产的产品规则和验收标准见 [产品 PRD](./garment/PRD.md)，技术契约见 [技术设计](./garment/TECH_DESIGN.md)，阶段安排见 [开发入口](./garment/DEVELOPMENT.md)。独立商品套图的当前操作和边界见 [套图说明](./image-sets/DEVELOPMENT.md)。
 >
-> **验证状态：** 本轮仅核对文档接入；未在本轮复核且无可复用证据的现状内容均标记为 **待验证**，已有结论以具体任务证据为准。对应功能实现并验证后，同步本文及中英文对应文件，用户指南的具体操作随功能交付更新；详细 FR/AC 规则只维护在二开 PRD 中。
+> **实现与验证：** 功能可用、原型验证、正式生产验收分别记录，以对应版本的任务和测试证据为准。共享登录、本地存储等当前实现描述不改变已确认的账号、权限和生产要求。
 
 ## 1. 系统概览
 
-ProductFlow 由前端、后端 API、后台 worker、PostgreSQL、Redis 和本地文件存储组成：
+星波创坊 由前端、后端 API、后台 worker、PostgreSQL、Redis 和本地文件存储组成：
 
 ```text
 React/Vite web
@@ -29,7 +29,7 @@ React/Vite web
 
 生产更新入口是 `just release`，底层调用 `scripts/release.sh` 执行 Compose 配置校验、停止 legacy user-level systemd 服务（`productflow-backend.service`、`productflow-worker.service`、`productflow-web.service`，用于释放旧发布占用的 29280/29281 端口）、`docker compose up -d --build --remove-orphans` 和 HTTP health checks。`just release-dry-run` 只做配置校验与计划输出，不停止旧服务、不构建、不启动容器。普通更新不会删除 Docker volumes。
 
-本地热重载开发仍由根目录 `justfile` 驱动：可以只启动 `productflow-postgres` 与 `productflow-redis`，API、worker、前端分别由 `just backend-run`、`just backend-worker`、`just web-dev` 启动。开发环境使用 `.env.dev` 中的 `STORAGE_ROOT=./backend/storage-dev`，与生产 Compose storage 隔离；不要通过 shell-sourcing 生产 `.env` 来启动本地开发进程。
+本机开发由[环境管理入口](agents/environment-isolation.md)启动同一登记环境的 API、worker 和前端。公共 develop 绑定固定提交；并行任务各自使用独立 mock 数据库账号、Redis、存储和端口。配置按进程显式注入，不补读工作区 `.env` / `.env.dev`。Compose 自托管部署保持独立入口。
 
 ## 2. 后端分层
 
@@ -64,7 +64,7 @@ React/Vite web
 不要重新给完整 `ImageSessionDetailResponse` 或完整 `ProductWorkflowResponse` 加 active 轮询；它们包含历史图片、
 节点配置、产物引用和运行记录，运行中高频刷新会放大前端渲染和后端序列化压力。
 
-商品详情页当前是 ProductFlow 工作台：画布负责节点、连接线、缩放、平移、节点拖拽、框选和多选。桌面端右侧侧栏负责详情、日志、图库和模板。画布缩放比例和侧栏宽度是浏览器本地偏好；工作流节点、连接、运行状态和产物仍以数据库为准。
+商品详情页当前是 星波创坊 工作台：画布负责节点、连接线、缩放、平移、节点拖拽、框选和多选。桌面端右侧侧栏负责详情、日志、图库和模板。画布缩放比例和侧栏宽度是浏览器本地偏好；工作流节点、连接、运行状态和产物仍以数据库为准。
 
 ## 4. 数据模型主线
 
@@ -157,7 +157,7 @@ PostgreSQL 是元数据和运行状态的权威存储；Redis/Dramatiq 只负责
 
 ## 6. Provider 架构
 
-ProductFlow 把模型能力按模态拆分。
+星波创坊 把模型能力按模态拆分。
 
 文本 provider 位于 `infrastructure/text/`，统一接口为：
 
@@ -175,9 +175,9 @@ ProductFlow 把模型能力按模态拆分。
 - `openai_responses`（Responses API `image_generation` 工具，支持 `input_image`；连续生图优先使用 background
   response + retrieve polling，把 provider status 写入任务 progress）
 - `openai_images`（Images API `images.generate` / `images.edit` 兼容接口；不使用 Responses
-  `previous_response_id`，连续生图由 ProductFlow 显式传入所选基图和参考图）
+  `previous_response_id`，连续生图由 星波创坊 显式传入所选基图和参考图）
 - `google_gemini_image`（Google Gemini native `generateContent` 图片接口，通过官方 `google-genai` SDK 调用；
-  连续生图由 ProductFlow 显式传入所选基图和参考图）
+  连续生图由 星波创坊 显式传入所选基图和参考图）
 
 Provider 选择由 `provider_profiles`、`provider_bindings` 和对应 factory 控制。旧 `TEXT_*` / `IMAGE_*`
 环境变量只作为首次迁移输入；运行时 resolver 从供应商档案和用途绑定读取接口类型、连接信息和模型。路由不直接依赖具体 SDK。
