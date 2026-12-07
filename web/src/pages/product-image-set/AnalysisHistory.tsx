@@ -22,7 +22,7 @@ export function AnalysisHistory({ id, currentId, onClose }: { id: string; curren
           <Typography.Title level={5}>{t("sets.supplement")}</Typography.Title>
           <Typography.Paragraph style={{ whiteSpace: "pre-wrap" }}>{analysis.user_supplementary_input}</Typography.Paragraph>
         </section>}
-        <Typography.Title level={5}>{t("sets.info")}</Typography.Title>
+        <Typography.Title level={5}>{t("sets.aiSupplement")}</Typography.Title>
         <Typography.Paragraph style={{ whiteSpace: "pre-wrap" }}>{analysis.product_info_text}</Typography.Paragraph>
         {Object.entries(analysis.result).map(([key, section]) => typeof section === "string" ? null : <section key={key}>
         {section.sources.map((source, index) => <Flex vertical key={index} gap={4}>

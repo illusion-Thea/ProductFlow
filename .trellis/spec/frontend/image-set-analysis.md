@@ -14,6 +14,14 @@ URL `?set=<UUID>` selects a saved root. `ImageSetAccess` verifies the explicit s
 
 ## 3. Contracts
 
+The free-text editor labels are `商品信息（可选）` for `user_supplementary_input` and `AI补充`
+for `product_info_text`. Keep both fields independent and retain their runtime character counts.
+Move market/platform guidance into the first textarea's placeholder and inference guidance into
+the second textarea's placeholder; populated fields show only their content. Keep accessible names
+when omitting duplicate form labels. The AI section starts expanded and owns its expand-editor action;
+the drawer and history use the same AI label. With an uploaded image, an empty optional product-info
+field must not disable analysis. Busy, pending-write, conflict and missing-image guards still apply.
+
 `ConfigurationPanel` exposes Chinese region labels for `market=ID|MY|PH`, independently of `language`.
 Old DTOs or session draft backups without `market` display Indonesia; new drafts save `ID` explicitly.
 Use the existing `onDraft`/save flow, never a region-change model call. Built-in region/platform direction is a default,

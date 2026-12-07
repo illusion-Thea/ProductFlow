@@ -178,10 +178,9 @@ function ImageSetWorkbench() {
     {sizeGroup && <SizeDialog group={sizeGroup} value={draft.sizes[sizeGroup]} onClose={() => setSizeGroup(null)}
       maxDimension={state.runtime?.image_generation_max_dimension} disabled={disabled}
       onSave={(size) => { changeDraft({ ...draft, sizes: { ...draft.sizes, [sizeGroup]: size } }); setSizeGroup(null); }} />}
-    <Drawer open={infoOpen} title={t("sets.info")} size={620} onClose={() => setInfoOpen(false)}
+    <Drawer open={infoOpen} title={t("sets.aiSupplement")} size={620} onClose={() => setInfoOpen(false)}
       styles={{ wrapper: { maxWidth: "calc(100vw - 48px)" } }}
       footer={<Button type="primary" onClick={() => setInfoOpen(false)}>{t("sets.done")}</Button>}>
-      <Typography.Paragraph type="secondary">{t("sets.unknown")}</Typography.Paragraph>
       <InformationFields idPrefix="set-info-expanded" value={draft.product_info_text} disabled={disabled}
         maxLength={state.runtime?.image_set_info_max_length}
         onChange={(product_info_text) => changeDraft({ ...draft, product_info_text })} />

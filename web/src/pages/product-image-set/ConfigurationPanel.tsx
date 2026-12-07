@@ -1,4 +1,4 @@
-import { Button, Card, Checkbox, Collapse, Flex, Form, Input, Select, Space, Switch, Tooltip, Typography, theme } from "antd";
+import { Button, Card, Checkbox, Collapse, Divider, Flex, Form, Input, Select, Space, Switch, Tooltip, Typography, theme } from "antd";
 import { Expand, Minus, Plus, SlidersHorizontal, WandSparkles } from "lucide-react";
 import { useI18n } from "../../lib/preferences";
 import { KINDS, LANGUAGES, MARKETS, groupOf, totalCount, type Draft, type Group, type LocalImage } from "./model";
@@ -18,10 +18,10 @@ export function InformationFields({ value, onChange, idPrefix = "set-info", disa
 }) {
   const { t } = useI18n();
   return <Form layout="vertical" disabled={disabled}>
-    <Form.Item label={t("sets.info")} htmlFor={idPrefix}>
-      <Input.TextArea id={idPrefix} value={value} autoSize={{ minRows: 10, maxRows: 28 }}
+    <Form.Item>
+      <Input.TextArea id={idPrefix} aria-label={t("sets.aiSupplement")} value={value} autoSize={{ minRows: 8, maxRows: 28 }}
         status={[...value].length > maxLength ? "error" : undefined}
-        placeholder={t("sets.infoPlaceholder")} onChange={(e) => onChange(e.target.value)} />
+        placeholder={t("sets.unknown")} onChange={(e) => onChange(e.target.value)} />
       <Typography.Text type={[...value].length > maxLength ? "danger" : "secondary"}>
         {t("sets.analysisLimit", { count: [...value].length, max: maxLength })}
       </Typography.Text>
@@ -36,8 +36,7 @@ export function ConfigurationPanel({ draft, images, onDraft, onSize, onExpand, o
   const total = totalCount(draft);
   return <Flex vertical gap="middle">
     <ProductImageUploadPanel key={uploadKey} {...uploadProps} images={images} />
-    <Card size="small" title={t("sets.info")} extra={<Button type="text" size="small" onClick={onExpand} disabled={disabled}
-      icon={<Expand size={14} aria-hidden />}>{t("sets.expand")}</Button>}>
+    <Card size="small">
       <Form layout="vertical" disabled={disabled}>
         <div className="set-form-pair">
           <Form.Item label={t("sets.platform")} htmlFor="set-platform">
@@ -57,27 +56,29 @@ export function ConfigurationPanel({ draft, images, onDraft, onSize, onExpand, o
           <Form.Item label={t("sets.category")}><Typography.Text>{t("sets.categoryValue")}</Typography.Text></Form.Item>
         </div>
       </Form>
-      <Typography.Paragraph type="secondary" style={{ fontSize: token.fontSizeSM }}>{t("sets.languageHint")}</Typography.Paragraph>
       <Form layout="vertical" disabled={disabled}>
         <Form.Item label={t("sets.supplement")} htmlFor="set-supplement">
-          <Input.TextArea id="set-supplement" value={draft.user_supplementary_input} autoSize={{ minRows: 3, maxRows: 8 }}
+          <Input.TextArea id="set-supplement" value={draft.user_supplementary_input} autoSize={{ minRows: 6, maxRows: 12 }}
             status={[...draft.user_supplementary_input].length > infoMaxLength ? "error" : undefined}
-            placeholder={t("sets.supplementPlaceholder")}
+            placeholder={`${t("sets.supplementPlaceholder")}\n\n${t("sets.languageHint")}`}
             onChange={(e) => onDraft({ ...draft, user_supplementary_input: e.target.value })} />
           <Typography.Text type="secondary">{t("sets.analysisLimit", {
             count: [...draft.user_supplementary_input].length, max: infoMaxLength,
           })}</Typography.Text>
         </Form.Item>
       </Form>
-      <Tooltip title={!images.length ? t("sets.needImage") : undefined}><span><Button block
+      <Tooltip title={!images.length ? t("sets.needImage") : undefined}><span><Button block type="primary"
         disabled={disabled || analysisDisabled || !images.length} onClick={onAnalyze} icon={<WandSparkles size={16} aria-hidden />}>
         {t("sets.analyze")}</Button></span></Tooltip>
-      <Collapse ghost style={{ marginTop: token.marginSM }} items={[{
-        key: "info", label: t("sets.info"), children: <>
-          <Typography.Paragraph type="secondary">{t("sets.unknown")}</Typography.Paragraph>
-          <InformationFields value={draft.product_info_text} disabled={disabled} maxLength={infoMaxLength}
-            onChange={(product_info_text) => onDraft({ ...draft, product_info_text })} />
-        </>,
+      <Divider style={{ marginBlock: token.marginSM }} />
+      <Collapse ghost defaultActiveKey={["info"]} items={[{
+        key: "info", label: t("sets.aiSupplement"),
+        styles: { header: { paddingInline: 0 }, body: { padding: 0 } },
+        extra: <Button type="link" size="small" disabled={disabled}
+          onClick={(event) => { event.stopPropagation(); onExpand(); }}
+          icon={<Expand size={14} aria-hidden />}>{t("sets.expand")}</Button>,
+        children: <InformationFields value={draft.product_info_text} disabled={disabled} maxLength={infoMaxLength}
+          onChange={(product_info_text) => onDraft({ ...draft, product_info_text })} />,
       }]} />
     </Card>
     {(["main", "detail"] as const).map((group) => <Card key={group} size="small" title={t(`sets.${group}`)}
