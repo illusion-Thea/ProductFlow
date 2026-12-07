@@ -1,0 +1,7 @@
+# Keep text checkouts on LF across Windows and Unix; binary files stay unchanged.
+* text=auto eol=lf
+
+# Governance hashes must match both checked-out files and installed Git blobs.
+.gitattributes text eol=lf
+scripts/governance.py text eol=lf
+scripts/git_governance/*.py text eol=lf
