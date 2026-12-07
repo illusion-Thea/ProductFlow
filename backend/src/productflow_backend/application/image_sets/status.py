@@ -15,7 +15,7 @@ from productflow_backend.infrastructure.db.execution_models import (
 
 ERROR_MESSAGES = {
     "invalid_image_set_plan": "已收到模型响应，但策划条目、尺寸、语言标记或来源校验未通过。原始响应和费用信息已保留。",
-    "invalid_image_set_analysis": "已收到模型响应，但七段结构或来源校验未通过。原始响应和计费信息已保留。",
+    "invalid_image_set_analysis": "已收到模型响应，但商品信息格式、长度或来源校验未通过。原始响应和计费信息已保留。",
     "analysis_provider_auth_failed": "分析供应商拒绝了凭据或权限，请联系管理员检查配置后重新分析。",
     "analysis_provider_rate_limited": "分析供应商限流或额度不足，请检查供应商额度后再显式重试。",
     "analysis_provider_rejected": "分析供应商拒绝了请求，请检查模型能力与输入限制后重新分析。",

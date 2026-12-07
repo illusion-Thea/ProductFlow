@@ -37,7 +37,7 @@ def test_confirm_one_keeps_other_slots_and_uses_same_round_after_next_draft_edit
     result = round_detail(client, root, generation)
     assert result["state"] == "active" and len(result["items"]) == 2 and count_calls() == 1
     root = current(client, root)
-    update(client, root, info={**root["draft"]["info"], "name": "next draft"})
+    update(client, root, product_info_text="next draft")
     path = slot_path(root, generation, second)
     saved = client.patch(path, headers=headers(), json={
         "expected_item_version": second["row_version"], "copy": "", "prompt": "An edited white background",

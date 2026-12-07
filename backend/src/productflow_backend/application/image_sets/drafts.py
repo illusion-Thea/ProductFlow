@@ -75,6 +75,8 @@ def update_draft(
     value = draft.model_dump()
     if "market" not in draft.model_fields_set and "market" in root.draft_json:
         value["market"] = root.draft_json["market"]
+    if "user_supplementary_input" not in draft.model_fields_set:
+        value["user_supplementary_input"] = root.draft_json.get("user_supplementary_input", "")
     if root.draft_json != value:
         root.draft_json = value
         change_inputs(root)

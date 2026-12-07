@@ -83,7 +83,7 @@ def test_confirmation_is_async_replay_safe_and_next_draft_does_not_change_inputs
     assert start(client, root, headers=key).json() == generation
     assert start(client, current(client, root)).status_code == 409
     newer = current(client, root)
-    newer = update(client, newer, info={**newer["draft"]["info"], "name": "下一稿"})
+    newer = update(client, newer, product_info_text="下一稿")
     for item in generation["items"]:
         finish_image(item["operation"]["id"])
         finish_image(item["operation"]["id"])

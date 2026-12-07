@@ -22,8 +22,8 @@ from productflow_backend.presentation.image_set_serialization import analysis_re
 from productflow_backend.presentation.routes.image_set_requests import require_matching_environment
 from productflow_backend.presentation.schemas.image_sets import (
     ImageSetActionRequest,
-    ImageSetAnalysisRequest,
     ImageSetAnalysisResponse,
+    ImageSetAnalysisSubmitRequest,
     ImageSetCreateRequest,
     ImageSetDetailResponse,
     ImageSetListResponse,
@@ -210,7 +210,7 @@ def get_status(image_set_id: UUID, session: Session = Depends(get_session)) -> d
 @router.post("/{image_set_id}/analyses", status_code=202)
 def submit_analysis(
     image_set_id: UUID,
-    payload: ImageSetAnalysisRequest,
+    payload: ImageSetAnalysisSubmitRequest,
     idempotency_key: UUID = Header(),
     actor: str = Depends(require_verified_admin),
     session: Session = Depends(get_session),
@@ -218,7 +218,9 @@ def submit_analysis(
     prepared = {}
 
     def prepare() -> None:
-        prepared.update(prepare_analysis(session, str(image_set_id), payload.expected_row_version))
+        supplement = ({"user_supplementary_input": payload.user_supplementary_input}
+                      if "user_supplementary_input" in payload.model_fields_set else {})
+        prepared.update(prepare_analysis(session, str(image_set_id), payload.expected_row_version, **supplement))
 
     def action() -> tuple[int, dict]:
         operation = accept_analysis(
@@ -236,7 +238,7 @@ def submit_analysis(
         actor=actor,
         route=f"image_sets:{image_set_id}:analyses",
         key=str(idempotency_key),
-        payload=payload.model_dump(),
+        payload=payload.idempotency_payload(),
         prepare=prepare,
         action=action,
     )

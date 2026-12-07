@@ -22,7 +22,8 @@ from productflow_backend.domain.model_execution import canonical_hash
 
 PLAN_FIELDS = ("purpose", "copy", "prompt")
 PlanFieldName = Literal["purpose", "copy", "prompt"]
-InfoFieldName = Literal["name", "audience", "sellingPoints", "profile", "craft", "experience", "styling"]
+InfoFieldName = Literal["name", "audience", "sellingPoints", "profile", "craft", "experience", "styling",
+                        "product_info_text", "user_supplementary_input"]
 PlanText = Annotated[str, Field(max_length=16000)]
 
 
@@ -172,7 +173,9 @@ def planning_input_hash(draft: ImageSetDraft, assets: list[dict], info_provenanc
     return canonical_hash({
         "platform": draft.platform,
         "language": draft.language,
-        "info": draft.info.model_dump(),
+        **({"product_info_text": draft.product_info_text, "user_supplementary_input": draft.user_supplementary_input}
+           if {"product_info_text", "user_supplementary_input"} & draft.model_fields_set
+           else {"info": draft.info.model_dump()}),
         "info_provenance": info_provenance,
         "assets": assets,
         "positions": active_plan_positions(draft),

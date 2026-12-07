@@ -57,7 +57,7 @@ def test_revision_runs_only_chosen_position_keeps_source_inputs_and_supports_oth
     assert "第一张商品原图" not in draft["prompt"]
     assert count_calls() == 1
     newer = current(client, root)
-    update(client, newer, info={**newer["draft"]["info"], "name": "与修订无关的下一稿"})
+    update(client, newer, product_info_text="与修订无关的下一稿")
     key = headers()
     accepted = confirm(client, prefix, draft, headers=key)
     assert accepted.status_code == 202, accepted.text

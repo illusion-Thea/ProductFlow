@@ -55,7 +55,7 @@ def test_choosing_old_version_does_not_refresh_its_evidence(client):
     root = ready(client)
     complete(client, root)
     first = plan(client, root)["version"]
-    root = update(client, current(client, root), info={**root["draft"]["info"], "name": "已改变的商品输入"})
+    root = update(client, current(client, root), product_info_text="已改变的商品输入")
     complete(client, root)
     selected = choose(client, current(client, root), first["id"])
     assert selected.status_code == 200 and selected.json()["stale"]
