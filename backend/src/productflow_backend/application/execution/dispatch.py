@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import time
 from datetime import timedelta
 
 from sqlalchemy import select
@@ -14,9 +16,13 @@ from productflow_backend.infrastructure.db.prototype_models import ExperimentRun
 from productflow_backend.infrastructure.db.session import get_session_factory
 from productflow_backend.infrastructure.model_gateway import (
     DefinitiveProviderFailure,
+    ProviderResponseFailure,
     SyntheticTransport,
     UnknownProviderOutcome,
 )
+from productflow_backend.infrastructure.provider_diagnostics import exception_diagnostics, safe_exc_info
+
+logger = logging.getLogger(__name__)
 
 
 def cancelled(session, operation: ExecutionOperation) -> bool:
@@ -84,10 +90,11 @@ def authorize_dispatch(stage_id: str, token: str) -> str | None:
         if session.scalar(select(ModelCall.id).where(ModelCall.stage_id == stage.id)):
             return None
         # Capacity is shared by text, image, legacy and prototype, under the same
-        # transaction advisory locks. Unknown remains active until wait closure.
+        # transaction advisory locks. Unknown no longer has an active local
+        # transport; its own slot remains blocked, but siblings may dispatch.
         busy = session.scalar(
             select(ModelCall.id).where(
-                ModelCall.outcome.in_(["pending", "unknown"]), ModelCall.wait_closed_at.is_(None)
+                ModelCall.outcome == "pending", ModelCall.wait_closed_at.is_(None)
             )
         )
         if busy:
@@ -258,13 +265,27 @@ def execute_stage(
     if permit is None:
         return
     # All three transaction contexts have exited; no session or lock spans I/O.
+    started = time.monotonic()
     try:
         result = (transport or SyntheticTransport()).send(permit)
+    except ProviderResponseFailure as error:
+        logger.exception("Provider response processing failed: stage_id=%s", stage_id,
+                         exc_info=safe_exc_info(error, error.diagnostics))
+        record_failure(stage_id, "failed", "provider_response_processing_failed",
+                       request_id=error.request_id, diagnostics=error.diagnostics)
     except DefinitiveProviderFailure:
         record_failure(stage_id, "failed", "provider_refusal")
     except UnknownProviderOutcome as error:
-        record_failure(stage_id, "unknown", "transport_outcome_unknown", request_id=error.request_id)
-    except Exception:
-        record_failure(stage_id, "unknown", "transport_outcome_unknown")
+        diagnostics = dict(error.diagnostics)
+        if diagnostics.get("elapsed_ms") is None:
+            diagnostics["elapsed_ms"] = int((time.monotonic() - started) * 1000)
+        logger.exception("Provider outcome unknown: stage_id=%s", stage_id, exc_info=safe_exc_info(error, diagnostics))
+        record_failure(stage_id, "unknown", "transport_outcome_unknown",
+                       request_id=error.request_id, diagnostics=diagnostics)
+    except Exception as error:
+        diagnostics = exception_diagnostics(error, elapsed_ms=int((time.monotonic() - started) * 1000))
+        logger.exception("Unexpected provider transport failure: stage_id=%s", stage_id,
+                         exc_info=safe_exc_info(error, diagnostics))
+        record_failure(stage_id, "unknown", "transport_outcome_unknown", diagnostics=diagnostics)
     else:
         record_result(permit, result)

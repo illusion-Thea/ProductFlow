@@ -17,7 +17,7 @@ from productflow_backend.domain.model_execution import ExecutionConflict, canoni
 from productflow_backend.infrastructure.db.models import ProviderProfile
 from productflow_backend.infrastructure.db.session import get_session_factory
 from productflow_backend.infrastructure.image.images_provider import ImagesReferenceImage, OpenAIImagesClient
-from productflow_backend.infrastructure.model_gateway import UnknownProviderOutcome
+from productflow_backend.infrastructure.model_gateway import ProviderResponseFailure, UnknownProviderOutcome
 from productflow_backend.infrastructure.provider_config import (
     CAPABILITY_IMAGE_IMAGES,
     IMAGE_PURPOSE,
@@ -28,6 +28,7 @@ from productflow_backend.infrastructure.provider_config import (
     _require_text_value,
     text_credential_revision,
 )
+from productflow_backend.infrastructure.provider_diagnostics import exception_diagnostics
 from productflow_backend.infrastructure.storage import LocalStorage
 
 
@@ -166,6 +167,8 @@ class ImageSetImageTransport:
                 image=self.references,
                 prompt=permit.snapshot["base_prompt"], size=permit.snapshot["size"], n=1,
             )
+        except ProviderResponseFailure:
+            raise
         except RuntimeError as error:
             cause = error.__cause__
             if isinstance(cause, APIStatusError) and 400 <= cause.status_code < 500 and cause.status_code != 408:
@@ -178,13 +181,23 @@ class ImageSetImageTransport:
                     "status": "failed", "http_status": cause.status_code,
                     "provider_response": {"body": body[:65536], "truncated": len(body) > 65536},
                 }
-                return TransportResult(cause.request_id, json.dumps(envelope).encode(), "application/json")
+                return TransportResult(
+                    (getattr(error, "diagnostics", None) or {}).get("provider_request_id") or cause.request_id,
+                    json.dumps(envelope).encode(), "application/json",
+                )
             raise UnknownProviderOutcome(
                 "image_provider_outcome_unknown",
-                request_id=cause.request_id if isinstance(cause, APIStatusError) else None,
-            ) from None
+                cause=error, diagnostics=getattr(error, "diagnostics", None),
+            ) from error
         if len(results) != 1:
-            raise UnknownProviderOutcome("image_set_requires_one_result")
+            metadata = results[0].provider_output_json if results else {}
+            diagnostics = exception_diagnostics(
+                ValueError("image_set_requires_one_result"), provider_request_id=metadata.get("request_id"),
+                http_status=metadata.get("http_status", 200), response_headers=metadata.get("response_headers"),
+                transport_phase="response_parse",
+            )
+            diagnostics["response_structure"] = metadata.get("response_structure", {})
+            raise ProviderResponseFailure("image_set_requires_one_result", diagnostics=diagnostics)
         result = results[0]
         metadata = result.provider_output_json or {}
         return TransportResult(metadata.get("request_id") or metadata.get("response_id"),

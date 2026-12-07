@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from productflow_backend.application.execution.dispatch import authorize_dispatch, claim_stage, consume_transport_permit
 from productflow_backend.application.execution.recovery import act_on_operation, cancel_task, scan_deadlines
-from productflow_backend.application.execution.result_store import execute_local, record_result
+from productflow_backend.application.execution.result_store import execute_local, record_failure, record_result
 from productflow_backend.application.prototype import create_task
 from productflow_backend.config import get_settings
 from productflow_backend.domain.model_execution import ExecutionConflict
@@ -195,16 +195,53 @@ def test_unknown_close_retry_new_attempt_preserves_original(synthetic_case):
         assert session.get(ExecutionOperation, operation_id).state == "unknown"
 
 
-def test_capacity_wait_queue_deadline_does_not_reserve_or_redispatch(synthetic_case):
-    _, busy_operation, _, busy_stage = accepted(synthetic_case, scenario="timeout")
-    deliver(busy_stage)
+def test_unknown_releases_capacity_without_closing_its_wait(synthetic_case):
+    _, busy_operation, _, busy_stage = accepted(synthetic_case)
+    token = claim(busy_stage)
+    assert token and authorize_dispatch(busy_stage, token)
+    assert consume_transport_permit(busy_stage, token)
     _, _, _, waiting_stage = accepted(synthetic_case)
     deliver(waiting_stage)
+    with get_session_factory()() as session:
+        assert session.get(ExecutionStage, waiting_stage).state == "queued"
+        assert session.scalar(select(ModelCall.id).where(ModelCall.stage_id == waiting_stage)) is None
+
+    record_failure(busy_stage, "unknown", "transport_outcome_unknown")
+    # The unknown slot stays unresolved while its sibling can make one request.
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        list(executor.map(deliver, [busy_stage, waiting_stage, busy_stage, waiting_stage]))
+    assert len(requests({waiting_stage})) == 1
+    assert requests({busy_stage}) == []
+    with get_session_factory()() as session:
+        old = session.get(ExecutionOperation, busy_operation)
+        call = session.scalar(select(ModelCall).where(ModelCall.stage_id == busy_stage))
+        assert old.state == "unknown" and old.wait_closed_at is None
+        assert call.outcome == "unknown" and call.wait_closed_at is None
+        assert session.scalar(select(func.count()).select_from(ModelCall).where(
+            ModelCall.stage_id.in_([busy_stage, waiting_stage]),
+        )) == 2
+        assert session.get(ExperimentRun, synthetic_case["experiment_run_id"]).image_reserved_count == 2
+
+
+def test_capacity_wait_queue_deadline_does_not_reserve_or_redispatch(synthetic_case):
+    class ForbiddenTransport:
+        def send(self, permit):
+            pytest.fail("capacity-blocked or expired stage reached transport")
+
+    transport = ForbiddenTransport()
+    _, busy_operation, _, busy_stage = accepted(synthetic_case)
+    settings = get_settings()
+    token = claim_stage(busy_stage, 1, settings.execution_environment_id, settings.execution_release_id)
+    assert token and authorize_dispatch(busy_stage, token)
+    assert consume_transport_permit(busy_stage, token)
+    _, _, _, waiting_stage = accepted(synthetic_case)
+    deliver(waiting_stage, transport=transport)
     with get_session_factory()() as session, session.begin():
         stage = session.get(ExecutionStage, waiting_stage)
         assert stage.state == "queued"
         stage.queue_deadline_at = utcnow() - timedelta(seconds=1)
         assert session.scalar(select(ModelCall.id).where(ModelCall.stage_id == waiting_stage)) is None
+    record_failure(busy_stage, "unknown", "transport_outcome_unknown")
     close_unknown(busy_operation)
     scan_deadlines()
     with get_session_factory()() as session:
@@ -212,8 +249,8 @@ def test_capacity_wait_queue_deadline_does_not_reserve_or_redispatch(synthetic_c
         assert stage.state == "dispatch_blocked"
         generation = stage.schedule_generation
     scan_deadlines()
-    deliver(waiting_stage, generation)
-    assert requests({waiting_stage}) == []
+    deliver(waiting_stage, generation, transport=transport)
     with get_session_factory()() as session:
+        assert session.scalar(select(ModelCall.id).where(ModelCall.stage_id == waiting_stage)) is None
         assert session.get(ExecutionStage, waiting_stage).schedule_generation == generation
         assert session.get(ExperimentRun, synthetic_case["experiment_run_id"]).image_reserved_count == 1

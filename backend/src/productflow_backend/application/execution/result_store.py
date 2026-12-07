@@ -73,7 +73,10 @@ def project_task(session, operation: ExecutionOperation) -> None:
         )
 
 
-def record_failure(stage_id: str, outcome: str, reason: str, *, request_id: str | None = None) -> None:
+def record_failure(
+    stage_id: str, outcome: str, reason: str, *, request_id: str | None = None, diagnostics: dict | None = None,
+) -> None:
+    request_id = request_id or (diagnostics or {}).get("provider_request_id")
     with get_session_factory()() as session, session.begin():
         operation, attempt, stage = lock_stage(session, stage_id)
         call = session.scalar(select(ModelCall).where(ModelCall.stage_id == stage.id).with_for_update())
@@ -92,7 +95,7 @@ def record_failure(stage_id: str, outcome: str, reason: str, *, request_id: str 
         if outcome == "failed":
             call.wait_closed_at = utcnow()
             attempt.terminal_at = utcnow()
-        append_event(session, reason, f"{reason}:{stage.id}", operation_id=operation.id)
+        append_event(session, reason, f"{reason}:{stage.id}", operation_id=operation.id, payload=diagnostics or {})
         project_task(session, operation)
 
 

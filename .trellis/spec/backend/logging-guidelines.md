@@ -336,3 +336,48 @@ Good: correlate one send with its unique call ID. Base: quota intent survives a 
 `test_logging_behavior.py` checks allowed IDs and rejected full-payload fields. Scan final run logs for actual disposable secret values without echoing those values.
 ### 7. Wrong versus correct
 Wrong: `logger.info(provider_snapshot)`. Correct: `log_execution_event("stub_transport_entered", stage_id=stage_id, model_call_id=call_id)`.
+
+## Images response receipts and transport diagnostics
+
+### 1. Scope / Trigger
+Images API generation/edit parsing, execution dispatch failures, request IDs and remote output downloads.
+
+### 2. Signatures
+`single_request_http_client(timeout_seconds=60.0)`; Images passes its resolved request timeout.
+`ProviderResponseFailure(..., diagnostics=...)` identifies received-response processing failures.
+`UnknownProviderOutcome(..., cause=..., diagnostics=...)` retains uncertain dispatch evidence.
+`record_failure(..., request_id=None, diagnostics=None)` writes the existing ModelCall and ExecutionEvent.
+
+### 3. Contracts
+- Read raw SDK response headers before parsing. Resolve ID from `_request_id`, common request-ID headers, then body
+  `id`. Missing IDs remain null; never invent an upstream ID. Carry IDs through TransportResult and spool receipts.
+- A complete HTTP 200 followed by bad JSON, absent output, invalid base64/image or failed URL retrieval is
+  `provider_response_processing_failed`, never an information-free transport unknown. Failed local processing does
+  not establish a free request: retain unconfirmed costs and consumed quota, without automatic regeneration.
+- Persist exception type/message, cause type/code, sanitized exception chain, HTTP status, provider ID, allowlisted
+  headers, elapsed milliseconds, transport phase and response key/type summary. Exclude image bytes, prompts,
+  authorization/cookies, signed URLs and keys. Log safe exception-chain stacks at ERROR via logger.exception.
+- URL outputs require public HTTP(S), standard ports, no userinfo, all DNS answers validated and a pinned connection IP
+  with original Host/TLS hostname. Disable proxies, redirects and retries; bound timeout and streamed bytes (25 MiB).
+  Avoid HTTPX client INFO logging of signed download URLs. Base64 and URL bytes use the same image validation.
+- Images SDK and HTTPX read/write/pool timeouts use one value: explicit provider snapshot timeout, otherwise generation
+  300 seconds / edit 240 seconds; connection timeout is capped at 10 seconds.
+
+### 4. Validation & Error Matrix
+HTTP 200 parse/download/validation failure -> failed local processing plus receipt diagnostics.
+Network timeout/disconnect or uncertain upstream 408/5xx -> unknown plus diagnostics, with no implicit resend.
+Pending -> occupies shared capacity. Unknown -> blocks its unresolved slot, releases shared capacity.
+
+### 5. Good/Base/Bad Cases
+Good: a URL receipt downloads once and retains the upstream ID even when local validation fails.
+Base: absent request ID remains null while other receipt evidence survives.
+Bad: swallowing a decode exception into unknown with an empty event, or logging the raw signed output URL.
+
+### 6. Tests Required
+`test_image_provider_receipts.py` covers real SDK/MockTransport parsing, ID sources, safe downloads and timeouts.
+`test_image_set_provider_diagnostics.py` verifies persisted IDs/events/costs, safe stacks, pending capacity,
+unknown sibling progress and no automatic reissue. These SQLite tests do not establish PostgreSQL concurrency.
+
+### 7. Wrong vs Correct
+Wrong: catch RuntimeError after HTTP 200 and raise UnknownProviderOutcome from None.
+Correct: retain a typed response-processing failure with receipt/diagnostics and preserve the original cause.
