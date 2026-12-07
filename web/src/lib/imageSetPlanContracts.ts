@@ -2,7 +2,9 @@ import type { ImageSetPlanEntry, ImageSetPlanPosition, ImageSetPlanSection } fro
 import { isOverlayLayout } from "./imageSetGenerationContracts";
 
 const fields = ["purpose", "copy", "prompt"] as const;
-const infoFields = ["name", "audience", "sellingPoints", "profile", "craft", "experience", "styling"];
+// Legacy references remain readable; current plans cite the complete free-text documents.
+const infoFields = ["name", "audience", "sellingPoints", "profile", "craft", "experience", "styling",
+  "product_info_text", "user_supplementary_input"];
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
 

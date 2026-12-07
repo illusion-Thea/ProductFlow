@@ -1,7 +1,7 @@
 import { Button, Card, Checkbox, Collapse, Flex, Form, Input, Select, Space, Switch, Tooltip, Typography, theme } from "antd";
 import { Expand, Minus, Plus, SlidersHorizontal, WandSparkles } from "lucide-react";
 import { useI18n } from "../../lib/preferences";
-import { INFO_FIELDS, KINDS, LANGUAGES, MARKETS, groupOf, totalCount, type Draft, type Group, type Info, type LocalImage } from "./model";
+import { KINDS, LANGUAGES, MARKETS, groupOf, totalCount, type Draft, type Group, type LocalImage } from "./model";
 import { ProductImageUploadPanel } from "./upload/ProductImageUploadPanel";
 import type { ProductImageUploadPanelProps } from "./upload/types";
 
@@ -13,15 +13,19 @@ interface Props {
   uploadKey: string; uploadProps: Omit<ProductImageUploadPanelProps, "images">;
   infoMaxLength?: number;
 }
-export function InformationFields({ value, onChange, idPrefix = "set-info", disabled = false }: {
-  value: Info; onChange: (info: Info) => void; idPrefix?: string; disabled?: boolean;
+export function InformationFields({ value, onChange, idPrefix = "set-info", disabled = false, maxLength = 16000 }: {
+  value: string; onChange: (info: string) => void; idPrefix?: string; disabled?: boolean; maxLength?: number;
 }) {
   const { t } = useI18n();
   return <Form layout="vertical" disabled={disabled}>
-    {INFO_FIELDS.map((field) => <Form.Item key={field} label={t(`sets.info.${field}`)} htmlFor={`${idPrefix}-${field}`}>
-      <Input.TextArea id={`${idPrefix}-${field}`} value={value[field]} autoSize={{ minRows: 2, maxRows: 6 }}
-        placeholder={t("sets.infoPlaceholder")} onChange={(e) => onChange({ ...value, [field]: e.target.value })} />
-    </Form.Item>)}
+    <Form.Item label={t("sets.info")} htmlFor={idPrefix}>
+      <Input.TextArea id={idPrefix} value={value} autoSize={{ minRows: 10, maxRows: 28 }}
+        status={[...value].length > maxLength ? "error" : undefined}
+        placeholder={t("sets.infoPlaceholder")} onChange={(e) => onChange(e.target.value)} />
+      <Typography.Text type={[...value].length > maxLength ? "danger" : "secondary"}>
+        {t("sets.analysisLimit", { count: [...value].length, max: maxLength })}
+      </Typography.Text>
+    </Form.Item>
   </Form>;
 }
 
@@ -54,16 +58,25 @@ export function ConfigurationPanel({ draft, images, onDraft, onSize, onExpand, o
         </div>
       </Form>
       <Typography.Paragraph type="secondary" style={{ fontSize: token.fontSizeSM }}>{t("sets.languageHint")}</Typography.Paragraph>
+      <Form layout="vertical" disabled={disabled}>
+        <Form.Item label={t("sets.supplement")} htmlFor="set-supplement">
+          <Input.TextArea id="set-supplement" value={draft.user_supplementary_input} autoSize={{ minRows: 3, maxRows: 8 }}
+            status={[...draft.user_supplementary_input].length > infoMaxLength ? "error" : undefined}
+            placeholder={t("sets.supplementPlaceholder")}
+            onChange={(e) => onDraft({ ...draft, user_supplementary_input: e.target.value })} />
+          <Typography.Text type="secondary">{t("sets.analysisLimit", {
+            count: [...draft.user_supplementary_input].length, max: infoMaxLength,
+          })}</Typography.Text>
+        </Form.Item>
+      </Form>
       <Tooltip title={!images.length ? t("sets.needImage") : undefined}><span><Button block
         disabled={disabled || analysisDisabled || !images.length} onClick={onAnalyze} icon={<WandSparkles size={16} aria-hidden />}>
         {t("sets.analyze")}</Button></span></Tooltip>
       <Collapse ghost style={{ marginTop: token.marginSM }} items={[{
         key: "info", label: t("sets.info"), children: <>
           <Typography.Paragraph type="secondary">{t("sets.unknown")}</Typography.Paragraph>
-          <Typography.Paragraph type="secondary">{t("sets.analysisLimit", {
-            count: Object.values(draft.info).reduce((n, value) => n + [...value].length, 0), max: infoMaxLength,
-          })}</Typography.Paragraph>
-          <InformationFields value={draft.info} disabled={disabled} onChange={(info) => onDraft({ ...draft, info })} />
+          <InformationFields value={draft.product_info_text} disabled={disabled} maxLength={infoMaxLength}
+            onChange={(product_info_text) => onDraft({ ...draft, product_info_text })} />
         </>,
       }]} />
     </Card>

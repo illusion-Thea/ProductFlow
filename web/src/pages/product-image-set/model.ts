@@ -3,15 +3,14 @@ import {
   IMAGE_GENERATION_DIMENSION_MULTIPLE,
 } from "../../lib/imageSizes";
 import type { ImageSetDraft } from "../../lib/types";
+import { productImageSetMessages } from "../../lib/productImageSetMessages";
 
-export const INFO_FIELDS = ["name", "audience", "sellingPoints", "profile", "craft", "experience", "styling"] as const;
 export const KINDS = ["selling", "scene", "white", "detail"] as const;
 export const LANGUAGES = ["zh", "ms", "id", "fil"] as const;
 export const MARKETS = ["ID", "MY", "PH"] as const;
 export const RATIOS = ["1:1", "2:3", "3:4", "3:2", "custom"] as const;
 export type Kind = typeof KINDS[number];
 export type Group = "main" | "detail";
-export type Info = Record<typeof INFO_FIELDS[number], string>;
 export interface Size { width: number; height: number; ratio: typeof RATIOS[number]; locked: boolean }
 export type Draft = ImageSetDraft;
 export interface Plan { id: string; kind: Kind; number: number; purpose: string; prompt: string; copy: string }
@@ -32,12 +31,21 @@ export function createDraft(): Draft {
   const size: Size = { width: 2048, height: 2048, ratio: "1:1", locked: true };
   return {
     platform: "TikTok Shop", market: "ID", language: "zh",
-    info: { name: "", audience: "", sellingPoints: "", profile: "", craft: "", experience: "", styling: "" },
+    product_info_text: "", user_supplementary_input: "",
     groups: { main: true, detail: true },
     types: { selling: { enabled: true, count: 3 }, scene: { enabled: true, count: 2 },
       white: { enabled: true, count: 1 }, detail: { enabled: true, count: 4 } },
     sizes: { main: { ...size }, detail: { ...size } },
   };
+}
+// Old unsaved browser backups and replayed receipts can precede the text contract.
+// Labels are legacy dictionary data, not a list of form fields.
+export function normalizeDraft(draft: Draft): Draft {
+  const { info, ...current } = draft;
+  const labels: Record<string, string> = productImageSetMessages;
+  return { ...current, user_supplementary_input: draft.user_supplementary_input ?? "",
+    product_info_text: draft.product_info_text ?? Object.entries(info ?? {})
+      .filter(([, value]) => value.trim()).map(([key, value]) => `[${labels[`sets.info.${key}`] ?? key}]\n${value}`).join("\n\n") };
 }
 export function activeKinds(draft: Draft) {
   return KINDS.filter((kind) => draft.groups[groupOf(kind)] && draft.types[kind].enabled);
