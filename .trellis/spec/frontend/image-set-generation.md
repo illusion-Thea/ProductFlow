@@ -69,6 +69,12 @@ model requests in other slots do not cause a duplicate-charge warning; use the r
 
 Saved server results and interaction examples remain distinguishable. Mark mock output explicitly. Failed/unknown positions
 do not hide successful downloads. Explicit retry can incur another request; local resume/end does not call models.
+`provider_response_processing_failed` is a backend outcome reason, not an operation state. Its DTO has `state=failed`
+and a Chinese `error` explaining that a response arrived but image processing failed and may already have been charged.
+Preserve this text, request ID and unconfirmed cost through status merges and display the error verbatim in the result card.
+Offer explicit retry with the existing possible-additional-charge confirmation; no close-wait action applies to failed.
+Only unknown with an open wait offers close-wait; unknown becomes retryable after wait closure and duplicate-charge
+acknowledgement. Cancelled rounds hide recovery actions, and pending writes disable them.
 Unknown writes use the existing retained key/digest resolver and single mutation guard, never a second submission.
 Generation and composition receipts must match their root/round/draft before clearing uncertainty. A composition receipt's
 `draft` is not an image-set root draft; check the response contract before updating root state.
@@ -128,6 +134,9 @@ Bad: clear pending uncertainty from a receipt belonging to another root, or swit
 
 `slotDraft.test.ts` covers root/round/position isolation, corrupt backups, CAS conflict and lost-save reconciliation.
 `generationState.test.ts` covers nullable operations, pending-slot refresh and exact slot receipt identities, plus status merge/polling, validated route-bound receipts and movement bounds.
+`GenerationCard.test.ts` renders the real card and buttons to check received-response warnings, explicit retry callbacks,
+unknown wait closure, disabled writes and cancelled-round actions. API receipt tests separately verify the supplied Chinese
+message, request ID and unconfirmed costs. These component checks do not substitute for browser layout/interaction evidence.
 The historical `scripts/verify_image_sets.py ui-generation` harness targets the retired whole-plan drawer.
 For the slot flow, use CUA browser checks recorded in `docs/verification/image-set-slot-confirmation/README.md`.
 Retain the previous result-action cases when adapting automation: save/upload, AI layouts in the same planning request, lost admission,

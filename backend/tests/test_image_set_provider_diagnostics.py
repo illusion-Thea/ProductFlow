@@ -79,12 +79,15 @@ def test_receipts_and_diagnostics_persist_without_reissuing(
     )
     operation = round_detail(client, root, generation)["items"][0]["operation"]
     assert operation["state"] == outcome
+    expected_id = None if outcome == "unknown" else ("body-receipt" if mode == "body_id" else "header-receipt")
+    assert operation["request_id"] == expected_id
+    assert operation["cost_state"] == "unconfirmed" and operation["cost_actual"] is None
     if outcome == "failed":
         assert "供应商已返回响应" in operation["error"] and "不会自动重试" in operation["error"]
+        assert "可能已计费" in operation["error"] and operation["wait_closed"] is False
     with get_session_factory()() as session:
         call = session.scalar(select(ModelCall).where(ModelCall.modality == "image"))
         assert call.outcome == outcome and call.cost_state == "unconfirmed" and call.cost_actual is None
-        expected_id = None if outcome == "unknown" else ("body-receipt" if mode == "body_id" else "header-receipt")
         assert call.provider_request_id == expected_id
         if outcome == "succeeded":
             receipt = json.loads(LocalStorage().resolve(call.response_path + ".json").read_bytes())

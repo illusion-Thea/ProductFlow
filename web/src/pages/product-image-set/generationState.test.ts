@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isImageSetWriteResponse } from "../../lib/imageSetIntent";
 import type { ImageSetGeneration, ImageSetGenerationStatus, ImageSetImageOperation } from "../../lib/types";
-import { generationArtifactsChanged, mergeGenerationStatus, operationInFlight, roundNeedsPolling } from "./generationState";
+import { generationArtifactsChanged, mergeGenerationStatus, operationInFlight, operationLabel, roundNeedsPolling } from "./generationState";
 import { layoutFits, manualLayout, moveLayout } from "./overlayLayout";
 
 const operation: ImageSetImageOperation = { id: "op", row_version: 1, state: "queued", kind: "image", phase: "model_image",
@@ -13,6 +13,23 @@ const round: ImageSetGeneration = { id: "round", image_set_id: "root", plan_vers
     operation, composite: null }] };
 
 describe("image-set generation state", () => {
+  it("preserves received-response failure details through status polling and stops polling a finished round", () => {
+    // provider_response_processing_failed is the backend outcome reason, not an operation state.
+    const failed: ImageSetImageOperation = { ...operation, row_version: 2, state: "failed", is_mock: false,
+      error: "供应商已返回响应，但图片解析、下载或校验失败，可能已计费；不会自动重试。请凭请求编号核对结果。",
+      request_id: "provider-receipt", cost_state: "unconfirmed" };
+    const status: ImageSetGenerationStatus = { ...round, state: "finished", status_version: 2, items: [{
+      id: "position", operation: failed, latest_composite_id: null, current_composite_id: null,
+      selection_version: 0, latest_feedback_version: 0, current_feedback_version: 0,
+    }] };
+    const merged = mergeGenerationStatus(round, status);
+    expect(merged?.items[0].operation).toEqual(failed);
+    expect(operationLabel(failed)).toBe("sets.generation.failed");
+    expect(operationInFlight(failed)).toBe(false);
+    expect(roundNeedsPolling(merged)).toBe(false);
+    expect(generationArtifactsChanged(round, status)).toBe(true);
+    expect(roundNeedsPolling({ ...status, state: "active" })).toBe(true);
+  });
   it("keeps unconfirmed positions visible and binds slot receipts to the exact target", () => {
     const pending: ImageSetGeneration = { ...round, confirmation_mode: "per_slot",
       items: [{ ...round.items[0], row_version: 1, operation: null }] };
