@@ -36,7 +36,8 @@ returns 409. Browser writes include `X-Image-Set-Environment`, an opaque HMAC id
 database, storage, environment ID and session secret. Resolving a lost response never resubmits it;
 an unused key is transactionally closed so delayed work cannot commit afterwards.
 
-Draft fields are `platform`, `market`, `language`, `info`, `groups`, `types`, `sizes`.
+Draft fields are `platform`, `market`, `language`, `product_info_text`, `user_supplementary_input`,
+`groups`, `types`, `sizes`. Legacy `info` is accepted for compatibility but excluded from normal serialization.
 `market` accepts only `ID/MY/PH`, defaults to `ID`, and appears in normal model dumps, fresh responses and
 newly saved records. Reading an old record supplies the default without changing stored JSON. Null and
 unknown fields remain invalid (`extra=forbid`). Create/update request `idempotency_payload()` removes
@@ -47,7 +48,7 @@ root lock/CAS transaction after request hashing. Test historical create/update r
 defaults, explicit read/edit/write round trips, omitted save preservation and stale-save rejection.
 The fixed PR25 bridge's absence-preserving domain serializer remains a historical compatibility artifact;
 this combined version uses the normal defaults above and request-only hash normalization.
-Seven info fields: `name/audience/sellingPoints/profile/craft/experience/styling`.
+Legacy info fields: `name/audience/sellingPoints/profile/craft/experience/styling`.
 Languages: `zh/ms/id/fil`; analysis and UI are Chinese. Changing metadata does not call a model.
 Effective count can be zero while drafting and cannot exceed ten. Main/detail dimensions are
 separate, integer multiples of 16, minimum 512 and within the runtime maximum. No silent resizing.
@@ -77,11 +78,49 @@ Python 3.12 warning filters are process-global. Concurrent upload processing mus
 change `warnings.catch_warnings`, warning filters or Pillow globals. Enforce runtime/Pillow pixel
 ceilings explicitly; the pure processor leaves global settings and filters unchanged.
 
-Analysis freezes original/angle order, hashes, all seven existing fields, source provenance,
-literal instructions/schema, provider/model/limits, credential revision, revision number and hash.
+Analysis freezes original/angle order, hashes, complete product text and supplement, source provenance,
+literal instructions/response format, provider/model/limits, credential revision, revision number and hash.
 `info_provenance` distinguishes manual input, edited suggestions, and unchanged previous analysis.
 Neither user editing nor AI output confirms facts. An unchanged AI-only suggestion cannot become
 `user_input`; image sources must reference this accepted input set.
+
+### 2026-12-07 free-text analysis contract
+
+1. **Scope / trigger:** flexible image-set analysis, draft storage/history and the necessary downstream
+   planning input adaptation. UI implementation is a separate task; no database migration is needed because
+   drafts, analysis results and accepted snapshots use existing JSON columns.
+2. **Signatures:** both draft text fields default to empty strings. Each has its own runtime
+   `image_set_info_max_length` limit (default 16000 Unicode code points); no truncation. `POST /{id}/analyses`
+   additionally accepts optional `user_supplementary_input`. Omission uses the saved value; explicit `""`
+   clears it; null is invalid. Accept the supplied supplement in the same locked/CAS/idempotent transaction
+   as the operation. Invalid/stale requests cannot modify it. Config and images remain saved-root inputs.
+3. **Contracts:** analysis prompt v5 requests Chinese plain text with seven `[分类名称]` headings and blank
+   lines, no JSON/fences. The actual Responses request uses `text.format.type=text`. User supplement has
+   priority over visible facts and inferred suggestions; retain explicit materials, benefits and negative
+   constraints. User claims remain attributed; inference stays a suggestion. Preserve identity, adult fictional
+   models, no copied faces, no regional appearance stereotypes and no fabricated measured/medical claims.
+   The model still receives original image bytes, platform and frozen creative context. Free text is never
+   parsed back into seven fields, including user-defined/reordered/no-title paragraphs.
+4. **History / compatibility:** schema-v2 results store both texts. Analysis responses expose both at the
+   top level for all versions. Legacy schema-v1 `result` keeps its sections and evidence; adapt its nonempty
+   sections to `[标题]\n内容` in historical order for display, with empty supplement. Explicit new text,
+   including empty text, wins over legacy `info`. Read adaptation never mutates stored JSON. New saves
+   persist unified fields; omitted supplements on legacy saves preserve the existing value. Preserve old
+   omitted-field request hashes and exact cached receipts. Frozen old analysis operations still parse JSON,
+   validate per-section evidence and count their accepted limit without new display headings.
+5. **Downstream / provenance:** planning prompt v7 consumes complete text plus supplement. Allow the two
+   names in `PlanSource.info_fields` while keeping legacy source names. Freeze previous analysis text and
+   legacy section evidence; unchanged AI output cannot become manual input. Whole-document editing does
+   not confirm all claims. Both texts participate in new plan hashes. Untouched old records retain their
+   old hash/provenance form; saving a unified draft upgrades its input contract. Accepted old operations
+   continue with their frozen inputs. Candidate selection, local editing and metadata changes add no calls.
+6. **Errors / tests:** reject blank/fenced/JSON analysis responses and results above the accepted limit;
+   retain raw evidence/usage with no automatic retry. Autofill only replaces `product_info_text` under the
+   existing cancellation and revision guards. Cover these in `test_image_set_free_text.py`, legacy receipt
+   fixtures and analysis/planning SDK MockTransport tests. Stub output cannot establish real model quality.
+7. **Wrong / correct:** changing only the snapshot loses text at the transport whitelist. Forward both texts
+   to the actual request. Reconstructing seven fields from edited text loses custom content; pass it verbatim.
+   Converting stored historical results in-place destroys provenance; adapt only their read representation.
 
 ### 2026-12-03 creative direction for independent image sets
 

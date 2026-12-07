@@ -49,7 +49,8 @@ def legacy_draft() -> dict:
 def test_missing_market_emits_combined_defaults_but_retains_legacy_request_hash():
     previous = legacy_draft()
     draft = ImageSetDraft.model_validate(previous)
-    combined = {**previous, "market": "ID"}
+    combined = {key: value for key, value in previous.items() if key != "info"}
+    combined.update(market="ID", product_info_text="", user_supplementary_input="")
     assert draft.market == "ID" and draft.model_dump() == combined
     assert ImageSetDraft.model_validate_json(draft.model_dump_json()).model_dump() == combined
     request = ImageSetCreateRequest()
@@ -82,13 +83,12 @@ def test_explicit_market_survives_read_edit_and_omitted_legacy_save(client, mark
     path = f"/api/image-sets/{root['id']}"
     loaded = client.get(path).json()
     assert loaded["draft"]["market"] == market
-    loaded["draft"]["info"]["name"] = "只修改其他字段"
+    loaded["draft"]["product_info_text"] = "只修改其他字段"
     saved = client.patch(path, headers=headers(), json={
         "expected_row_version": loaded["row_version"], "draft": loaded["draft"],
     })
     assert saved.status_code == 200 and saved.json()["draft"]["market"] == market
-    legacy = saved.json()["draft"]
-    legacy.pop("market")
+    legacy = legacy_draft()
     legacy["info"]["craft"] = "旧客户端缺少市场字段"
     key = headers()
     payload = {"expected_row_version": saved.json()["row_version"], "draft": legacy}
@@ -301,7 +301,8 @@ def test_materialization_honors_accepted_planning_version(client, monkeypatch, a
 
     def accepted_prepare(*args, **kwargs):
         snapshot = prepare(*args, **kwargs)
-        assert snapshot["planning_prompt_version"] == 6
+        assert snapshot["planning_prompt_version"] == 7
+        snapshot["planning_prompt_version"] = accepted_version
         if accepted_version == 5:
             snapshot["planning_prompt_version"] = 5
             snapshot.pop("creative_context")

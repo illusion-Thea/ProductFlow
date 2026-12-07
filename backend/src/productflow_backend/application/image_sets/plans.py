@@ -26,8 +26,10 @@ def plan_document(version: ImageSetPlanVersion | None, language: ImageSetLanguag
 def current_input_hash(session: Session, root: ImageSet, language: ImageSetLanguage) -> str:
     draft = ImageSetDraft.model_validate(root.draft_json)
     draft.language = language
+    legacy = not {"product_info_text", "user_supplementary_input"} & draft.model_fields_set
     return planning_input_hash(
-        draft, [asset_snapshot(asset) for asset in active_assets(session, root.id)], info_provenance(session, root),
+        draft, [asset_snapshot(asset) for asset in active_assets(session, root.id)],
+        info_provenance(session, root, legacy=legacy),
     )
 
 

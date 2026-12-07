@@ -9,8 +9,7 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
-  issues: write # PR 评论使用 Issues API
+  pull-requests: write # PR 评论即使使用 Issues API，也需要 PR 写权限
 
 jobs:
   check-pr-consistency:

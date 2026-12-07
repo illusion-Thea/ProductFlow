@@ -1,8 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { addDemoVersion, buildPlans, createDraft, linkedDimension, totalCount, updateFeedback,
+import { addDemoVersion, buildPlans, createDraft, linkedDimension, normalizeDraft, totalCount, updateFeedback,
   validCounts, validImage, validSize, type Plan, type ResultItem } from "./model";
 
 describe("image-set configuration", () => {
+  it("keeps arbitrary text and supplement intact, including explicit empty text", () => {
+    const draft = { ...createDraft(), product_info_text: "[拍摄禁忌]\n不要强塑形\n无标题 🌿",
+      user_supplementary_input: "莫代尔棉", info: { name: "不应恢复的旧内容" } };
+    const normalized = normalizeDraft(draft);
+    expect(normalized.product_info_text).toBe(draft.product_info_text);
+    expect(normalized.user_supplementary_input).toBe("莫代尔棉");
+    expect(normalized.info).toBeUndefined();
+    expect(normalizeDraft({ ...draft, product_info_text: "" }).product_info_text).toBe("");
+  });
+  it("recovers old unsaved backups without rendering a seven-field form", () => {
+    const old = JSON.parse(JSON.stringify(createDraft()));
+    delete old.product_info_text; delete old.user_supplementary_input;
+    old.info = { name: "旧商品", audience: "", styling: "日常" };
+    expect(normalizeDraft(old).product_info_text).toBe("[产品名称]\n旧商品\n\n[场景适配与穿搭方案]\n日常");
+    expect(normalizeDraft(old).user_supplementary_input).toBe("");
+  });
   it("counts only enabled groups and retains their configuration when toggled", () => {
     const draft = createDraft();
     expect(totalCount(draft)).toBe(10);

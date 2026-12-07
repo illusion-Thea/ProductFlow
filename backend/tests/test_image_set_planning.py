@@ -132,9 +132,9 @@ def test_direct_planning_uses_copy_model_one_request_and_preserves_analysis_inpu
     with get_session_factory()() as session:
         accepted = session.get(ExecutionOperation, operation_id).input_snapshot_json
         assert accepted["assets"][0]["normalized_sha256"] and accepted["planning_instructions"]
-        assert accepted["planning_prompt_version"] == 6
+        assert accepted["planning_prompt_version"] == 7
         assert accepted["creative_context"]["market"] == "ID"
-        assert accepted["info_provenance"]["name"]["origin"] == "user_input"
+        assert accepted["info_provenance"]["product_info_text"]["origin"] == "user_input"
 
 
 def test_replanning_creates_full_candidate_without_changing_saved_manual_head(client):
@@ -213,7 +213,7 @@ def test_language_heads_and_actual_input_staleness(client, language):
     assert other["language"] == language and other["id"] != chinese["id"]
     root = update(client, current(client, root), language="zh")
     assert plan(client, root)["version"] == chinese and not plan(client, root)["stale"]
-    root = update(client, root, info={**root["draft"]["info"], "name": "商品信息已变化"})
+    root = update(client, root, product_info_text="商品信息已变化")
     assert plan(client, root)["stale"]
     manual = edit_entry(chinese["document"]["items"][0], purpose="新人工用途")
     response = save(client, root, [manual])
@@ -350,7 +350,7 @@ def test_plan_requires_evidence_and_active_positions_and_keeps_other_roots_priva
 
 
 @pytest.mark.parametrize("http_status", [200, 429, 500])
-@pytest.mark.parametrize("accepted_version", [5, 6])
+@pytest.mark.parametrize("accepted_version", [5, 6, 7])
 def test_planning_sdk_uses_frozen_multimodal_prompt_and_never_retries(
     client, monkeypatch, http_status, accepted_version,
 ):
@@ -362,7 +362,8 @@ def test_planning_sdk_uses_frozen_multimodal_prompt_and_never_retries(
 
     def accepted_prepare(*args, **kwargs):
         snapshot = prepare(*args, **kwargs)
-        assert snapshot["planning_prompt_version"] == 6
+        assert snapshot["planning_prompt_version"] == 7
+        snapshot["planning_prompt_version"] = accepted_version
         if accepted_version == 5:
             snapshot["planning_prompt_version"] = 5
             snapshot["planning_instructions"] = "Frozen accepted version-5 planning instructions."
@@ -431,7 +432,7 @@ def test_planning_sdk_uses_frozen_multimodal_prompt_and_never_retries(
     assert content[1]["type"] == "input_image" and content[1]["image_url"].startswith("data:image/png;base64,")
     inputs = json.loads(content[0]["text"])
     assert inputs["positions"] == snapshot["positions"] and inputs["existing_plan"] == snapshot["existing_plan"]
-    if accepted_version == 6:
+    if accepted_version >= 6:
         assert inputs["creative_context"] == snapshot["creative_context"]
         assert "内衣" in inputs["creative_context"]["category"]
         assert inputs["creative_context"]["style_version"] == "frozen-accepted-style"

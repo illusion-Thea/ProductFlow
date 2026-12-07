@@ -143,8 +143,8 @@ def test_analysis_is_async_idempotent_and_autofills_once(client: TestClient):
     run_local(operation_id)
     run_local(operation_id)
     result = client.get(f"/api/image-sets/{root['id']}").json()
-    assert result["draft"]["info"]["name"] == "人工输入商品"
-    assert "模拟分析" in result["draft"]["info"]["styling"]
+    assert "[产品名称]" in result["draft"]["product_info_text"]
+    assert "模拟分析" in result["draft"]["product_info_text"]
     assert result["active_analysis_operation_id"] is None
     assert result["draft_revision"] == root["draft_revision"] + 1
     state = status(client, root)
@@ -163,7 +163,7 @@ def test_cancel_before_dispatch_unlocks_inputs_without_a_call(client: TestClient
     run_model(operation_id)
     assert count_calls() == 0
     current = client.get(f"/api/image-sets/{root['id']}").json()
-    current["draft"]["info"]["name"] = "取消后修改"
+    current["draft"]["product_info_text"] = "取消后修改"
     updated = client.patch(
         f"/api/image-sets/{root['id']}",
         headers=headers(),
@@ -186,7 +186,7 @@ def test_cancel_in_flight_archives_late_result_without_overwriting_new_draft(cli
             result = ImageSetAnalysisTransport.mock_result(permit)
             assert act(client, root, "cancel").status_code == 200
             current = client.get(f"/api/image-sets/{root['id']}").json()
-            current["draft"]["info"]["name"] = "必须保留的新编辑"
+            current["draft"]["product_info_text"] = "必须保留的新编辑"
             updated = client.patch(
                 f"/api/image-sets/{root['id']}",
                 headers=headers(),
@@ -202,15 +202,15 @@ def test_cancel_in_flight_archives_late_result_without_overwriting_new_draft(cli
     run_model(operation_id, CancelDuringRequest())
     run_local(operation_id)
     current = client.get(f"/api/image-sets/{root['id']}").json()
-    assert current["draft"]["info"]["name"] == "必须保留的新编辑"
+    assert current["draft"]["product_info_text"] == "必须保留的新编辑"
     assert current["latest_analysis_id"] is None
     assert current["active_analysis_operation_id"] == successor[0]
     history = client.get(f"/api/image-sets/{root['id']}/analyses").json()
-    assert len(history) == 1 and history[0]["result"]["name"]["text"] == "人工输入商品"
+    assert len(history) == 1 and "模拟分析" in history[0]["product_info_text"]
     run_model(successor[0])
     run_local(successor[0])
     assert count_calls() == 2
-    assert client.get(f"/api/image-sets/{root['id']}").json()["draft"]["info"]["name"] == "必须保留的新编辑"
+    assert "模拟分析" in client.get(f"/api/image-sets/{root['id']}").json()["draft"]["product_info_text"]
 
 
 def test_invalid_structure_preserves_raw_response_and_usage(client: TestClient):
@@ -318,7 +318,25 @@ def test_reanalysis_preserves_ai_provenance_and_versioned_source_policy(
     prepare = image_sets.prepare_analysis
 
     def versioned_prepare(*args, **kwargs):
-        return {**prepare(*args, **kwargs), "analysis_prompt_version": prompt_version}
+        # Reconstruct the frozen pre-upgrade snapshot, including its seven-field provenance.
+        from productflow_backend.domain.image_sets import INFO_FIELDS, ProductAnalysis
+        from productflow_backend.infrastructure.db.image_set_models import ImageSet, ImageSetAnalysis
+
+        snapshot = prepare(*args, **kwargs)
+        snapshot.pop("response_format")
+        snapshot["analysis_prompt_version"] = prompt_version
+        snapshot["response_schema"] = ProductAnalysis.model_json_schema()
+        with get_session_factory()() as session:
+            saved_root = session.get(ImageSet, snapshot["image_set_id"])
+            previous = (session.get(ImageSetAnalysis, saved_root.latest_analysis_id)
+                        if saved_root.latest_analysis_id else None)
+            snapshot["info"] = {key: previous.result_json[key]["text"] if previous else "" for key in INFO_FIELDS}
+            snapshot["info_provenance"] = {key: {
+                "origin": "previous_analysis" if previous else "user_input",
+                "previous_sources": previous.result_json[key]["sources"] if previous else [],
+                "previous_unknowns": previous.result_json[key]["unknowns"] if previous else [],
+            } for key in INFO_FIELDS}
+        return snapshot
 
     monkeypatch.setattr(image_sets, "prepare_analysis", versioned_prepare)
     root = ready(client)
@@ -404,7 +422,9 @@ def test_multimodal_sdk_single_request_and_accounting(client: TestClient, monkey
         session.flush()
         binding = session.scalar(select(ProviderBinding).where(ProviderBinding.purpose == "text"))
         binding.provider_kind, binding.provider_profile_id = "openai", profile.id
-    root = ready(client)
+    from test_image_set_planning import update
+
+    root = update(client, ready(client), user_supplementary_input="莫代尔棉，不要强塑形")
     operation_id = submit(client, root).json()["operation_id"]
     requests = []
     monkeypatch.setattr("productflow_backend.infrastructure.text.image_set_analysis.ANALYSIS_INSTRUCTIONS",
@@ -417,15 +437,11 @@ def test_multimodal_sdk_single_request_and_accounting(client: TestClient, monkey
                 http_status, json={"error": {"code": "fixture_rejection",
                     "message": "fixture for not-a-real-key"}}, headers={"x-request-id": "req-1"},
             )
-        sections = {
-            field: {"text": "可编辑建议", "sources": [{"kind": "ai_suggestion", "asset_ids": [],
-                                                    "explanation": "表达建议"}], "unknowns": ["材质待确认"]}
-            for field in root["draft"]["info"]
-        }
+        text = "[产品名称]\n可编辑建议\n\n[拍摄禁忌]\n不要强塑形"
         return httpx.Response(200, json={
             "id": "resp-1", "object": "response", "created_at": 1, "status": "completed", "model": "test-vision",
             "output": [{"type": "message", "id": "msg-1", "role": "assistant", "status": "completed",
-                        "content": [{"type": "output_text", "text": json.dumps(sections), "annotations": []}]}],
+                        "content": [{"type": "output_text", "text": text, "annotations": []}]}],
             "usage": {"input_tokens": 20, "output_tokens": 30, "total_tokens": 50},
         }, headers={"x-request-id": "req-1"})
 
@@ -439,11 +455,12 @@ def test_multimodal_sdk_single_request_and_accounting(client: TestClient, monkey
     assert len(requests) == count_calls() == 1
     content = requests[0]["input"][0]["content"]
     assert content[1]["type"] == "input_image" and content[1]["image_url"].startswith("data:image/png;base64,")
-    assert json.loads(content[0]["text"])["existing_info"]["name"] == "人工输入商品"
+    assert "人工输入商品" in json.loads(content[0]["text"])["product_info_text"]
+    assert json.loads(content[0]["text"])["user_supplementary_input"] == "莫代尔棉，不要强塑形"
     context = json.loads(content[0]["text"])["creative_context"]
     assert context["market"] == "ID" and "内衣" in context["category"]
-    assert requests[0]["text"]["format"]["strict"] and requests[0]["store"] is False
-    assert requests[0]["instructions"].startswith("你是跨境电商内衣商品分析")
+    assert requests[0]["text"]["format"] == {"type": "text"} and requests[0]["store"] is False
+    assert requests[0]["instructions"].startswith("你是跨境电商商品分析")
     expected = {200: "succeeded", 400: "failed", 429: "failed", 500: "unknown"}
     assert status(client, root)["operation"]["state"] == expected[http_status]
     with get_session_factory()() as session:

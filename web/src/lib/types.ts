@@ -630,7 +630,10 @@ export interface ImageSetDraft {
   platform: "TikTok Shop" | "Shopee" | "Lazada";
   market?: "ID" | "MY" | "PH";
   language: "zh" | "ms" | "id" | "fil";
-  info: Record<ImageSetInfoField, string>;
+  product_info_text: string;
+  user_supplementary_input: string;
+  /** Legacy receipts/session backups only; never used to render the editor. */
+  info?: Record<string, string>;
   groups: Record<"main" | "detail", boolean>;
   types: Record<"selling" | "scene" | "white" | "detail", { enabled: boolean; count: number }>;
   sizes: Record<"main" | "detail", { width: number; height: number; ratio: "1:1" | "2:3" | "3:4" | "3:2" | "custom"; locked: boolean }>;
@@ -642,7 +645,8 @@ export interface ImageSetAsset {
 }
 export interface ImageSetAnalysis {
   id: string; operation_id: string; input_revision: number; schema_version: number; created_at: string;
-  result: Record<ImageSetInfoField, { text: string; unknowns: string[]; sources: {
+  product_info_text: string; user_supplementary_input: string;
+  result: Record<string, string | { text: string; unknowns: string[]; sources: {
     kind: "user_input" | "visible_image" | "ai_suggestion" | "unknown"; asset_ids: string[]; explanation: string;
   }[] }>;
 }
@@ -673,7 +677,7 @@ export type ImageSetPlanKind = keyof ImageSetDraft["types"];
 export interface ImageSetPlanPosition { kind: ImageSetPlanKind; number: number }
 export interface ImageSetPlanSource {
   kind: "user_input" | "visible_image" | "ai_suggestion" | "unknown";
-  asset_ids: string[]; explanation: string; info_fields: ImageSetInfoField[];
+  asset_ids: string[]; explanation: string; info_fields: (ImageSetInfoField | "product_info_text" | "user_supplementary_input")[];
   plan_fields: (ImageSetPlanPosition & { field: ImageSetPlanFieldName })[];
 }
 export interface ImageSetPlanSection { text: string; sources: ImageSetPlanSource[]; unknowns: string[] }

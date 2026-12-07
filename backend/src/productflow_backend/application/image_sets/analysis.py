@@ -14,7 +14,14 @@ from productflow_backend.application.image_sets.drafts import (
 )
 from productflow_backend.config import get_runtime_settings, get_settings
 from productflow_backend.domain.image_set_creative import creative_context
-from productflow_backend.domain.image_sets import INFO_FIELDS, ImageSetDraft, ProductAnalysis, text_task_kind
+from productflow_backend.domain.image_sets import (
+    INFO_FIELDS,
+    ImageSetDraft,
+    ProductAnalysis,
+    TextProductAnalysis,
+    analysis_text,
+    text_task_kind,
+)
 from productflow_backend.domain.model_execution import ExecutionConflict, canonical_hash
 from productflow_backend.infrastructure.db.base import utcnow
 from productflow_backend.infrastructure.db.execution_models import (
@@ -71,39 +78,63 @@ def asset_snapshot(asset) -> dict:
     }
 
 
-def info_provenance(session: Session, root: ImageSet) -> dict:
+def info_provenance(session: Session, root: ImageSet, *, legacy: bool = False) -> dict:
     previous = session.get(ImageSetAnalysis, root.latest_analysis_id) if root.latest_analysis_id else None
-    provenance = {}
-    for key in INFO_FIELDS:
-        original = previous.result_json[key] if previous else None
-        provenance[key] = {
-            "origin": (
-                "previous_analysis" if original and original["text"] == root.draft_json["info"][key]
-                else "user_edited" if original else "user_input"
-            ),
+    if legacy:
+        # Unmigrated saved plans retain their original input hash until a text draft is saved.
+        provenance = {}
+        for key in INFO_FIELDS:
+            original = previous.result_json[key] if previous else None
+            provenance[key] = {
+                "origin": ("previous_analysis" if original and original["text"] == root.draft_json["info"][key]
+                           else "user_edited" if original else "user_input"),
+                "analysis_id": previous.id if previous else None,
+                "previous_sources": original["sources"] if original else [],
+                "previous_unknowns": original["unknowns"] if original else [],
+            }
+        return provenance
+    original_text = analysis_text(previous.result_json) if previous else None
+    text = ImageSetDraft.model_validate(root.draft_json).product_info_text
+    legacy_evidence = ({key: {"sources": section["sources"], "unknowns": section["unknowns"]}
+                       for key, section in previous.result_json.items()}
+                      if previous and "product_info_text" not in previous.result_json else {})
+    return {
+        "product_info_text": {
+            "origin": ("previous_analysis" if original_text == text
+                       else "user_edited" if previous else "user_input"),
             "analysis_id": previous.id if previous else None,
-            "previous_sources": original["sources"] if original else [],
-            "previous_unknowns": original["unknowns"] if original else [],
-        }
-    return provenance
+            "previous_sources": [], "previous_unknowns": [],
+            "previous_analysis_text": original_text,
+            "legacy_section_evidence": legacy_evidence,
+        },
+        "user_supplementary_input": {"origin": "user_input", "previous_sources": [], "previous_unknowns": []},
+    }
 
 
-def prepare_analysis(session: Session, root_id: str, expected_version: int) -> dict:
+def prepare_analysis(
+    session: Session, root_id: str, expected_version: int, *, user_supplementary_input: str | None = None,
+) -> dict:
     require_execution_enabled()
     root = get_image_set(session, root_id)
     require_editable(root, expected_version)
     provider = snapshot_text_analysis_provider(session)
     validate_real_budget(session, provider)
+    draft = ImageSetDraft.model_validate(root.draft_json)
+    if user_supplementary_input is not None:
+        draft.user_supplementary_input = user_supplementary_input
+    draft.validate_limits(info_max_length=get_runtime_settings().image_set_info_max_length,
+                          max_dimension=get_runtime_settings().image_generation_max_dimension)
     snapshot = {
-        "schema_version": 1,
-        "analysis_prompt_version": 4,
+        "schema_version": 2,
+        "analysis_prompt_version": 5,
         "analysis_instructions": ANALYSIS_INSTRUCTIONS,
-        "response_schema": ProductAnalysis.model_json_schema(),
+        "response_format": "text",
         "source_kind": "image_set",
         "text_task": "analysis",
         "image_set_id": root.id,
         "source_draft_revision": root.draft_revision,
-        "info": root.draft_json["info"],
+        "product_info_text": draft.product_info_text,
+        "user_supplementary_input": draft.user_supplementary_input,
         "info_provenance": info_provenance(session, root),
         "platform": root.draft_json["platform"],
         "language": root.draft_json["language"],
@@ -155,6 +186,14 @@ def accept_analysis(
     if has_uncertain_request(session, root.id) and not acknowledge_possible_duplicate_charge:
         raise ExecutionConflict("上次请求可能已计费，重新分析需要确认可能重复计费")
     validate_real_budget(session, snapshot["provider"])
+    # Submission may supply a new supplement. Persist it with acceptance, never during read-only preparation.
+    if "user_supplementary_input" in snapshot:
+        draft = ImageSetDraft.model_validate(root.draft_json)
+        if draft.user_supplementary_input != snapshot["user_supplementary_input"]:
+            draft.user_supplementary_input = snapshot["user_supplementary_input"]
+            root.draft_json = draft.model_dump()
+            root.draft_revision += 1
+            snapshot = {**snapshot, "source_draft_revision": root.draft_revision}
     operation, _ = accept_operation(
         session,
         kind="text",
@@ -196,7 +235,7 @@ def project_analysis(session: Session, operation: ExecutionOperation) -> None:
             root.updated_at = utcnow()
 
 
-def response_document(payload: bytes) -> dict:
+def response_text(payload: bytes) -> str:
     raw = json.loads(payload)
     if raw.get("http_status"):
         reason = {401: "analysis_provider_auth_failed", 403: "analysis_provider_auth_failed",
@@ -213,7 +252,11 @@ def response_document(payload: bytes) -> dict:
     ]
     if len(parts) != 1:
         raise ValueError("analysis_requires_one_structured_result")
-    return json.loads(parts[0])
+    return parts[0]
+
+
+def response_document(payload: bytes) -> dict:
+    return json.loads(response_text(payload))
 
 
 def materialize_analysis(
@@ -227,16 +270,31 @@ def materialize_analysis(
     existing = session.scalar(select(ImageSetAnalysis).where(ImageSetAnalysis.operation_id == operation.id))
     if existing:
         return
-    result = ProductAnalysis.model_validate(response_document(payload))
     snapshot = operation.input_snapshot_json
-    result.validate_sources(
-        {asset["id"] for asset in snapshot["assets"]},
-        input_info=snapshot["info"],
-        provenance=snapshot.get("info_provenance", {}),
-        downgrade_unbacked_user_input=snapshot.get("analysis_prompt_version", 1) >= 4,
-    )
-    info = result.product_info()
-    if sum(len(value) for value in info.model_dump().values()) > snapshot["info_max_length"]:
+    if snapshot.get("response_format") == "text":
+        text = response_text(payload)
+        if not text.strip() or text.lstrip().startswith("```"):
+            raise ValueError("analysis_requires_plain_text")
+        try:
+            json.loads(text)
+        except json.JSONDecodeError:
+            pass
+        else:
+            raise ValueError("analysis_requires_plain_text")
+        result = TextProductAnalysis(product_info_text=text,
+                                     user_supplementary_input=snapshot.get("user_supplementary_input", ""))
+        info_length = len(text)
+    else:
+        result = ProductAnalysis.model_validate(response_document(payload))
+        result.validate_sources(
+            {asset["id"] for asset in snapshot["assets"]}, input_info=snapshot["info"],
+            provenance=snapshot.get("info_provenance", {}),
+            downgrade_unbacked_user_input=snapshot.get("analysis_prompt_version", 1) >= 4,
+        )
+        text = analysis_text(result.model_dump())
+        # Legacy accepted limits excluded presentation headings; do not fail paid old results after an upgrade.
+        info_length = sum(len(value) for value in result.product_info().model_dump().values())
+    if info_length > snapshot["info_max_length"]:
         raise ValueError("analysis_exceeds_accepted_info_limit")
     analysis = ImageSetAnalysis(
         image_set_id=operation.image_set_id,
@@ -245,6 +303,7 @@ def materialize_analysis(
         input_revision=operation.source_draft_revision,
         input_hash=operation.input_hash,
         result_json=result.model_dump(),
+        schema_version=2 if snapshot.get("response_format") == "text" else 1,
     )
     session.add(analysis)
     session.flush()
@@ -256,7 +315,7 @@ def materialize_analysis(
         and root.draft_revision == operation.source_draft_revision
     ):
         draft = ImageSetDraft.model_validate(root.draft_json)
-        draft.info = info
+        draft.product_info_text = text
         root.draft_json = draft.model_dump()
         root.draft_revision += 1
         root.latest_analysis_id = analysis.id

@@ -83,7 +83,7 @@ def test_verified_login_cannot_be_bypassed_in_public_mode(configured_env: Path, 
 def test_draft_roundtrip_idempotency_and_stale_update(client: TestClient):
     key = headers()
     draft = ImageSetDraft().model_dump()
-    draft["info"]["name"] = "用户已输入的商品"
+    draft["product_info_text"] = "用户已输入的商品"
     draft["language"] = "ms"
     draft["sizes"]["detail"] = {"width": 1536, "height": 2048, "ratio": "3:4", "locked": False}
     payload = {"draft": draft}
@@ -92,7 +92,7 @@ def test_draft_roundtrip_idempotency_and_stale_update(client: TestClient):
     assert client.post("/api/image-sets", json=payload, headers=key).json() == first.json()
     assert client.post("/api/image-sets", json={}, headers=key).status_code == 409
     root = first.json()
-    draft["info"]["craft"] = "手工输入，不能自动确认事实"
+    draft["product_info_text"] += "\n手工输入，不能自动确认事实"
     payload = {"draft": draft, "expected_row_version": 1}
     saved = client.patch(f"/api/image-sets/{root['id']}", json=payload, headers=headers())
     assert saved.status_code == 200, saved.text

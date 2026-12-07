@@ -6,7 +6,7 @@ import { executionErrorMessage } from "../../lib/executionErrors";
 import { compositionPointerKey, isCompositionDraft, isRevisionDraft, revisionPointerKey } from "../../lib/imageSetGenerationContracts";
 import { useI18n } from "../../lib/preferences";
 import type { ImageSetAction, ImageSetDetail, ImageSetDraft, ImageSetStatus } from "../../lib/types";
-import { createDraft, INFO_FIELDS, validCounts, validImage } from "./model";
+import { createDraft, normalizeDraft, validCounts, validImage } from "./model";
 import { resolveRetainedUpload, retainOtherUploads, uploadOneByOne, type RetainedUpload } from "./uploadQueue";
 
 interface Editor { id: string | null; draft: ImageSetDraft; baseVersion: number; dirty: boolean; loaded: boolean }
@@ -16,14 +16,15 @@ function hasPendingWrite() {
   catch { return true; } // Keep writes blocked while a damaged receipt is unresolved.
 }
 function cachedEditor(id: string | null, record?: ImageSetDetail): Editor {
-  const fallback = { id, draft: record?.draft ?? createDraft(), baseVersion: record?.row_version ?? 0,
+  const fallback = { id, draft: normalizeDraft(record?.draft ?? createDraft()), baseVersion: record?.row_version ?? 0,
     dirty: false, loaded: !id || Boolean(record) };
   try {
     const saved = JSON.parse(sessionStorage.getItem(cacheKey(id)) ?? "null") as Editor | null;
     if (saved?.id === id && saved.dirty && Number.isInteger(saved.baseVersion)
       && saved.draft?.sizes?.main && saved.draft?.sizes?.detail && validCounts(saved.draft)
-      && INFO_FIELDS.every((field) => typeof saved.draft.info[field] === "string")) {
-      return { ...saved, loaded: true };
+      && (typeof saved.draft.product_info_text === "string" || saved.draft.info
+        && Object.values(saved.draft.info).every((value) => typeof value === "string"))) {
+      return { ...saved, draft: normalizeDraft(saved.draft), loaded: true };
     }
   } catch { /* An invalid local cache cannot replace the server record. */ }
   return fallback;
@@ -68,7 +69,7 @@ export function useImageSet() {
     if (!id || !server || server.id !== id) return;
     if (!editor.loaded) setEditor(cachedEditor(id, server));
     else if (!editor.dirty && editor.baseVersion !== server.row_version) {
-      setEditor({ id, draft: server.draft, baseVersion: server.row_version, dirty: false, loaded: true });
+      setEditor({ id, draft: normalizeDraft(server.draft), baseVersion: server.row_version, dirty: false, loaded: true });
     }
   }, [id, server, editor.id, editor.loaded, editor.dirty, editor.baseVersion]);
 
@@ -106,7 +107,7 @@ export function useImageSet() {
   }
   function adopt(record: ImageSetDetail) {
     queryClient.setQueryData(["image-set", record.id], record);
-    setEditor({ id: record.id, draft: record.draft, baseVersion: record.row_version, dirty: false, loaded: true });
+    setEditor({ id: record.id, draft: normalizeDraft(record.draft), baseVersion: record.row_version, dirty: false, loaded: true });
     sessionStorage.removeItem(cacheKey(editor.id));
     if (record.id !== id) setParams({ set: record.id }, { replace: true });
     void queryClient.invalidateQueries({ queryKey: ["image-sets"] });
@@ -126,8 +127,11 @@ export function useImageSet() {
   }
   async function save() {
     const limit = runtime.data?.image_set_info_max_length ?? 16000;
-    if (Object.values(editor.draft.info).reduce((n, text) => n + [...text].length, 0) > limit) {
+    if ([...editor.draft.product_info_text].length > limit) {
       throw new Error(t("sets.analysisTooLong", { max: limit }));
+    }
+    if ([...editor.draft.user_supplementary_input].length > limit) {
+      throw new Error(t("sets.supplementTooLong", { max: limit }));
     }
     const saved = editor.id ? queryClient.getQueryData<ImageSetDetail>(["image-set", editor.id]) : undefined;
     if (editor.id && !saved) throw new Error(t("sets.loadFailed"));

@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from productflow_backend.domain.image_set_plans import NativePlanSuggestions, PlanDocument, PlanEdits, PlanSuggestions
-from productflow_backend.domain.image_sets import ImageSetDraft, ImageSetLanguage, ProductAnalysis
+from productflow_backend.domain.image_sets import ImageSetDraft, ImageSetLanguage, ProductAnalysis, TextProductAnalysis
 
 
 class ImageSetCreateRequest(BaseModel):
@@ -19,6 +19,11 @@ class ImageSetCreateRequest(BaseModel):
         value = self.model_dump()
         if "market" not in self.draft.model_fields_set:
             value["draft"].pop("market", None)
+        if "product_info_text" not in self.draft.model_fields_set:
+            value["draft"].pop("product_info_text", None)
+            value["draft"]["info"] = self.draft.info.model_dump()
+        if "user_supplementary_input" not in self.draft.model_fields_set:
+            value["draft"].pop("user_supplementary_input", None)
         return value
 
 
@@ -33,6 +38,16 @@ class ImageSetVersionRequest(BaseModel):
 
 class ImageSetAnalysisRequest(ImageSetVersionRequest):
     acknowledge_possible_duplicate_charge: StrictBool = False
+
+
+class ImageSetAnalysisSubmitRequest(ImageSetAnalysisRequest):
+    user_supplementary_input: str = ""
+
+    def idempotency_payload(self) -> dict:
+        value = self.model_dump()
+        if "user_supplementary_input" not in self.model_fields_set:
+            value.pop("user_supplementary_input")
+        return value
 
 
 class ImageSetActionRequest(ImageSetAnalysisRequest):
@@ -87,7 +102,9 @@ class ImageSetAnalysisResponse(BaseModel):
     operation_id: str
     input_revision: int
     schema_version: int
-    result: ProductAnalysis
+    result: TextProductAnalysis | ProductAnalysis
+    product_info_text: str
+    user_supplementary_input: str
     created_at: datetime
 
 

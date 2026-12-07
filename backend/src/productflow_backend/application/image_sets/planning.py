@@ -21,7 +21,12 @@ from productflow_backend.application.image_sets.drafts import (
     lock_image_set,
     require_editable,
 )
-from productflow_backend.application.image_sets.plans import advance_head, current_plan, plan_document
+from productflow_backend.application.image_sets.plans import (
+    advance_head,
+    current_input_hash,
+    current_plan,
+    plan_document,
+)
 from productflow_backend.domain.errors import BusinessValidationError
 from productflow_backend.domain.image_set_creative import creative_context
 from productflow_backend.domain.image_set_plans import (
@@ -31,7 +36,6 @@ from productflow_backend.domain.image_set_plans import (
     PlanSuggestions,
     active_plan_positions,
     merge_plan_suggestions,
-    planning_input_hash,
 )
 from productflow_backend.domain.image_sets import ImageSetDraft
 from productflow_backend.domain.model_execution import ExecutionConflict
@@ -58,15 +62,16 @@ def prepare_planning(session: Session, root_id: str, expected_version: int) -> d
     assets = [asset_snapshot(asset) for asset in active_assets(session, root.id)]
     provenance = info_provenance(session, root)
     snapshot = {
-        "schema_version": 1, "text_task": "planning", "planning_prompt_version": 6, "planning_mode": "candidate",
+        "schema_version": 2, "text_task": "planning", "planning_prompt_version": 7, "planning_mode": "candidate",
         "planning_instructions": PLANNING_INSTRUCTIONS, "response_schema": planning_response_schema(),
         "source_kind": "image_set", "image_set_id": root.id, "source_draft_revision": root.draft_revision,
-        "draft": draft.model_dump(), "info": draft.info.model_dump(), "info_provenance": provenance,
+        "draft": draft.model_dump(), "product_info_text": draft.product_info_text,
+        "user_supplementary_input": draft.user_supplementary_input, "info_provenance": provenance,
         "platform": draft.platform, "language": draft.language, "provider": provider, "assets": assets,
         "creative_context": creative_context(draft),
         "positions": positions, "parent_plan_id": previous.id if previous else None,
         "existing_plan": plan_document(previous, draft.language).model_dump(),
-        "planning_input_hash": planning_input_hash(draft, assets, provenance),
+        "planning_input_hash": current_input_hash(session, root, draft.language),
     }
     session.rollback()
     read_analysis_images(snapshot)
@@ -121,7 +126,10 @@ def materialize_planning(
         PlanDocument.model_validate(snapshot["existing_plan"]), suggestions,
         ImageSetDraft.model_validate(snapshot["draft"]),
         asset_ids={asset["id"] for asset in snapshot["assets"]},
-        input_info=snapshot["info"], info_provenance=snapshot["info_provenance"],
+        input_info=(snapshot["info"] if "info" in snapshot else {
+            "product_info_text": snapshot["product_info_text"],
+            "user_supplementary_input": snapshot["user_supplementary_input"],
+        }), info_provenance=snapshot["info_provenance"],
         preserve_manual=mode == "preserve_manual",
     )
     if prompt_version >= 6:

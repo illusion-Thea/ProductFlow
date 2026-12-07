@@ -9,6 +9,27 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_
 from productflow_backend.domain.errors import BusinessValidationError
 
 INFO_FIELDS = ("name", "audience", "sellingPoints", "profile", "craft", "experience", "styling")
+INFO_TITLES = (
+    "产品名称", "目标受众", "核心营销卖点提炼", "服装基础档案",
+    "工艺细节精解", "功能性与穿着体验", "场景适配与穿搭方案",
+)
+
+
+def legacy_info_text(info: dict) -> str:
+    """Read old drafts/results without mutating them or parsing new free-form text."""
+    blocks = []
+    for key, title in zip(INFO_FIELDS, INFO_TITLES, strict=True):
+        value = info.get(key, "")
+        text = value.get("text", "") if isinstance(value, dict) else value
+        if text.strip():
+            blocks.append(f"[{title}]\n{text}")
+    return "\n\n".join(blocks)
+
+
+def analysis_text(result: dict) -> str:
+    return result["product_info_text"] if "product_info_text" in result else legacy_info_text(result)
+
+
 IMAGE_KINDS = ("selling", "scene", "white", "detail")
 ImageKind = Literal["selling", "scene", "white", "detail"]
 ImageSetLanguage = Literal["zh", "ms", "id", "fil"]
@@ -68,13 +89,18 @@ class ImageSetDraft(Contract):
     platform: Literal["TikTok Shop", "Shopee", "Lazada"] = "TikTok Shop"
     market: Literal["ID", "MY", "PH"] = "ID"
     language: ImageSetLanguage = "zh"
-    info: ProductInfo = Field(default_factory=ProductInfo)
+    # Accepted only for legacy reads/requests; new persisted drafts use free text.
+    info: ProductInfo = Field(default_factory=ProductInfo, exclude=True)
+    product_info_text: str = ""
+    user_supplementary_input: str = ""
     groups: ImageGroups = Field(default_factory=ImageGroups)
     types: ImageTypes = Field(default_factory=ImageTypes)
     sizes: ImageSetSizes = Field(default_factory=ImageSetSizes)
 
     @model_validator(mode="after")
     def bounded_count(self) -> ImageSetDraft:
+        if "product_info_text" not in self.model_fields_set:
+            object.__setattr__(self, "product_info_text", legacy_info_text(self.info.model_dump()))
         total = sum(
             value.count
             for kind in IMAGE_KINDS
@@ -86,8 +112,10 @@ class ImageSetDraft(Contract):
         return self
 
     def validate_limits(self, *, info_max_length: int, max_dimension: int) -> None:
-        if sum(len(value) for value in self.info.model_dump().values()) > info_max_length:
-            raise BusinessValidationError(f"七段商品信息合计最多 {info_max_length} 个字符")
+        if len(self.product_info_text) > info_max_length:
+            raise BusinessValidationError(f"商品信息最多 {info_max_length} 个字符")
+        if len(self.user_supplementary_input) > info_max_length:
+            raise BusinessValidationError(f"商品补充最多 {info_max_length} 个字符")
         if any(max(size.width, size.height) > max_dimension for size in (self.sizes.main, self.sizes.detail)):
             raise BusinessValidationError(f"套图宽高不能超过 {max_dimension} 像素")
 
@@ -139,3 +167,8 @@ class ProductAnalysis(Contract):
                     # The original provider response remains immutable in its accounted artifact.
                     source.kind = "ai_suggestion"
                     source.explanation = "此内容没有对应字段的人工输入依据，已按 AI 建议保留，不代表用户提供或核实。"
+
+
+class TextProductAnalysis(Contract):
+    product_info_text: str = Field(min_length=1)
+    user_supplementary_input: str = ""

@@ -11,7 +11,7 @@ import { ResultsPanel } from "./product-image-set/ResultsPanel";
 import { AssociationDialog, EditDrawer, HistoryDrawer, type EditDraft } from "./product-image-set/ResultDrawers";
 import { createDemoResults } from "./product-image-set/demo";
 import { addDemoVersion, totalCount, updateFeedback,
-  type Group, type Info, type ResultItem } from "./product-image-set/model";
+  type Group, type ResultItem } from "./product-image-set/model";
 import { ImageSetAccess } from "./product-image-set/ImageSetAccess";
 import { useImageSet } from "./product-image-set/useImageSet";
 import { SavedSets } from "./product-image-set/SavedSets";
@@ -38,7 +38,7 @@ function ImageSetWorkbench() {
   const [savedOpen, setSavedOpen] = useState(false);
   const [analysisHistoryOpen, setAnalysisHistoryOpen] = useState(false);
   const [sizeGroup, setSizeGroup] = useState<Group | null>(null);
-  const [infoDraft, setInfoDraft] = useState<Info | null>(null);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
   const [planHistoryOpen, setPlanHistoryOpen] = useState(false);
   const [demo, setDemo] = useState(false);
@@ -150,7 +150,7 @@ function ImageSetWorkbench() {
               onResolve: state.resolveWrite, onClear: state.clearAssets, clearing: state.clearing,
               maxAssets: state.runtime?.image_set_max_assets, maxPixels: state.runtime?.image_set_upload_max_pixels }}
             infoMaxLength={state.runtime?.image_set_info_max_length}
-            onSize={setSizeGroup} onExpand={() => setInfoDraft({ ...draft.info })} />
+            onSize={setSizeGroup} onExpand={() => setInfoOpen(true)} />
         </div>
         <div className="set-config-footer" style={{ borderTop: `1px solid ${token.colorBorderSecondary}`, background: token.colorBgContainer }}>
           {error && <Alert type="error" showIcon title={error} role="alert" closable={{ onClose: () => setError("") }} style={{ marginBottom: token.marginSM }} />}
@@ -178,12 +178,12 @@ function ImageSetWorkbench() {
     {sizeGroup && <SizeDialog group={sizeGroup} value={draft.sizes[sizeGroup]} onClose={() => setSizeGroup(null)}
       maxDimension={state.runtime?.image_generation_max_dimension} disabled={disabled}
       onSave={(size) => { changeDraft({ ...draft, sizes: { ...draft.sizes, [sizeGroup]: size } }); setSizeGroup(null); }} />}
-    <Drawer open={infoDraft !== null} title={t("sets.info")} size={620} onClose={() => setInfoDraft(null)}
+    <Drawer open={infoOpen} title={t("sets.aiSupplement")} size={620} onClose={() => setInfoOpen(false)}
       styles={{ wrapper: { maxWidth: "calc(100vw - 48px)" } }}
-      footer={<Flex justify="space-between"><Button onClick={() => setInfoDraft(null)}>{t("sets.cancel")}</Button>
-        <Button type="primary" disabled={disabled} onClick={() => { if (infoDraft) changeDraft({ ...draft, info: infoDraft }); setInfoDraft(null); }}>{t("sets.done")}</Button></Flex>}>
-      <Typography.Paragraph type="secondary">{t("sets.unknown")}</Typography.Paragraph>
-      {infoDraft && <InformationFields idPrefix="set-info-expanded" value={infoDraft} disabled={disabled} onChange={setInfoDraft} />}
+      footer={<Button type="primary" onClick={() => setInfoOpen(false)}>{t("sets.done")}</Button>}>
+      <InformationFields idPrefix="set-info-expanded" value={draft.product_info_text} disabled={disabled}
+        maxLength={state.runtime?.image_set_info_max_length}
+        onChange={(product_info_text) => changeDraft({ ...draft, product_info_text })} />
     </Drawer>
     {planHistoryOpen && state.id && <PlanHistory id={state.id} language={draft.language} currentId={planning.version?.id}
       disabled={planning.blocked} dirty={planning.dirty || state.dirty} onSelect={planning.select}

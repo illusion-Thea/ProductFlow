@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from productflow_backend.application.image_sets.drafts import active_assets
 from productflow_backend.application.image_sets.plans import current_input_hash, current_plan
-from productflow_backend.domain.image_sets import ImageSetLanguage
+from productflow_backend.domain.image_sets import ImageSetDraft, ImageSetLanguage, analysis_text
 from productflow_backend.infrastructure.db.image_set_models import ImageSet, ImageSetAnalysis, ImageSetPlanVersion
 from productflow_backend.presentation.schemas.image_sets import (
     ImageSetAnalysisResponse,
@@ -23,6 +23,8 @@ def analysis_response(analysis: ImageSetAnalysis) -> ImageSetAnalysisResponse:
         input_revision=analysis.input_revision,
         schema_version=analysis.schema_version,
         result=analysis.result_json,
+        product_info_text=analysis_text(analysis.result_json),
+        user_supplementary_input=analysis.result_json.get("user_supplementary_input", ""),
         created_at=analysis.created_at,
     )
 
@@ -31,7 +33,8 @@ def summary(root: ImageSet) -> ImageSetSummaryResponse:
     return ImageSetSummaryResponse(
         id=root.id,
         title=root.title,
-        product_name=root.draft_json["info"]["name"],
+        product_name=next((line for line in ImageSetDraft.model_validate(root.draft_json).product_info_text.splitlines()
+                           if line.strip() and not line.strip().startswith("[")), "")[:160],
         row_version=root.row_version,
         draft_revision=root.draft_revision,
         active_analysis_operation_id=root.active_analysis_operation_id,
