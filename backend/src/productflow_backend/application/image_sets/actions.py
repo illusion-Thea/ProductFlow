@@ -34,7 +34,8 @@ def action_on_analysis(
 ) -> ExecutionOperation:
     root = lock_image_set(session, root_id)
     operation = session.get(ExecutionOperation, operation_id)
-    if operation is None or operation.image_set_id != root.id or operation.kind != "text":
+    if (operation is None or operation.image_set_id != root.id or operation.kind != "text"
+            or operation.image_set_workflow_task):
         raise NotFoundError("套图文本操作不存在")
     operation = lock_operation(session, operation.id)
     require_version(root.row_version, payload["expected_row_version"])

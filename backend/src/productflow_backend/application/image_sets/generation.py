@@ -20,6 +20,7 @@ from productflow_backend.application.image_sets.drafts import (
 from productflow_backend.application.image_sets.generation_admission import acknowledged_unknowns
 from productflow_backend.application.image_sets.plans import current_input_hash, current_plan, plan_document
 from productflow_backend.application.image_sets.rendering import COPY_LANGUAGES, prepare_font, register_template
+from productflow_backend.application.image_sets.workflow_items import ensure_workflow_items
 from productflow_backend.config import get_settings
 from productflow_backend.domain.errors import BusinessValidationError, NotFoundError
 from productflow_backend.domain.image_set_layouts import manual_overlay_layout
@@ -32,7 +33,6 @@ from productflow_backend.infrastructure.db.execution_models import ExecutionOper
 from productflow_backend.infrastructure.db.image_set_generation_models import (
     ImageSetGeneration,
     ImageSetGenerationItem,
-    ImageSetItem,
 )
 from productflow_backend.infrastructure.image.image_set_provider import (
     read_generation_images,
@@ -193,15 +193,8 @@ def accept_generation(
     )
     session.add(generation)
     session.flush()
-    for entry in accepted["entries"]:
-        item = session.scalar(select(ImageSetItem).where(
-            ImageSetItem.image_set_id == root_id, ImageSetItem.kind == entry["kind"],
-            ImageSetItem.number == entry["number"],
-        ))
-        if item is None:
-            item = ImageSetItem(image_set_id=root_id, kind=entry["kind"], number=entry["number"])
-            session.add(item)
-            session.flush()
+    items = ensure_workflow_items(session, root_id, [(entry["kind"], entry["number"]) for entry in accepted["entries"]])
+    for entry, item in zip(accepted["entries"], items, strict=True):
         inputs = {key: accepted[key] for key in (
             "schema_version", "source_kind", "image_set_id", "source_draft_revision", "language", "provider", "assets",
         )} | entry

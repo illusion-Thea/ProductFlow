@@ -32,6 +32,8 @@ def editable_slot(session: Session, root_id: str, round_id: str, position_id: st
     root = lock_image_set(session, root_id)
     require_editable(root, root.row_version)
     generation = get_generation(session, root_id, round_id)
+    if generation.workflow_mode == "reference_guided":
+        raise ExecutionConflict("请在单图目标工作流中确认准确方案，再生成此图")
     position = session.get(ImageSetGenerationItem, position_id)
     if position is None or position.generation_id != round_id or position.image_set_id != root_id:
         raise NotFoundError("图片槽位不存在")
@@ -118,6 +120,7 @@ def confirm_slot(session: Session, root_id: str, round_id: str, position_id: str
         raise ExecutionConflict("输入或模型配置已变化，请重新确认")
     unresolved = list(session.scalars(select(ExecutionOperation).where(
         ExecutionOperation.image_set_item_id == position.item_id,
+        ExecutionOperation.kind.in_(["image", "local_composition"]),
         ExecutionOperation.state.in_(["queued", "running", "unknown", "awaiting_local_decision", "dispatch_blocked"]),
     )))
     if any(row.state != "unknown" or row.wait_closed_at is None for row in unresolved):

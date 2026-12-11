@@ -14,6 +14,7 @@ from productflow_backend.infrastructure.db.execution_models import (
 )
 
 ERROR_MESSAGES = {
+    "invalid_image_set_workflow_result": "已收到文本响应，但结构、语言或来源校验未通过；响应与计费信息已保留。",
     "invalid_image_set_plan": "已收到模型响应，但策划条目、尺寸、语言标记或来源校验未通过。原始响应和费用信息已保留。",
     "invalid_image_set_analysis": "已收到模型响应，但商品信息格式、长度或来源校验未通过。原始响应和计费信息已保留。",
     "analysis_provider_auth_failed": "分析供应商拒绝了凭据或权限，请联系管理员检查配置后重新分析。",
@@ -35,7 +36,8 @@ def analysis_status(session: Session, root_id: str) -> dict:
     root = get_image_set(session, root_id)
     operation = session.scalar(
         select(ExecutionOperation)
-        .where(ExecutionOperation.image_set_id == root.id, ExecutionOperation.kind == "text")
+        .where(ExecutionOperation.image_set_id == root.id, ExecutionOperation.kind == "text",
+               ExecutionOperation.image_set_workflow_task.is_(None))
         .options(
             defer(ExecutionOperation.input_snapshot_json),
             defer(ExecutionOperation.authorization_snapshot_json),

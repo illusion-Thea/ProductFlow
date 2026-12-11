@@ -15,10 +15,11 @@ export interface ImageSetComposite {
   render_mode?: "local_overlay" | "native";
   byte_size: number; sha256: string; is_late: boolean; preview_url: string; download_url: string;
   feedback: ImageSetFeedback; feedback_version: number; feedback_actor: string | null; feedback_updated_at: string | null;
-  prompt: string; base_artifact_id: string | null;
+  prompt: string; base_artifact_id: string | null; parent_composite_id?: string | null; context_id?: string | null;
 }
 export interface ImageSetGenerationSummary {
-  id: string; image_set_id: string; plan_version_id: string; language: ImageSetDraft["language"]; created_at: string;
+  id: string; image_set_id: string; plan_version_id: string | null; language: ImageSetDraft["language"]; created_at: string;
+  workflow_mode?: "planned" | "reference_guided"; context_id?: string | null;
   state: "active" | "finished" | "cancelled"; row_version: number; status_version: number; cancel_requested: boolean;
   kind: "whole" | "single_revision"; source_composite_id: string | null;
   confirmation_mode?: "all" | "per_slot";
@@ -62,10 +63,11 @@ export interface ImageSetSelectionEvent {
 }
 export interface ImageSetRevisionDraft {
   id: string; image_set_id: string; source_composite: ImageSetComposite; source_base_url: string; row_version: number;
+  context_id?: string | null; item_id?: string | null; natural_language_feedback?: string; selected_prompt_version_id?: string | null;
   prompt: string; copy?: string | null; assets: { id: string; name: string; primary: boolean; preview_url: string; width: number; height: number }[];
   selected_asset_ids: string[]; input_max_count: number; model: string; is_mock: boolean; creates_new_round: boolean;
   has_uncertain_request: boolean;
   input_sha256: string | null; preflight: Record<string, unknown> | null; accepted_operation_id: string | null;
 }
-export type ImageSetRevisionInput = Pick<ImageSetRevisionDraft, "prompt" | "copy" | "selected_asset_ids">;
+export type ImageSetRevisionInput = Pick<ImageSetRevisionDraft, "prompt" | "copy" | "selected_asset_ids" | "natural_language_feedback">;
 export interface ImageSetRevisionAccepted { operation_id: string; generation_id: string; draft: ImageSetRevisionDraft }

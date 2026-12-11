@@ -39,6 +39,14 @@ class ImageSetGeneration(Base, Record):
     __tablename__ = "image_set_generations"
     __table_args__ = (
         UniqueConstraint("id", "image_set_id", name="uq_image_set_generation_owner"),
+        UniqueConstraint("id", "image_set_id", "context_id", "language", name="uq_is_generation_context"),
+        ForeignKeyConstraint(["context_id", "image_set_id", "language"],
+                             ["image_set_workflow_contexts.id", "image_set_workflow_contexts.image_set_id",
+                              "image_set_workflow_contexts.language"], name="fk_is_generation_context",
+                             ondelete="RESTRICT", use_alter=True),
+        CheckConstraint("(workflow_mode='planned' AND plan_version_id IS NOT NULL AND context_id IS NULL) OR "
+                        "(workflow_mode='reference_guided' AND plan_version_id IS NULL AND context_id IS NOT NULL)",
+                        name="ck_is_generation_source"),
         ForeignKeyConstraint(
             ["plan_version_id", "image_set_id", "language"],
             ["image_set_plan_versions.id", "image_set_plan_versions.image_set_id", "image_set_plan_versions.language"],
@@ -54,7 +62,9 @@ class ImageSetGeneration(Base, Record):
               postgresql_where=text("state = 'active'"), sqlite_where=text("state = 'active'")),
     )
     image_set_id: Mapped[str] = mapped_column(ForeignKey("image_sets.id", ondelete="RESTRICT"), index=True)
-    plan_version_id: Mapped[str] = mapped_column(String(36))
+    plan_version_id: Mapped[str | None] = mapped_column(String(36))
+    workflow_mode: Mapped[str] = mapped_column(String(24), default="planned", server_default="planned")
+    context_id: Mapped[str | None] = mapped_column(String(36))
     language: Mapped[str] = mapped_column(String(8))
     confirmation_mode: Mapped[str] = mapped_column(String(16), default="all", server_default="all")
     kind: Mapped[str] = mapped_column(String(16), default="whole", server_default="whole")
@@ -74,6 +84,18 @@ class ImageSetGenerationItem(Base, Record):
     __tablename__ = "image_set_generation_items"
     __table_args__ = (
         UniqueConstraint("generation_id", "item_id", name="uq_image_set_generation_position"),
+        ForeignKeyConstraint(["generation_id", "image_set_id", "context_id", "language"],
+                             ["image_set_generations.id", "image_set_generations.image_set_id",
+                              "image_set_generations.context_id", "image_set_generations.language"],
+                             name="fk_is_position_context", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["confirmed_prompt_version_id", "context_id", "image_set_id", "item_id", "language"],
+                             [f"image_set_slot_prompt_versions.{c}" for c in
+                              ("id", "context_id", "image_set_id", "item_id", "language")],
+                             name="fk_is_position_prompt", ondelete="RESTRICT", use_alter=True),
+        CheckConstraint("(context_id IS NULL AND language IS NULL AND confirmed_prompt_version_id IS NULL) OR "
+                        "(context_id IS NOT NULL AND language IS NOT NULL "
+                        "AND (latest_operation_id IS NULL OR confirmed_prompt_version_id IS NOT NULL))",
+                        name="ck_is_position_prompt_source"),
         UniqueConstraint("id", "image_set_id", "item_id", "generation_id", name="uq_image_set_generation_item_owner"),
         ForeignKeyConstraint(["generation_id", "image_set_id"],
                              ["image_set_generations.id", "image_set_generations.image_set_id"],
@@ -84,6 +106,9 @@ class ImageSetGenerationItem(Base, Record):
     )
     image_set_id: Mapped[str] = mapped_column(ForeignKey("image_sets.id", ondelete="RESTRICT"), index=True)
     generation_id: Mapped[str] = mapped_column(String(36), index=True)
+    context_id: Mapped[str | None] = mapped_column(String(36))
+    language: Mapped[str | None] = mapped_column(String(8))
+    confirmed_prompt_version_id: Mapped[str | None] = mapped_column(String(36))
     item_id: Mapped[str] = mapped_column(String(36))
     snapshot_json: Mapped[dict[str, Any]] = mapped_column(JSON)
     input_hash: Mapped[str] = mapped_column(String(64))

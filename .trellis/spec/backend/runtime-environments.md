@@ -107,3 +107,64 @@ request an owned graceful stop, and run a separate approved migration operation.
 Windows note: `pg_ctl start` can leave inherited PIPE handles open in postmaster after pg_ctl exits. Use the owned
 startup log plus DEVNULL control handles; verify cluster system ID/data directory after startup. Redis/MSYS receives
 `redis.conf` relative to its own registered directory to avoid backslash/drive-path reinterpretation.
+
+## Standalone trial restart fixes
+
+### Scope / trigger
+The existing `real_model_test` manager and sidebar task S0/S1/S2 scripts use
+`scripts/real_model_test/restart_tools.py`. These checks constrain restart tools only; business permissions, uploads,
+downloads, model quotas and generation/revision admission remain unchanged.
+
+### Signatures
+`install_restart_tools.py --root <standalone-run> --backup <new-evidence-directory>` patches the existing manager and
+retains its previous control file; it does not restart services. `validate_source(code, sha, digest=None)` validates Git
+or frozen source. `recovering_restart(manager, evidence)` compensates shutdown errors; `Restart.stop` records per-role
+progress, `Restart.activation` compensates an interrupted control-file switch, and `resume_services` starts missing roles.
+Local S0/S1/S2 entrypoints retain their existing commands and expose `resume` for partial-stop recovery.
+
+### Contracts
+Before shutdown, validate current and candidate frozen file inventory, hashes/base/build, manager identity and web
+launcher syntax. Git checks compare against HEAD (both staged and unstaged) and scan loadable roots for untracked inputs,
+including ignored source. Generated `__pycache__` is excluded. Keep frozen application files immutable.
+Process records use PID plus creation time; preserve discovered child identities before stopping Windows launcher trees.
+Exited process handles and reused PIDs do not count as the original service. A surviving owned child prevents duplicate
+worker startup. Each completed launch is recorded atomically; a failed role does not prevent other missing roles starting.
+If work arrives after the initial idle check, restore stopped entrypoints and retain workers/accepted work. Recovery
+never resets a database, retries a model, changes quotas, or requires old business hashes to remain unchanged. A failed
+restart remains an error even if availability recovery succeeded. Persistent external startup errors retain recoverable
+records and live roles; a subsequent `resume` only fills the missing roles.
+
+### Validation / error matrix
+| Condition | Tool behavior |
+| --- | --- |
+| Staged/untracked source, corrupted or incomplete frozen package | Reject before stopping any service |
+| Accepted work races entrypoint shutdown | Abort restart, restore entrypoints, retain worker identities and work |
+| Stop/post-stop validation/startup exception | Attempt missing-role recovery, retain original error and progress |
+| Partial control-file switch | Restore control files; never restore DB/storage snapshots |
+| Original PID reused / process exits during query | Treat original as gone; never stop unrelated replacement |
+| Some roles or owned children still live | Reuse them; launch only absent services |
+
+### Good / base / bad cases
+Good: entrypoints recover after a submission race while the original worker keeps its accepted task.
+Base: an idle same-version restart retains all rows/files and adds no model calls.
+Bad: requiring all old PIDs to disappear before resume, or rolling back business state to satisfy a pre-restart hash.
+
+### Tests required
+`tests/real_model_test/test_restart_tools.py` covers failure compensation, repeated/partial start, source variants, PID
+reuse, query-time exit, retained child identity, control-file compensation and a real disposable process. Task-local
+adapter tests exercise the actual S0/S1/S2 functions without connecting to live services or providers. Validate normal
+restart separately on the intended instance, retaining source, old/new process identities and ledger/file evidence.
+
+### Wrong versus correct
+Wrong: stop web/API, assert idle, then exit with no compensation. Correct: preflight first, persist owned process trees,
+and restore missing services on exceptions without stopping the workers that were deliberately retained.
+
+## Dedicated Redis worker recovery ACL
+
+Dramatiq's dead-worker acknowledgement cleanup executes `KEYS` inside its dispatch Lua script. The dedicated runtime
+Redis app ACL retains namespace patterns and `-@dangerous`, with only `+keys` restored for this recovery path. The
+instance contains one registered environment; key-value reads outside its namespace remain denied. Do not grant
+FLUSHDB, FLUSHALL, CONFIG or SHUTDOWN to the app. `ensure_redis_worker_acl` upgrades only the exact original ACL while
+the caller holds operation/service locks and has verified stopped registered resources; unexpected rules are refused.
+Exercise a real child-process crash and Redis duplicate delivery: restarting Python Worker objects alone misses this
+maintenance path. `tests/runtime_env/test_contracts.py` covers safe, repeatable ACL upgrades and path/rule rejection.

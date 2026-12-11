@@ -116,6 +116,21 @@ def snapshot_text_analysis_provider(
                                 "套图策划模型未配置" if text_task == "planning" else "文案商品理解模型未配置",
                                 fallback_values=profile.default_models_json if profile else None)
     config = profile.config_json or {} if profile else {}
+    limits = _text_image_limits(config)
+    return {
+        "binding_id": binding.id, "provider_kind": binding.provider_kind, "model": model,
+        "profile_id": profile.id if profile else None, "base_url": profile.base_url if profile else None,
+        "credential_revision_ref": text_credential_revision(profile) if profile else None,
+        "transport_kind": "real" if profile else "stub", "n": 1, "limits": limits,
+        "request_timeout_seconds": get_settings().image_set_analysis_timeout_seconds,
+        "max_output_tokens": 16384,
+    }
+
+
+
+def _text_image_limits(config: dict[str, Any]) -> dict[str, int]:
+    from productflow_backend.domain.model_execution import ExecutionConflict
+
     # Gateways may advertise stricter limits. No resizing or hidden replacement of evidence.
     limits = {}
     for key, default, maximum in (
@@ -127,14 +142,14 @@ def snapshot_text_analysis_provider(
         if type(value) is not int or not 1 <= value <= maximum:
             raise ExecutionConflict(f"供应商 {key} 配置无效")
         limits[key] = value
-    return {
-        "binding_id": binding.id, "provider_kind": binding.provider_kind, "model": model,
-        "profile_id": profile.id if profile else None, "base_url": profile.base_url if profile else None,
-        "credential_revision_ref": text_credential_revision(profile) if profile else None,
-        "transport_kind": "real" if profile else "stub", "n": 1, "limits": limits,
-        "request_timeout_seconds": get_settings().image_set_analysis_timeout_seconds,
-        "max_output_tokens": 16384,
-    }
+    return limits
+
+
+def text_image_input_limits(session: Session) -> dict[str, int]:
+    """Read only sanitized input limits; saving references does not require credentials or dispatch readiness."""
+    binding = _get_binding(session, TEXT_PURPOSE)
+    profile = binding.provider_profile if binding is not None else None
+    return _text_image_limits(profile.config_json or {} if profile else {})
 
 
 def resolve_analysis_credentials(snapshot: dict[str, Any]) -> str:

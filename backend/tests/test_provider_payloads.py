@@ -1796,7 +1796,7 @@ def test_google_gemini_provider_factory_and_client_generate_payload(
     assert image_bytes.hex() not in str(result.provider_output_json)
 
 
-def test_google_gemini_size_mapping_and_sanitized_errors() -> None:
+def test_google_gemini_size_mapping_and_sanitized_errors(configured_env: Path) -> None:
     config = map_productflow_size_to_gemini_image_config("1024x1536", "gemini-2.5-flash-image")
     assert config.aspect_ratio == "2:3"
     assert config.image_size is None

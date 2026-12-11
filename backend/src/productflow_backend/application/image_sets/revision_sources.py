@@ -21,6 +21,7 @@ from productflow_backend.infrastructure.db.execution_models import (
     ExecutionAttempt,
     ExecutionOperation,
 )
+from productflow_backend.infrastructure.db.image_set_generation_models import ImageSetGeneration
 from productflow_backend.infrastructure.db.image_set_models import ImageSetAsset
 
 REVISION_INSTRUCTIONS = (
@@ -60,6 +61,12 @@ def inherited_inputs(session: Session, composite: CompositeVersion) -> dict:
         raise ExecutionConflict("所选版本的来源图片不可用")
     original = operation.input_snapshot_json
     pool = deepcopy(original.get("evidence_pool", original.get("assets", [])))
+    if original.get("workflow_mode") == "reference_guided" and "evidence_pool" not in original:
+        source_round = session.get(ImageSetGeneration, composite.image_set_generation_id)
+        if source_round.context_id != original["context_id"]:
+            raise ExecutionConflict("成图与商品依据工作稿不一致")
+        # The initial request may have used only a subset; the immutable round retains the full original pool.
+        pool = deepcopy(source_round.snapshot_json["assets"])
     if not pool or len(pool) > 6 or len({asset["id"] for asset in pool}) != len(pool):
         raise ExecutionConflict("所选版本缺少完整的历史商品原图记录")
     for frozen in pool:
@@ -71,6 +78,10 @@ def inherited_inputs(session: Session, composite: CompositeVersion) -> dict:
             raise ExecutionConflict("历史商品原图归属或校验信息不一致")
     if composite.render_mode == "native":
         return {
+            **({"workflow_mode": "reference_guided", "context_id": original["context_id"],
+                "confirmed_prompt_version_id": original.get("confirmed_prompt_version_id"),
+                "reference_compiler_version": original["reference_compiler_version"]}
+               if original.get("workflow_mode") == "reference_guided" else {}),
             "render_mode": "native", "source_composite_id": composite.id, "source_operation_id": operation.id,
             "source_base": {key: getattr(base, key) for key in (
                 "id", "sha256", "storage_path", "attempt_id", "byte_size", "mime_type", "width", "height",

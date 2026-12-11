@@ -9,6 +9,7 @@ from productflow_backend.presentation.schemas.image_set_generation import Compos
 
 
 class RevisionDraftEdit(CompositionDraftVersion):
+    natural_language_feedback: str | None = Field(default=None, max_length=16000)
     copy_text: str | None = Field(default=None, alias="copy", max_length=16000)
     prompt: str = Field(max_length=100000)
     selected_asset_ids: list[UUID] = Field(min_length=1, max_length=6)
@@ -32,6 +33,10 @@ class RevisionDraftResponse(Contract):
     model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
     copy_text: str | None = Field(default=None, alias="copy")
     id: str
+    context_id: str | None = None
+    item_id: str | None = None
+    natural_language_feedback: str = ""
+    selected_prompt_version_id: str | None = None
     image_set_id: str
     source_composite: CompositeResponse
     source_base_url: str
@@ -47,3 +52,7 @@ class RevisionDraftResponse(Contract):
     input_sha256: str | None
     preflight: dict | None
     accepted_operation_id: str | None
+
+
+class RevisionPromptSelection(CompositionDraftVersion):
+    prompt_version_id: UUID
