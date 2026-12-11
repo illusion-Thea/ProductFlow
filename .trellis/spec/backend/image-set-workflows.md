@@ -306,3 +306,6 @@ Keep schema, unknown provenance and referenced files; never restore an older dat
 The PostgreSQL/Redis rollout regression executes the pinned old worker guard, then drains newly admitted image/text/local
 work with the feature disabled, verifies exact receipt replay and downloads, and checks model-call counts.
 Operational sequence and evidence limits are in `docs/image-sets/REFERENCE_WORKFLOW.md`.
+
+Reviewed prompt resources are verified by byte hashes at runtime. Keep their Git attributes at `text eol=lf` so Windows
+`core.autocrlf=true` checkouts cannot invalidate the package manifest. Validate checkout bytes as well as working-tree bytes.

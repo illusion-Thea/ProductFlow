@@ -1,0 +1,2 @@
+# Reviewed prompt resources are byte-hashed at runtime; keep Windows checkouts identical.
+backend/src/productflow_backend/infrastructure/text/prompts/image_set_reference/* text eol=lf
