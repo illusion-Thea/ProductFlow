@@ -5,6 +5,10 @@
 它是独立的灵活套图功能试用版；正式固定十位置批次、单规格与 R0 规则保持。
 商品关联属于后续阶段。共享口令使用者可以查看和编辑全部套图。
 
+右侧单图目标工作流已实现逐槽目标图、方案确认、首图、自然语言改稿及按版本 AI 检查。
+使用方法、调用费用和兼容交付顺序见 [单图工作流说明](REFERENCE_WORKFLOW.md)；应用内帮助为
+`/help?page=image-set-workflow`。下文的旧整套策划与本地 overlay 操作保持原语义。
+
 ## 页面操作
 
 进入 `/product-images` 并验证共享登录。可以先填写商品信息，再上传原图及其他角度图，最多六张。
@@ -95,6 +99,7 @@ API、worker、publisher、scanner 必须使用同一数据库、存储、Redis 
 | `EXECUTION_QUEUE_NAME` | 套图队列使用其 `.image_sets` 后缀 |
 | `EXECUTION_REDIS_NAMESPACE` | 与其他运行环境隔离 |
 | `IMAGE_SET_MAX_ASSETS` | `6` |
+| `IMAGE_SET_REFERENCE_WORKFLOW_ENABLED` | 默认 `false`；控制新增单图目标工作流准入，关闭后保留已受理执行与历史 |
 | `IMAGE_SET_UPLOAD_MAX_PIXELS` | `80000000`；套图原图独立像素上限，最高8000万 |
 | `IMAGE_SET_INFO_MAX_LENGTH` | `16000`，七段信息总长度 |
 
