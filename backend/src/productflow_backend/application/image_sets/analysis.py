@@ -157,6 +157,7 @@ def has_uncertain_request(session: Session, root_id: str) -> bool:
             .join(ExecutionOperation, ExecutionOperation.id == ExecutionAttempt.operation_id)
             .where(
                 ExecutionOperation.image_set_id == root_id,
+                ExecutionOperation.image_set_workflow_task.is_(None),
                 ModelCall.outcome.in_(["pending", "unknown"]),
                 ModelCall.transport_kind == "real",
             )
@@ -227,6 +228,8 @@ def is_cancelled(session: Session, operation: ExecutionOperation) -> bool:
 
 
 def project_analysis(session: Session, operation: ExecutionOperation) -> None:
+    if operation.image_set_workflow_task:
+        return  # Per-slot task states never mutate root analysis/planning pointers or the shared draft.
     root = session.get(ImageSet, operation.image_set_id)
     for pointer in ("active_analysis_operation_id", "active_planning_operation_id"):
         if getattr(root, pointer) == operation.id and operation.state in {"succeeded", "failed", "cancelled"}:
@@ -340,14 +343,19 @@ def settle_analysis(
 ) -> None:
     try:
         with session.begin_nested():
-            if text_task_kind(operation.input_snapshot_json) == "planning":
+            if operation.image_set_workflow_task:
+                from productflow_backend.application.image_sets.workflow_results import materialize_workflow
+
+                materialize_workflow(session, operation, attempt, artifact, payload, late=late)
+            elif text_task_kind(operation.input_snapshot_json) == "planning":
                 from productflow_backend.application.image_sets.planning import materialize_planning
 
                 materialize_planning(session, operation, artifact, payload, late=late)
             else:
                 materialize_analysis(session, operation, artifact, payload, late=late)
     except (ValueError, KeyError, TypeError) as error:
-        invalid = ("invalid_image_set_plan" if operation.input_snapshot_json.get("text_task") == "planning"
+        invalid = ("invalid_image_set_workflow_result" if operation.image_set_workflow_task else
+                   "invalid_image_set_plan" if operation.input_snapshot_json.get("text_task") == "planning"
                    else "invalid_image_set_analysis")
         reason = str(error) if isinstance(error, AnalysisResponseFailure) else invalid
         stage.state = "failed"
@@ -371,5 +379,6 @@ def settle_analysis(
             attempt.initial_outcome = attempt.initial_outcome or "succeeded"
             attempt.resolved_outcome, attempt.terminal_at = "succeeded", utcnow()
         else:
-            append_event(session, "late_image_set_analysis", f"late-analysis:{operation.id}", operation_id=operation.id)
+            event = "late_image_set_workflow_result" if operation.image_set_workflow_task else "late_image_set_analysis"
+            append_event(session, event, f"late-analysis:{operation.id}", operation_id=operation.id)
     project_analysis(session, operation)

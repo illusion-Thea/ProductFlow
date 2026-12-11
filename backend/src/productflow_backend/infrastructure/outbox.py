@@ -8,6 +8,7 @@ from dramatiq.brokers.redis import RedisBroker
 from sqlalchemy import or_, select
 
 from productflow_backend.config import get_settings
+from productflow_backend.domain.image_set_workflow_execution import WORKFLOW_PROTOCOL, uses_workflow_protocol
 from productflow_backend.infrastructure.db.base import new_id, utcnow
 from productflow_backend.infrastructure.db.execution_models import (
     ExecutionAttempt,
@@ -78,7 +79,9 @@ def publish_one(*, source_kind: str | None = None) -> bool:
             settings.execution_environment_id,
             operation.release_id,
             event.schema_version,
-            attempt.id, event.id, "image-sets-v1" if source_kind == "image_set" else "m102-v1",
+            attempt.id, event.id, (WORKFLOW_PROTOCOL if source_kind == "image_set" and uses_workflow_protocol(
+                operation.image_set_workflow_task, operation.input_snapshot_json) else
+                                   "image-sets-v1" if source_kind == "image_set" else "m102-v1"),
         )
     try:
         broker = execution_broker("image_set") if source_kind == "image_set" else execution_broker()

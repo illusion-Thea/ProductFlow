@@ -1,8 +1,13 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Drawer, Flex, Modal, Tag, Tooltip, Typography, theme } from "antd";
 import { ArrowRight, Plus } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { useI18n } from "../lib/preferences";
+import { api } from "../lib/api";
+import { ReferenceWorkflowWorkspace } from "./product-image-set/workflow/ReferenceWorkflowWorkspace";
+import { useWorkflowContexts } from "./product-image-set/workflow/useWorkflowContexts";
+import { workflowT } from "./product-image-set/workflow/messages";
 import { ConfigurationPanel, InformationFields } from "./product-image-set/ConfigurationPanel";
 import { SizeDialog } from "./product-image-set/SizeDialog";
 import { PlanSlotWorkspace } from "./product-image-set/SlotWorkspace";
@@ -10,7 +15,7 @@ import type { PlanView } from "./product-image-set/planDraft";
 import { ResultsPanel } from "./product-image-set/ResultsPanel";
 import { AssociationDialog, EditDrawer, HistoryDrawer, type EditDraft } from "./product-image-set/ResultDrawers";
 import { createDemoResults } from "./product-image-set/demo";
-import { addDemoVersion, totalCount, updateFeedback,
+import { addDemoVersion, buildPlans, groupOf, totalCount, updateFeedback,
   type Group, type ResultItem } from "./product-image-set/model";
 import { ImageSetAccess } from "./product-image-set/ImageSetAccess";
 import { useImageSet } from "./product-image-set/useImageSet";
@@ -31,7 +36,17 @@ function ImageSetWorkbench() {
   const { token } = theme.useToken();
   const state = useImageSet();
   const planning = useImageSetPlans(state);
-  const generation = useImageSetGeneration(state);
+  const workflowCapabilities = useQuery({ queryKey: ["image-set-workflow-capabilities"], queryFn: api.getImageSetWorkflowCapabilities, retry: false });
+  const workflowContexts = useWorkflowContexts(state.id);
+  const workflowEnabled = workflowCapabilities.data?.reference_guided_enabled === true;
+  const [referenceMode, setReferenceMode] = useState(() => sessionStorage.getItem("productflow.image-set.workbench-mode") === "reference");
+  const generation = useImageSetGeneration(state, !referenceMode);
+  function chooseReferenceMode(enabled: boolean) {
+    setReferenceMode(enabled);
+    sessionStorage.setItem("productflow.image-set.workbench-mode", enabled ? "reference" : "planned");
+  }
+  const workflowEntry = workflowEnabled || Boolean(workflowContexts.rows.length)
+    ? <Button onClick={() => chooseReferenceMode(true)}>{workflowT("entry")}</Button> : undefined;
   const { draft, images, error, setError, changeDraft } = state;
   const disabled = state.busy || state.locked || !state.loaded;
   const [modal, modalContext] = Modal.useModal();
@@ -164,16 +179,25 @@ function ImageSetWorkbench() {
           </Tooltip>
         </div>
       </aside>
-      {demo ? <ResultsPanel demo={demo} items={results} hasImages={images.length > 0}
+      {referenceMode ? <ReferenceWorkflowWorkspace key={state.id ?? "draft"} enabled={workflowEnabled} contexts={workflowContexts}
+        activeGeneration={generation.activeStatus}
+        shared={{ id: state.id, revision: state.server?.draft_revision, initialImage: images[0]?.url, dirty: state.dirty,
+          blocked: disabled || state.dirty || state.conflict,
+          initialSlots: buildPlans(draft, {}).map((row) => ({ item_id: row.id, kind: row.kind, number: row.number,
+            width: draft.sizes[groupOf(row.kind)].width, height: draft.sizes[groupOf(row.kind)].height })) }}
+        preparation={{ busy: state.busy, blocked: state.locked || state.pending || state.conflict || !images.length || !state.loaded,
+          run: state.planActions.perform,
+          saveSharedInputs: async () => state.dirty || !state.server ? state.planActions.saveDraft() : state.server }}
+        onLegacy={() => chooseReferenceMode(false)} /> : demo ? <ResultsPanel demo={demo} items={results} hasImages={images.length > 0}
         onDemo={toggleDemo} onHistory={() => setHistoryOpen(true)} onAssociate={() => setAssociationOpen(true)}
         onEdit={setEditId} onVersion={selectVersion}
         onFeedback={(id, feedback) => setResults((current) => current.map((item) => item.id === id ? updateFeedback(item, feedback) : item))} />
         : planOpen || (!generation.loading && !generation.rounds.length) ? <PlanSlotWorkspace key={state.id ?? "draft"}
           state={state} planning={planning} canStart={generation.canStart} hasRound={Boolean(generation.rounds.length)}
           onGeneratePlan={() => void plan()} onHistory={() => setPlanHistoryOpen(true)} onReload={() => void reloadPlan()}
-          onConfirm={(plan) => void generateImages(plan)} onBack={() => setPlanOpen(false)} />
+          onConfirm={(plan) => void generateImages(plan)} onBack={() => setPlanOpen(false)} workflowEntry={workflowEntry} />
         : <GenerationPanel key={state.id ?? "draft"} state={state} generation={generation} onDemo={toggleDemo}
-          onNextDraft={() => setPlanOpen(true)} onPlanHistory={() => setPlanHistoryOpen(true)} />}
+          onNextDraft={() => setPlanOpen(true)} onPlanHistory={() => setPlanHistoryOpen(true)} workflowEntry={workflowEntry} />}
     </div>
     {sizeGroup && <SizeDialog group={sizeGroup} value={draft.sizes[sizeGroup]} onClose={() => setSizeGroup(null)}
       maxDimension={state.runtime?.image_generation_max_dimension} disabled={disabled}

@@ -572,6 +572,7 @@ from productflow_backend.infrastructure.db import (  # noqa: E402, F401
     image_set_generation_models,
     image_set_models,
     image_set_result_models,
+    image_set_workflow_models,
     mask_models,
     prototype_models,
 )

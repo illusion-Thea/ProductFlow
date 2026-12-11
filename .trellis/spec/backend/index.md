@@ -26,6 +26,7 @@ These files document the backend conventions that are actually present in this r
 | [Mask Editing](./mask-editing.md) | M1-03 normalized Alpha inputs, single-slot revisions and original-layer reuse | Filled |
 | [Image-Set Analysis](./image-set-analysis.md) | Independent flexible drafts, verified shared login, immutable evidence and cancellable analysis | Filled |
 | [Image-Set Generation](./image-set-generation.md) | Accepted rounds, image revisions, editable overlays, feedback/current selection and completed downloads | Filled |
+| [Image-Set Workflows](./image-set-workflows.md) | Per-slot reference workflows, immutable plans/reviews, image revisions and compatible execution | Filled |
 | [Image-Set Exports](./image-set-exports.md) | Immutable 800/1200 variants, local preparation, same-file preview/download and ZIP transfer evidence | Filled |
 
 ---

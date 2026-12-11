@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../../lib/api";
+import { imageSetIntentsChanged } from "../../lib/imageSetIntent";
+import { isWorkflowDraft, isWorkflowReference } from "../../lib/imageSetWorkflowContracts";
+import { retainWorkflowUpload } from "./workflow/recoveredUpload";
 import { executionErrorMessage } from "../../lib/executionErrors";
 import { compositionPointerKey, isCompositionDraft, isRevisionDraft, revisionPointerKey } from "../../lib/imageSetGenerationContracts";
 import { useI18n } from "../../lib/preferences";
@@ -11,8 +14,8 @@ import { resolveRetainedUpload, retainOtherUploads, uploadOneByOne, type Retaine
 
 interface Editor { id: string | null; draft: ImageSetDraft; baseVersion: number; dirty: boolean; loaded: boolean }
 const cacheKey = (id: string | null) => `productflow.image-set.draft:${id ?? "new"}`;
-function hasPendingWrite() {
-  try { return Boolean(api.pendingImageSetWrite()); }
+function hasPendingWrite(rootId?: string | null) {
+  try { return api.pendingImageSetWrites().some((row) => !rootId || !row.scope || row.scope.rootId === rootId || row.scope.rootId === "create"); }
   catch { return true; } // Keep writes blocked while a damaged receipt is unresolved.
 }
 function cachedEditor(id: string | null, record?: ImageSetDetail): Editor {
@@ -38,7 +41,7 @@ export function useImageSet() {
   const [editor, setEditor] = useState<Editor>(() => cachedEditor(id));
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [pending, setPending] = useState(hasPendingWrite);
+  const [pending, setPending] = useState(() => hasPendingWrite(id));
   const [recoveredId, setRecoveredId] = useState<string | null>(null);
   const [failedUpload, setFailedUpload] = useState<RetainedUpload | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -60,6 +63,14 @@ export function useImageSet() {
     : server?.active_analysis_operation_id || server?.active_planning_operation_id;
   const locked = Boolean(active);
   const conflict = Boolean(server && editor.loaded && editor.dirty && editor.baseVersion !== server.row_version);
+
+  useEffect(() => {
+    const refresh = () => setPending(hasPendingWrite(id));
+    refresh();
+    window.addEventListener(imageSetIntentsChanged, refresh);
+    window.addEventListener("storage", refresh);
+    return () => { window.removeEventListener(imageSetIntentsChanged, refresh); window.removeEventListener("storage", refresh); };
+  }, [id]);
 
   useEffect(() => {
     if (routeId.current !== id) { routeId.current = id; setEditor(cachedEditor(id, server)); return; }
@@ -96,7 +107,7 @@ export function useImageSet() {
       }
       if (failure instanceof ApiError && failure.status === 401) void queryClient.invalidateQueries({ queryKey: ["verified-session"] });
     },
-    onSettled: () => { setPending(hasPendingWrite()); inFlight.current = false; },
+    onSettled: () => { setPending(hasPendingWrite(id)); inFlight.current = false; },
   });
 
   function perform(work: () => Promise<void>) {
@@ -192,13 +203,20 @@ export function useImageSet() {
   }
   function resolveWrite() {
     perform(async () => {
-      const intent = api.pendingImageSetWrite();
-      const outcome = await api.resolveImageSetWrite();
+      const intent = api.pendingImageSetWrites().find((row) => !row.scope || !id || row.scope.rootId === id || row.scope.rootId === "create");
+      if (!intent) return;
+      const outcome = await api.resolveImageSetWrite(intent.key);
       if (outcome.status === "committed" && outcome.response) {
         const record = outcome.response;
         const revisionDraft = isRevisionDraft(record) ? record : "draft" in record && isRevisionDraft(record.draft) ? record.draft : null;
         const compositionDraft = isCompositionDraft(record) ? record : "draft" in record && isCompositionDraft(record.draft) ? record.draft : null;
-        if ("assets" in record && "draft" in record) {
+        if (intent.scope && isWorkflowReference(record, intent.scope.rootId, intent.environment)) {
+          retainWorkflowUpload(record, intent.scope);
+          queryClient.setQueryData(["image-set-reference", record.set_id, record.id], record);
+        } else if (intent.scope?.contextId && intent.scope.itemId
+          && isWorkflowDraft(record, intent.scope.rootId, intent.scope.contextId, intent.scope.itemId, intent.environment)) {
+          void queryClient.invalidateQueries({ queryKey: ["image-set-slot-draft", record.set_id, record.context_id, record.item_id] });
+        } else if ("assets" in record && "draft" in record) {
           const cached = queryClient.getQueryData<ImageSetDetail>(["image-set", record.id]);
           const current = cached && cached.row_version > record.row_version ? cached : record;
           queryClient.setQueryData(["image-set", record.id], current);
@@ -227,6 +245,9 @@ export function useImageSet() {
       }
       const rootId = intent?.route.split(":")[1];
       if (rootId && rootId !== "create") {
+        for (const key of ["image-set-workflow-contexts", "image-set-workflow-status", "image-set-slot-draft", "image-set-slot-prompts"]) {
+          void queryClient.invalidateQueries({ queryKey: [key, rootId] });
+        }
         for (const key of ["image-set-generations", "image-set-generation", "image-set-generation-status", "image-set-composites", "image-set-composition",
           "image-set-active-generation", "image-set-composite", "image-set-feedback-history", "image-set-selection-history", "image-set-revision"]) {
           void queryClient.invalidateQueries({ queryKey: [key, rootId] });

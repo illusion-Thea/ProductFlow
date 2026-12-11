@@ -32,6 +32,7 @@ not expand this scope.
 | [Image-Set Analysis](./image-set-analysis.md) | Saved drafts, seven-section autofill, cancellation and uncertain-write recovery | Filled |
 | [Image-Set Generation](./image-set-generation.md) | Round progress, revisions, editable overlays, feedback/current selection and same-file downloads | Filled |
 | [Image-Set Exports](./image-set-exports.md) | Copy/prompt inspector, independent delivery choices, actual-size previews and PNG/ZIP downloads | Filled |
+| [Image-Set Workflows](./image-set-workflows.md) | Four-step sidebar, scoped receipts, version selection, revisions and explicit reviews | Filled |
 
 ---
 

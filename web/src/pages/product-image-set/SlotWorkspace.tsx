@@ -48,10 +48,11 @@ export function SlotEditor({ title, index, count, copy, prompt, disabled, readOn
 }
 
 export function PlanSlotWorkspace({ state, planning, canStart, hasRound, onGeneratePlan, onHistory, onReload,
-  onConfirm, onBack }: {
+  onConfirm, onBack, workflowEntry }: {
   state: ReturnType<typeof useImageSet>; planning: ReturnType<typeof useImageSetPlans>; canStart: boolean; hasRound: boolean;
   onGeneratePlan: () => void; onHistory: () => void; onReload: () => void;
   onConfirm: (plan: PlanView) => void; onBack: () => void;
+  workflowEntry?: ReactNode;
 }) {
   const { t } = useI18n();
   const [selected, setSelected] = useState<string | null>(null);
@@ -62,6 +63,7 @@ export function PlanSlotWorkspace({ state, planning, canStart, hasRound, onGener
   const current = plans[index];
   return <ImageWorkbench count={plans.length} toolbar={<>
         <Tag>{t("sets.workspace.draft")}</Tag><Flex gap="small" wrap className="set-workbench-end">
+          {workflowEntry}
           <Button onClick={onGeneratePlan} disabled={planning.blocked || !state.images.length} loading={state.busy}>{t(planning.version ? "sets.replan" : "sets.plan")}</Button>
           <Button icon={<Layers size={16} aria-hidden />} onClick={onHistory} disabled={!state.id}>{t("sets.workspace.versions")}</Button>
           {hasRound && <Button onClick={onBack}>{t("sets.slot.back")}</Button>}

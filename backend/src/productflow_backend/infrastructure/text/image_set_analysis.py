@@ -90,9 +90,15 @@ def read_analysis_images(snapshot: dict[str, Any]) -> list[bytes]:
 
 
 class ImageSetAnalysisTransport:
+    @staticmethod
+    def task_configuration(snapshot: dict) -> tuple[str, str, str]:
+        kind = text_task_kind(snapshot)
+        return (kind, "planning_instructions", "image_set_plan_v1") if kind == "planning" else (
+            kind, "analysis_instructions", "product_analysis_v1",
+        )
+
     def __init__(self, snapshot: dict[str, Any]) -> None:
-        self.text_task = text_task_kind(snapshot)
-        self.instructions_key = "planning_instructions" if self.text_task == "planning" else "analysis_instructions"
+        self.text_task, self.instructions_key, self.schema_name = self.task_configuration(snapshot)
         self.snapshot_hash = canonical_hash(snapshot)
         self.provider = snapshot["provider"]
         self.images = read_analysis_images(snapshot)
@@ -106,6 +112,29 @@ class ImageSetAnalysisTransport:
                 raise ExecutionConflict("真实套图分析尚未启用，当前实例仅允许模拟请求")
             self.api_key = resolve_analysis_credentials(self.provider)
 
+    def request_data(self, snapshot: dict) -> dict:
+        data = {
+            "existing_info_provenance": snapshot.get("info_provenance", {}),
+            "platform": snapshot["platform"],
+            "content_language": snapshot["language"],
+            "images": [
+                {"asset_id": asset["id"], "role": "original" if i == 0 else "angle"}
+                for i, asset in enumerate(snapshot["assets"])
+            ],
+        }
+        if "product_info_text" in snapshot:
+            data.update(product_info_text=snapshot["product_info_text"],
+                        user_supplementary_input=snapshot.get("user_supplementary_input", ""))
+            if "info_max_length" in snapshot:
+                data["info_max_length"] = snapshot["info_max_length"]
+        else:
+            data["existing_info"] = snapshot["info"]
+        if "creative_context" in snapshot:
+            data["creative_context"] = snapshot["creative_context"]
+        if self.text_task == "planning":
+            data.update(positions=snapshot["positions"], existing_plan=snapshot["existing_plan"])
+        return data
+
     def send(self, permit: DispatchPermit) -> TransportResult:
         from productflow_backend.application.execution.dispatch import transport_permit_is_current
 
@@ -116,34 +145,15 @@ class ImageSetAnalysisTransport:
             if not transport_permit_is_current(permit):
                 raise UnknownProviderOutcome("analysis_dispatch_cancelled_or_expired")
             return self.mock_result(permit)
-        data = {
-            "existing_info_provenance": permit.snapshot.get("info_provenance", {}),
-            "platform": permit.snapshot["platform"],
-            "content_language": permit.snapshot["language"],
-            "images": [
-                {"asset_id": asset["id"], "role": "original" if i == 0 else "angle"}
-                for i, asset in enumerate(permit.snapshot["assets"])
-            ],
-        }
-        if "product_info_text" in permit.snapshot:
-            data.update(product_info_text=permit.snapshot["product_info_text"],
-                        user_supplementary_input=permit.snapshot.get("user_supplementary_input", ""))
-            if "info_max_length" in permit.snapshot:
-                data["info_max_length"] = permit.snapshot["info_max_length"]
-        else:
-            data["existing_info"] = permit.snapshot["info"]
-        if "creative_context" in permit.snapshot:
-            data["creative_context"] = permit.snapshot["creative_context"]
-        if self.text_task == "planning":
-            data.update(positions=permit.snapshot["positions"], existing_plan=permit.snapshot["existing_plan"])
+        data = self.request_data(permit.snapshot)
         content = [{"type": "input_text", "text": json.dumps(data, ensure_ascii=False)}]
         content.extend(
             {
                 "type": "input_image",
-                "image_url": "data:image/png;base64," + base64.b64encode(blob).decode(),
+                "image_url": f"data:{asset.get('mime_type', 'image/png')};base64," + base64.b64encode(blob).decode(),
                 "detail": "auto",
             }
-            for blob in self.images
+            for asset, blob in zip(permit.snapshot["assets"], self.images, strict=True)
         )
         with (
             single_request_http_client() as http_client,
@@ -165,7 +175,7 @@ class ImageSetAnalysisTransport:
                     text={"format": {"type": "text"}} if permit.snapshot.get("response_format") == "text" else {
                         "format": {
                             "type": "json_schema",
-                            "name": "image_set_plan_v1" if self.text_task == "planning" else "product_analysis_v1",
+                            "name": self.schema_name,
                             "strict": True,
                             "schema": permit.snapshot["response_schema"],
                         }
