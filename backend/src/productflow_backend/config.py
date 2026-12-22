@@ -129,6 +129,7 @@ class Settings(BaseSettings):
     prototype_execution_enabled: bool = False
     execution_stub_only: bool = True
     image_set_execution_enabled: bool = False
+    image_set_reference_workflow_enabled: bool = False
     image_set_real_request_limit: int = Field(default=0, ge=0)
     image_set_analysis_timeout_seconds: int = Field(default=180, ge=1, le=600)
     image_set_generation_timeout_seconds: int = Field(default=180, ge=1, le=600)

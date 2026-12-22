@@ -29,7 +29,7 @@ from productflow_backend.infrastructure.storage import LocalStorage
 def generation_summary(row) -> dict:
     return {key: getattr(row, key) for key in (
         "id", "image_set_id", "plan_version_id", "language", "created_at", "state", "row_version", "status_version",
-        "kind", "source_composite_id", "confirmation_mode",
+        "kind", "source_composite_id", "confirmation_mode", "workflow_mode", "context_id",
     )} | {"cancel_requested": row.cancel_requested_at is not None}
 
 
@@ -92,7 +92,8 @@ def composite_response(session: Session, row: CompositeVersion) -> dict:
     return {
         "id": row.id, "item_id": row.image_set_item_id, "generation_id": row.image_set_generation_id,
         "generation_item_id": row.image_set_generation_item_id, "version_no": row.version_no,
-        "created_at": row.created_at, "render_mode": row.render_mode,
+        "created_at": row.created_at, "render_mode": row.render_mode, "parent_composite_id": row.parent_composite_id,
+        "context_id": get_generation(session, row.image_set_id, row.image_set_generation_id).context_id,
         "copy": snapshot["copy"] if native else text.source_copy_json["content"]["text"],
         "layout": None if native else layout.resolved_params_json,
         "language": snapshot["language"] if native else next(

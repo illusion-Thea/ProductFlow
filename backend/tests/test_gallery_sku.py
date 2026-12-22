@@ -157,7 +157,7 @@ def test_gallery_sku_migration_preserves_historical_rows(configured_env, tmp_pat
     command.upgrade(config, "20261203_0044")
     assert sa.inspect(engine).has_table("image_set_export_variants")
     assert "sku" not in {column["name"] for column in sa.inspect(engine).get_columns("image_gallery_entries")}
-    command.upgrade(config, "head")
+    command.upgrade(config, "20261204_0045")
     table = sa.Table("image_gallery_entries", sa.MetaData(), autoload_with=engine)
     with engine.connect() as connection:
         after = dict(connection.execute(sa.select(table)).mappings().one())

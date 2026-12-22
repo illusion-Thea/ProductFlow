@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from productflow_backend.application.execution.dispatch import cancelled
 from productflow_backend.application.execution.ports import DispatchPermit, TransportResult
 from productflow_backend.config import get_settings
+from productflow_backend.domain.image_set_workflow_execution import ARTIFACTS
 from productflow_backend.domain.model_execution import canonical_hash, expired
 from productflow_backend.infrastructure.db.base import new_id, utcnow
 from productflow_backend.infrastructure.db.execution_models import (
@@ -373,6 +374,7 @@ def execute_local(stage_id: str, generation: int) -> None:
                 stage_id=stage.id,
                 artifact_index=1,
                 asset_kind=receipt_data.get("asset_kind", "base_image") if receipt_data else (
+                    ARTIFACTS[operation.image_set_workflow_task] if operation.image_set_workflow_task else
                     "provider_text" if mime_type == "application/json" else (
                         "native_image" if native else "base_image")
                 ),

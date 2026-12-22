@@ -15,6 +15,7 @@ from productflow_backend.application.execution.recovery import scan_deadlines
 from productflow_backend.application.execution.result_store import execute_local
 from productflow_backend.application.image_sets.analysis import require_execution_enabled
 from productflow_backend.config import get_settings
+from productflow_backend.domain.image_set_workflow_execution import WORKFLOW_PROTOCOL, uses_workflow_protocol
 from productflow_backend.infrastructure.background_loop import run_polling_loop
 from productflow_backend.infrastructure.db.execution_models import (
     ExecutionAttempt,
@@ -40,14 +41,15 @@ def execute(
     require_execution_enabled()
     if (
         schema_version != 1
-        or protocol_version != "image-sets-v1"
+        or protocol_version not in {"image-sets-v1", WORKFLOW_PROTOCOL}
         or environment_id != settings.execution_environment_id
         or release_id != settings.execution_release_id
     ):
         return
     with get_session_factory()() as session:
-        kind = session.scalar(
-            select(ExecutionStage.kind)
+        record = session.execute(
+            select(ExecutionStage.kind, ExecutionOperation.image_set_workflow_task,
+                   ExecutionOperation.input_snapshot_json)
             .join(OutboxEvent)
             .join(
                 ExecutionAttempt,
@@ -62,7 +64,16 @@ def execute(
                 OutboxEvent.id == event_id,
                 OutboxEvent.schedule_generation == generation,
             )
-        )
+        ).first()
+    if record is None:
+        return
+    kind, task, snapshot = record
+    if protocol_version == WORKFLOW_PROTOCOL and not uses_workflow_protocol(task, snapshot):
+        return
+    if protocol_version == "image-sets-v1" and task is not None:
+        return
+    # S6-S9 already queued reference images with image-sets-v1. Continue those accepted stages;
+    # new publication (including scanner redelivery) uses WORKFLOW_PROTOCOL for every reference stage.
     if kind == "local_store":
         execute_local(stage_id, generation)
     elif kind == "local_compose":

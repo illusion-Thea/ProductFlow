@@ -91,7 +91,7 @@ def test_limits_orientation_and_result_size_are_not_silently_fixed():
         compare_result(base, mask, encoded(Image.new("RGB", (200, 400))))
 
 
-def test_request_rejects_ambiguous_selection_and_nonfinite_coordinates():
+def test_request_rejects_ambiguous_selection_and_nonfinite_coordinates(configured_env):
     from pydantic import ValidationError
 
     request = {"expected_row_version": 1, "parent_composite_id": "p", "base_artifact_id": "b", "prompt": "edit",

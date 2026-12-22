@@ -26,6 +26,10 @@ logger = logging.getLogger(__name__)
 
 
 def cancelled(session, operation: ExecutionOperation) -> bool:
+    if operation.image_set_workflow_task:
+        from productflow_backend.application.image_sets.analysis import is_cancelled
+
+        return is_cancelled(session, operation)
     if operation.image_set_generation_id:
         from productflow_backend.application.image_sets.generation_execution import generation_cancelled
 
@@ -246,9 +250,11 @@ def execute_stage(
     if image_set_snapshot is not None and transport is None:
         from productflow_backend.infrastructure.image.image_set_provider import ImageSetImageTransport
         from productflow_backend.infrastructure.text.image_set_analysis import ImageSetAnalysisTransport
+        from productflow_backend.infrastructure.text.image_set_workflow import ImageSetWorkflowTransport
 
         try:
-            transport = (ImageSetAnalysisTransport if operation.kind == "text"
+            transport = (ImageSetWorkflowTransport if operation.image_set_workflow_task else
+                         ImageSetAnalysisTransport if operation.kind == "text"
                          else ImageSetImageTransport)(image_set_snapshot)
         except (ValueError, RuntimeError, OSError):
             with get_session_factory()() as session, session.begin():

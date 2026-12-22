@@ -58,6 +58,8 @@ class ImageOperationResponse(Contract):
 
 
 class CompositeResponse(Contract):
+    parent_composite_id: str | None = None
+    context_id: str | None = None
     model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
     id: str
     item_id: str
@@ -107,7 +109,9 @@ class GenerationItemResponse(Contract):
 class GenerationSummary(Contract):
     id: str
     image_set_id: str
-    plan_version_id: str
+    plan_version_id: str | None
+    workflow_mode: Literal["planned", "reference_guided"] = "planned"
+    context_id: str | None = None
     language: ImageSetLanguage
     created_at: datetime
     state: Literal["active", "finished", "cancelled"]

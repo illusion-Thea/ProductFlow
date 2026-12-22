@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isImageSetWriteResponse } from "./imageSetIntent";
+import { beginImageSetIntent, isImageSetIntentResponse, isImageSetWriteResponse, readImageSetIntents } from "./imageSetIntent";
 import type { ImageSetComposite, ImageSetRevisionDraft, ImageSetSelection } from "./imageSetGenerationTypes";
 import { manualLayout } from "../pages/product-image-set/overlayLayout";
 
@@ -61,4 +61,29 @@ describe("image-set result write receipts", () => {
     expect(isImageSetWriteResponse(selection, "image_sets:root:generations:other:items:position:selection")).toBe(false);
     expect(isImageSetWriteResponse(selection, "image_sets:root:generations:round:items:other:selection")).toBe(false);
   });
+});
+
+
+it("verifies the exact scoped revision version, selected candidate and preflight hash before clearing receipts", async () => {
+  const id = (n: number) => `${String(n).padStart(8, "0")}-1111-4111-8111-111111111111`;
+  const scoped = { ...draft, id: id(1), image_set_id: id(2), context_id: id(3), item_id: id(4), row_version: 5,
+    selected_prompt_version_id: id(5) };
+  const scope = { rootId: id(2), contextId: id(3), itemId: id(4), group: "preparation" as const };
+  const storage = () => { const values = new Map<string, string>(); return {
+    getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); },
+  }; };
+  const store = storage();
+  const selected = await beginImageSetIntent(store, "a".repeat(64), `image_sets:${id(2)}:image-revisions:${id(1)}:prompt-selection`,
+    { expected_draft_version: 4, prompt_version_id: id(5) }, scope);
+  expect(readImageSetIntents(store)[0]).toEqual(selected);
+  expect(isImageSetIntentResponse(scoped, selected)).toBe(true);
+  for (const patch of [{ row_version: 6 }, { selected_prompt_version_id: id(6) }, { context_id: id(6) }, { item_id: id(6) }])
+    expect(isImageSetIntentResponse({ ...scoped, ...patch }, selected)).toBe(false);
+  const accepted = await beginImageSetIntent(storage(), "a".repeat(64), `image_sets:${id(2)}:image-revisions:${id(1)}:confirm`,
+    { expected_draft_version: 5, input_sha256: "b".repeat(64) }, { ...scope, group: "image" });
+  const result = { operation_id: id(7), generation_id: "round", draft: { ...scoped, row_version: 6,
+    accepted_operation_id: id(7), input_sha256: "b".repeat(64) } };
+  expect(isImageSetIntentResponse(result, accepted)).toBe(true);
+  expect(isImageSetIntentResponse({ ...result, draft: { ...result.draft, input_sha256: "c".repeat(64) } }, accepted)).toBe(false);
 });

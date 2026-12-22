@@ -1,0 +1,14 @@
+{
+  "version": "reference_rebuild_v1",
+  "source_skill_version": "1.3.0",
+  "source_files": {
+    "SKILL.md": "93cc5aa0dc6fe9da31001da6cb7619f70fbac7c9cae9d54fb67e1c67b229e485",
+    "references/generation-preflight.md": "00351d9c0837e1b4375f79ee39631473d25535e2e928bb4e2c2c1dde5c480344",
+    "references/runtime-adapters.md": "cf3f2e2ecc22f4a5b042efee7657f9b43c05e55f83c3ca0d0d9ec7c03bc986e2"
+  },
+  "files": {
+    "rebuild.md": "8f10f58cd33d39fdcf9e9b4ba2e5c840a6cb4a28f40c65c2110eea42c47e4aed",
+    "preflight.md": "79d849be75ba501b0e42922c1ea2c546cc4898f89fd0f11c41d463f983f20eb9",
+    "examples.json": "66035001b12c0219a1b5f20c2cdcb5f5a82efe0d622713baae8cfcab8ce12a5c"
+  }
+}

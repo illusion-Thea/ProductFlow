@@ -104,6 +104,23 @@ def has_blocking_item_operation(session: Session, operation: ExecutionOperation)
     Closed unknown ancestors and explicitly acknowledged image-set revision inputs
     are exempt. A newer or open unknown still requires its own decision.
     """
+    if operation.image_set_workflow_task:
+        from productflow_backend.domain.image_set_workflow_execution import (
+            BLOCKING_STATES,
+            PREPARATION_TASKS,
+            blocks_workflow_submission,
+        )
+
+        scope = (ExecutionOperation.image_set_review_composite_id == operation.image_set_review_composite_id
+                 if operation.image_set_workflow_task == "result_review" else
+                 (ExecutionOperation.image_set_workflow_task.in_(PREPARATION_TASKS)
+                  & (ExecutionOperation.image_set_context_id == operation.image_set_context_id)
+                  & (ExecutionOperation.image_set_item_id == operation.image_set_item_id)))
+        states = session.execute(select(ExecutionOperation.state, ExecutionOperation.wait_closed_at).where(
+            scope, ExecutionOperation.id != operation.id, ExecutionOperation.state.in_(BLOCKING_STATES),
+        ))
+        acknowledge = operation.authorization_snapshot_json.get("acknowledge_possible_duplicate_charge", False)
+        return any(blocks_workflow_submission(state, closed is not None, acknowledge) for state, closed in states)
     if not operation.item_id and not operation.image_set_item_id:
         return False
     ancestors = (
@@ -124,6 +141,8 @@ def has_blocking_item_operation(session: Session, operation: ExecutionOperation)
             (ExecutionOperation.image_set_item_id == operation.image_set_item_id if operation.image_set_item_id
              else ExecutionOperation.item_id == operation.item_id),
             ExecutionOperation.id != operation.id,
+            # Slot preparation and exact-version reviews have their own admission scope.
+            ExecutionOperation.image_set_workflow_task.is_(None),
             ExecutionOperation.state.in_(
                 ["queued", "running", "unknown", "awaiting_local_decision", "dispatch_blocked"]
             ),

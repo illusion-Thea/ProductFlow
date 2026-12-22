@@ -292,6 +292,7 @@ def act_on_image(
 def list_composites(
     image_set_id: UUID,
     item_id: UUID,
+    context_id: UUID | None = Query(default=None),
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
     session: Session = Depends(get_session),
@@ -300,10 +301,12 @@ def list_composites(
     return [
         composite_response(session, row)
         for row in session.scalars(
-            select(CompositeVersion)
+            select(CompositeVersion).join(
+                ImageSetGeneration, ImageSetGeneration.id == CompositeVersion.image_set_generation_id)
             .where(
                 CompositeVersion.image_set_id == str(image_set_id),
                 CompositeVersion.image_set_item_id == str(item_id),
+                *([ImageSetGeneration.context_id == str(context_id)] if context_id else []),
             )
             .order_by(CompositeVersion.version_no.desc())
             .offset(offset)

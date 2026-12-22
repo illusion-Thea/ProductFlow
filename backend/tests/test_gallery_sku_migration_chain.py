@@ -32,7 +32,9 @@ def test_revision_ids_are_unique_and_export_precedes_sku():
                 assert revision not in revisions, f"Duplicate revision {revision}: {revisions.get(revision)}, {path}"
                 revisions[revision] = path
     scripts = ScriptDirectory.from_config(migration_config())
-    assert scripts.get_heads() == ["20261204_0045"]
+    assert scripts.get_heads() == ["20261211_0047"]
+    assert scripts.get_revision("20261211_0047").down_revision == "20261210_0046"
+    assert scripts.get_revision("20261210_0046").down_revision == "20261204_0045"
     assert scripts.get_revision("20261204_0045").down_revision == "20261203_0044"
     assert scripts.get_revision("20261203_0044").down_revision == "20261203_0043"
     assert scripts.get_revision("20261203_0044").path.endswith("20261203_0044_image_set_exports.py")
@@ -50,6 +52,8 @@ def test_legacy_sku_only_0044_is_rejected_without_changing_data(configured_env, 
     shutil.copytree(BACKEND / "alembic", legacy, ignore=shutil.ignore_patterns("__pycache__"))
     (legacy / "versions/20261203_0044_image_set_exports.py").unlink()
     (legacy / "versions/20261204_0045_gallery_sku.py").unlink()
+    (legacy / "versions/20261210_0046_image_set_workflows.py").unlink()
+    (legacy / "versions/20261211_0047_image_set_revision_binding.py").unlink()
     (legacy / "versions/20261203_0044_gallery_sku.py").write_text('''
 import sqlalchemy as sa
 from alembic import op

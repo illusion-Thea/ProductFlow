@@ -29,13 +29,51 @@ class ExecutionOperation(Base, Record):
     __table_args__ = (
         CheckConstraint(
             "(source_kind != 'image_set' AND image_set_item_id IS NULL AND image_set_generation_id IS NULL "
+            "AND image_set_generation_item_id IS NULL AND image_set_workflow_task IS NULL "
+            "AND image_set_context_id IS NULL AND image_set_slot_draft_id IS NULL "
+            "AND image_set_revision_draft_id IS NULL AND image_set_review_composite_id IS NULL) OR "
+            "(source_kind='image_set' AND ("
+            "((kind='text' AND image_set_item_id IS NULL AND image_set_generation_id IS NULL "
             "AND image_set_generation_item_id IS NULL) OR "
-            "(source_kind = 'image_set' AND ((kind = 'text' AND image_set_item_id IS NULL "
-            "AND image_set_generation_id IS NULL AND image_set_generation_item_id IS NULL) OR "
             "(kind IN ('image','local_composition') AND image_set_item_id IS NOT NULL "
-            "AND image_set_generation_id IS NOT NULL AND image_set_generation_item_id IS NOT NULL)))",
+            "AND image_set_generation_id IS NOT NULL AND image_set_generation_item_id IS NOT NULL)) "
+            "AND image_set_workflow_task IS NULL AND image_set_context_id IS NULL "
+            "AND image_set_slot_draft_id IS NULL AND image_set_revision_draft_id IS NULL "
+            "AND image_set_review_composite_id IS NULL OR "
+            "(kind='text' AND purpose='text' AND image_set_item_id IS NOT NULL AND image_set_context_id IS NOT NULL "
+            "AND image_set_generation_id IS NULL AND image_set_generation_item_id IS NULL "
+            "AND image_set_workflow_task IS NOT NULL AND ("
+            "(image_set_workflow_task='reference_analysis' AND image_set_slot_draft_id IS NOT NULL "
+            "AND image_set_revision_draft_id IS NULL AND image_set_review_composite_id IS NULL) OR "
+            "(image_set_workflow_task='prompt_rewrite' AND image_set_slot_draft_id IS NOT NULL "
+            "AND image_set_revision_draft_id IS NOT NULL AND image_set_review_composite_id IS NULL) OR "
+            "(image_set_workflow_task='result_review' AND image_set_slot_draft_id IS NULL "
+            "AND image_set_revision_draft_id IS NULL AND image_set_review_composite_id IS NOT NULL)))))",
             name="ck_image_set_operation_position",
         ),
+        ForeignKeyConstraint(["image_set_context_id", "image_set_id"],
+                             ["image_set_workflow_contexts.id", "image_set_workflow_contexts.image_set_id"],
+                             name="fk_operation_workflow_context", ondelete="RESTRICT", use_alter=True),
+        ForeignKeyConstraint(["image_set_item_id", "image_set_id"],
+                             ["image_set_items.id", "image_set_items.image_set_id"],
+                             name="fk_operation_workflow_item", ondelete="RESTRICT"),
+        ForeignKeyConstraint(
+            ["image_set_slot_draft_id", "image_set_context_id", "image_set_id", "image_set_item_id"],
+                             [f"image_set_slot_drafts.{c}" for c in ("id", "context_id", "image_set_id", "item_id")],
+                             name="fk_operation_workflow_draft", ondelete="RESTRICT", use_alter=True),
+        ForeignKeyConstraint(
+            ["image_set_revision_draft_id", "image_set_context_id", "image_set_id", "image_set_item_id"],
+                             [f"image_set_image_revision_drafts.{c}" for c in
+                              ("id", "context_id", "image_set_id", "image_set_item_id")],
+                             name="fk_operation_workflow_revision", ondelete="RESTRICT", use_alter=True),
+        Index("uq_is_slot_active_preparation", "image_set_context_id", "image_set_item_id", unique=True,
+              postgresql_where=text("state IN ('queued','running') "
+                                    "AND image_set_workflow_task IN ('reference_analysis','prompt_rewrite')"),
+              sqlite_where=text("state IN ('queued','running') "
+                                "AND image_set_workflow_task IN ('reference_analysis','prompt_rewrite')")),
+        Index("uq_is_composite_active_review", "image_set_review_composite_id", unique=True,
+              postgresql_where=text("state IN ('queued','running') AND image_set_workflow_task='result_review'"),
+              sqlite_where=text("state IN ('queued','running') AND image_set_workflow_task='result_review'")),
         ForeignKeyConstraint(
             ["image_set_generation_item_id", "image_set_id", "image_set_item_id", "image_set_generation_id"],
             ["image_set_generation_items.id", "image_set_generation_items.image_set_id",
@@ -63,8 +101,8 @@ class ExecutionOperation(Base, Record):
         CheckConstraint("purpose != 'initial' OR item_id IS NOT NULL OR image_set_generation_item_id IS NOT NULL",
                         name="ck_initial_item"),
         Index("uq_image_set_item_active_operation", "image_set_item_id", unique=True,
-              postgresql_where=text("state IN ('queued','running') AND image_set_item_id IS NOT NULL"),
-              sqlite_where=text("state IN ('queued','running') AND image_set_item_id IS NOT NULL")),
+              postgresql_where=text("state IN ('queued','running') AND kind IN ('image','local_composition')"),
+              sqlite_where=text("state IN ('queued','running') AND kind IN ('image','local_composition')")),
         Index("uq_image_set_item_initial_operation", "image_set_generation_item_id", unique=True,
               postgresql_where=text("purpose = 'initial'"), sqlite_where=text("purpose = 'initial'")),
         Index(
@@ -83,8 +121,9 @@ class ExecutionOperation(Base, Record):
         ),
         Index(
             "uq_image_set_active_analysis", "image_set_id", unique=True,
-            postgresql_where=text("kind = 'text' AND state IN ('queued','running')"),
-            sqlite_where=text("kind = 'text' AND state IN ('queued','running')"),
+            postgresql_where=text("kind = 'text' AND image_set_workflow_task IS NULL "
+                                  "AND state IN ('queued','running')"),
+            sqlite_where=text("kind = 'text' AND image_set_workflow_task IS NULL AND state IN ('queued','running')"),
         ),
         Index(
             "uq_task_active_text",
@@ -97,6 +136,13 @@ class ExecutionOperation(Base, Record):
     kind: Mapped[str] = mapped_column(String(32))
     purpose: Mapped[str] = mapped_column(String(24))
     source_kind: Mapped[str] = mapped_column(String(24))
+    image_set_workflow_task: Mapped[str | None] = mapped_column(String(32))
+    image_set_context_id: Mapped[str | None] = mapped_column(String(36))
+    image_set_slot_draft_id: Mapped[str | None] = mapped_column(String(36))
+    image_set_revision_draft_id: Mapped[str | None] = mapped_column(String(36))
+    image_set_review_composite_id: Mapped[str | None] = mapped_column(
+        ForeignKey("composite_versions.id", ondelete="RESTRICT", use_alter=True, name="fk_operation_review_composite"),
+    )
     image_set_item_id: Mapped[str | None] = mapped_column(String(36))
     image_set_generation_id: Mapped[str | None] = mapped_column(String(36), index=True)
     image_set_generation_item_id: Mapped[str | None] = mapped_column(String(36))

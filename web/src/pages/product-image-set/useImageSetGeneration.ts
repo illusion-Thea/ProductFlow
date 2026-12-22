@@ -5,7 +5,7 @@ import type { ImageSetDetail, ImageSetGeneration, ImageSetGenerationAction, Imag
 import { generationArtifactsChanged, mergeGenerationStatus, roundNeedsPolling } from "./generationState";
 import type { useImageSet } from "./useImageSet";
 
-export function useImageSetGeneration(state: ReturnType<typeof useImageSet>) {
+export function useImageSetGeneration(state: ReturnType<typeof useImageSet>, showDetails = true) {
   const queryClient = useQueryClient();
   const id = state.id;
   const [selections, setSelections] = useState<Record<string, string>>({});
@@ -23,20 +23,20 @@ export function useImageSetGeneration(state: ReturnType<typeof useImageSet>) {
   const roundId = id ? selections[id] ?? latestId : undefined;
   const query = useQuery({ queryKey: ["image-set-generation", id, roundId], retry: false,
     refetchOnWindowFocus: true,
-    enabled: Boolean(id && roundId), queryFn: () => api.getImageSetGeneration(id!, roundId!) });
+    enabled: Boolean(showDetails && id && roundId), queryFn: () => api.getImageSetGeneration(id!, roundId!) });
   const status = useQuery({ queryKey: ["image-set-generation-status", id, roundId], retry: false, refetchOnWindowFocus: true,
-    enabled: Boolean(id && roundId && active.data?.id !== roundId), queryFn: () => api.getImageSetGenerationStatus(id!, roundId!),
+    enabled: Boolean(showDetails && id && roundId && active.data?.id !== roundId), queryFn: () => api.getImageSetGenerationStatus(id!, roundId!),
     refetchInterval: (entry) => entry.state.error ? false : roundNeedsPolling(entry.state.data) ? 1500 : false });
   const progress = active.data && active.data.id === roundId ? active.data : status.data;
   const lastRefresh = useRef("");
   useEffect(() => {
-    if (!generationArtifactsChanged(query.data, progress)) return;
+    if (!showDetails || !generationArtifactsChanged(query.data, progress)) return;
     const key = `${id}:${roundId}:${progress?.status_version}`;
     if (lastRefresh.current === key) return;
     lastRefresh.current = key;
     void queryClient.invalidateQueries({ queryKey: ["image-set-generation", id, roundId] });
     void queryClient.invalidateQueries({ queryKey: ["image-set-composites", id] });
-  }, [id, roundId, query.data, progress, queryClient]);
+  }, [id, roundId, query.data, progress, queryClient, showDetails]);
   const activeIdentity = active.data?.id ?? null;
   const observedActive = useRef<string | null>(null);
   useEffect(() => {
@@ -64,7 +64,7 @@ export function useImageSetGeneration(state: ReturnType<typeof useImageSet>) {
   }
   const round = mergeGenerationStatus(query.data, progress);
   return {
-    rounds, round, roundId, latestId, loading: list.isLoading || query.isLoading,
+    rounds, round, roundId, latestId, activeStatus: active.data, loading: list.isLoading || query.isLoading,
     confirmedPositionKey: roundId ? confirmedPositions[roundId] : undefined,
     error: list.error || query.error || status.error || active.error,
     canStart: Boolean(id && list.data && !list.error && !active.error && active.data === null),

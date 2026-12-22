@@ -22,7 +22,9 @@ export function isComposite(v: unknown): v is ImageSetComposite {
 }
 export function isGeneration(v: unknown): v is ImageSetGeneration {
   return object(v) && typeof v.id === "string" && typeof v.image_set_id === "string" && language(v.language)
-    && typeof v.plan_version_id === "string" && integer(v.row_version, 1, Number.MAX_SAFE_INTEGER)
+    && (v.workflow_mode === "reference_guided" ? v.plan_version_id === null && typeof v.context_id === "string"
+      : (v.workflow_mode === undefined || v.workflow_mode === "planned") && typeof v.plan_version_id === "string" && v.context_id == null)
+    && integer(v.row_version, 1, Number.MAX_SAFE_INTEGER)
     && (v.confirmation_mode === undefined || ["all", "per_slot"].includes(String(v.confirmation_mode)))
     && integer(v.status_version, 1, Number.MAX_SAFE_INTEGER) && ["active", "finished", "cancelled"].includes(String(v.state))
     && (v.kind === "whole" && v.source_composite_id === null || v.kind === "single_revision" && typeof v.source_composite_id === "string")

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Dropdown, Empty, Flex, Modal, Select, Spin, Tag, Typography, theme } from "antd";
 import { Ellipsis, Layers } from "lucide-react";
@@ -20,8 +20,8 @@ import { operationInFlight, operationLabel } from "./generationState";
 import type { useImageSet } from "./useImageSet";
 import type { useImageSetGeneration } from "./useImageSetGeneration";
 
-interface Props { state: ReturnType<typeof useImageSet>; generation: ReturnType<typeof useImageSetGeneration>; onDemo: () => void; onNextDraft: () => void; onPlanHistory: () => void }
-export function GenerationPanel({ state, generation, onDemo, onNextDraft, onPlanHistory }: Props) {
+interface Props { state: ReturnType<typeof useImageSet>; generation: ReturnType<typeof useImageSetGeneration>; onDemo: () => void; onNextDraft: () => void; onPlanHistory: () => void; workflowEntry?: ReactNode }
+export function GenerationPanel({ state, generation, onDemo, onNextDraft, onPlanHistory, workflowEntry }: Props) {
   const { t } = useI18n();
   const { token } = theme.useToken();
   const [slotSelections, setSlotSelections] = useState<Record<string, string>>({});
@@ -108,6 +108,7 @@ export function GenerationPanel({ state, generation, onDemo, onNextDraft, onPlan
         options={generation.rounds.map((entry) => ({ value: entry.id,
           label: `${new Date(entry.created_at).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} · ${t(`sets.generation.${entry.state}`)}` }))} />}
       <Flex gap="small" className="set-workbench-end">
+        {workflowEntry}
         <Button onClick={onNextDraft}>{t("sets.slot.nextDraft")}</Button>
         <Button icon={<Layers size={16} aria-hidden />} onClick={onPlanHistory}>{t("sets.workspace.versions")}</Button>
         <Dropdown trigger={["click"]} menu={{ items: [

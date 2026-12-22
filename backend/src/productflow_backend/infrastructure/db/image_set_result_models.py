@@ -5,7 +5,17 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from productflow_backend.infrastructure.db.base import Base, Record, utcnow
@@ -17,9 +27,26 @@ class ImageSetImageRevisionDraft(Base, Record):
     __tablename__ = "image_set_image_revision_drafts"
     __table_args__ = (
         CheckConstraint("row_version > 0", name="ck_image_set_image_revision_version"),
+        UniqueConstraint("id", "context_id", "image_set_id", "image_set_item_id", name="uq_is_revision_workflow"),
+        ForeignKeyConstraint(["context_id", "image_set_id"],
+                             ["image_set_workflow_contexts.id", "image_set_workflow_contexts.image_set_id"],
+                             name="fk_is_revision_context", ondelete="RESTRICT", use_alter=True),
+        ForeignKeyConstraint(["image_set_item_id", "image_set_id"],
+                             ["image_set_items.id", "image_set_items.image_set_id"],
+                             name="fk_is_revision_item", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["selected_prompt_version_id", "id"],
+                             ["image_set_slot_prompt_versions.id", "image_set_slot_prompt_versions.revision_draft_id"],
+                             name="fk_is_revision_prompt", ondelete="RESTRICT", use_alter=True),
+        CheckConstraint("(context_id IS NULL AND image_set_item_id IS NULL AND selected_prompt_version_id IS NULL) OR "
+                        "(context_id IS NOT NULL AND image_set_item_id IS NOT NULL)", name="ck_is_revision_workflow"),
     )
     image_set_id: Mapped[str] = mapped_column(ForeignKey("image_sets.id", ondelete="RESTRICT"), index=True)
     source_composite_id: Mapped[str] = mapped_column(ForeignKey("composite_versions.id", ondelete="RESTRICT"))
+    context_id: Mapped[str | None] = mapped_column(String(36))
+    image_set_item_id: Mapped[str | None] = mapped_column(String(36))
+    natural_language_feedback: Mapped[str] = mapped_column(Text, default="", server_default="")
+    selected_prompt_version_id: Mapped[str | None] = mapped_column(String(36))
+    preflight_input_summary_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     prompt: Mapped[str] = mapped_column(Text)
     copy_override: Mapped[str | None] = mapped_column(Text)
     selected_asset_ids_json: Mapped[list[str]] = mapped_column(JSON)

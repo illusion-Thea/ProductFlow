@@ -101,7 +101,7 @@ def test_export_then_sku_migration_preserves_postgres_evidence(monkeypatch):
                 export_variant_id=variant_id, transfer_id=transfer_id,
             ))
         columns_0044, before_0045 = snapshot()
-        command.upgrade(config, "head")
+        command.upgrade(config, "20261204_0045")
         assert history_hashes(engine, columns_0044) == before_0045
         with engine.connect() as connection:
             assert connection.execute(sa.text("SELECT sku,row_version FROM image_gallery_entries")).one() == (None, 1)
@@ -118,7 +118,7 @@ def test_export_then_sku_migration_preserves_postgres_evidence(monkeypatch):
         command.downgrade(config, "20261203_0044")
         assert history_hashes(engine, columns_0044) == before_0045
         assert "sku" not in {column["name"] for column in sa.inspect(engine).get_columns("image_gallery_entries")}
-        command.upgrade(config, "head")
+        command.upgrade(config, "20261204_0045")
         assert history_hashes(engine, columns_0044) == before_0045
         columns, after = snapshot()
         evidence.write_text(json.dumps({"columns": columns, "after": after,

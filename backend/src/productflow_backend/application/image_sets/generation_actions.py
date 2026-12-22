@@ -96,6 +96,10 @@ def generation_operation_action(
                 raise ExecutionConflict("已归档套图或已取消轮次不能继续执行，请恢复套图并开始新轮")
             activate_generation(session, generation)
         if action == "retry":
+            if generation.workflow_mode == "reference_guided":
+                from productflow_backend.application.image_sets.workflow_contexts import require_workflow_enabled
+
+                require_workflow_enabled()
             attempt = session.scalar(select(ExecutionAttempt).where(ExecutionAttempt.operation_id == operation.id))
             require_retry(operation.state, operation.wait_closed_at is not None,
                           payload.get("acknowledge_possible_duplicate_charge", False), attempt.terminal_at)

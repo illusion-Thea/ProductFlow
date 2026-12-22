@@ -43,8 +43,24 @@ def check_route(route: str) -> None:
             UUID(parts[3])
             UUID(parts[4])
             return
+        if len(parts) == 6 and parts[2] == "workflow" and parts[5] in {
+            "save", "analyses", "prompt-selection", "plan-confirmations", "generate",
+        }:
+            UUID(parts[3])
+            UUID(parts[4])
+            return
+        if len(parts) == 5 and parts[2] == "workflow-operations" and parts[4] in {
+            "cancel", "retry", "close-wait", "resume-local", "end-local",
+        }:
+            UUID(parts[3])
+            return
+        if len(parts) == 5 and ((parts[2] == "image-revisions" and parts[4] in {"prompt-rewrites", "prompt-selection"})
+                               or (parts[2] == "composites" and parts[4] == "reviews")):
+            UUID(parts[3])
+            return
         if len(parts) == 3 and parts[2] in {
             "update", "assets", "analyses", "plans", "planning", "plan-selection", "generations",
+            "workflow-contexts", "reference-assets",
         }:
             return
         if len(parts) == 4 and parts[3] in {"cancel", "retry", "close-wait", "resume-local", "end-local"}:

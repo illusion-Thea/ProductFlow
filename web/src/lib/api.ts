@@ -1,7 +1,16 @@
 import { normalizeApiErrorDetail } from "./apiErrors";
+import { isReferenceGenerationPreflight, type ReferenceGenerationInput, type ReferenceGenerationConfirm,
+  type ReferenceGenerationPreflight, type ReferenceGenerationReceipt } from "./imageSetReferenceGeneration";
+import { isWorkflowCapabilities, isWorkflowContext, isWorkflowDraft, isWorkflowReference, isWorkflowPrompt } from "./imageSetWorkflowContracts";
+import { isWorkflowOperationReceipt, isWorkflowStatus } from "./imageSetWorkflowExecutionContracts";
+import { isResultReview, isResultReviewStatus, type ResultReview, type ResultReviewStatus } from "./imageSetReview";
+import type { WorkflowAction, WorkflowAnalysisSubmit, WorkflowOperationReceipt, WorkflowRewriteSubmit, WorkflowStatus } from "./imageSetWorkflowExecutionTypes";
+import type { ImageSetWorkflowCapabilities, ImageSetWorkflowContext, ImageSetReferenceAsset,
+  ImageSetSlotDraft, ImageSetSlotDraftPatch, WorkflowPlanWrite, WorkflowPromptVersion } from "./imageSetWorkflowTypes";
 import { isImageSetExports } from "./imageSetExportContracts";
 import type { ImageSetExports, ImageSetExportSize } from "./imageSetExportTypes";
-import { beginImageSetIntent, clearImageSetIntent, isImageSetWriteResponse, readImageSetIntent } from "./imageSetIntent";
+import { beginImageSetIntent, clearImageSetIntent, isImageSetIntentResponse, readImageSetIntent, readImageSetIntents } from "./imageSetIntent";
+import type { ImageSetIntentScope } from "./imageSetIntentScope";
 import type { ImageSetDraft, ImageSetDetail, ImageSetSummary, ImageSetStatus, ImageSetAccepted, ImageSetAction, ImageSetAnalysis } from "./types";
 import type { ImageSetPlanEdit, ImageSetPlanResponse, ImageSetPlanVersion } from "./types";
 import type { ImageSetFeedback, ImageSetFeedbackEvent, ImageSetFeedbackResponse, ImageSetSelection,
@@ -63,7 +72,8 @@ import type {
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") ?? "";
 type ImageSetWriteResult = ImageSetDetail | ImageSetAccepted | ImageSetPlanResponse | ImageSetGeneration
   | ImageSetCompositionDraft | ImageSetCompositionAccepted | ImageSetFeedbackResponse | ImageSetSelection
-  | ImageSetRevisionDraft | ImageSetRevisionAccepted | ImageSetExports;
+  | ImageSetRevisionDraft | ImageSetRevisionAccepted | ImageSetExports
+  | ImageSetWorkflowContext | ImageSetReferenceAsset | ImageSetSlotDraft | WorkflowOperationReceipt | ReferenceGenerationReceipt;
 export const verificationEnvironment = import.meta.env.VITE_VERIFICATION_ENVIRONMENT_ID as string | undefined;
 
 export class ApiError extends Error {
@@ -223,13 +233,14 @@ function retainedSubmissionRecovery(path: string, scope: string): ApiError | nul
     : new PendingSubmissionError(original.payload, () => controlledWrite(path, scope, original.payload, "POST", original.key));
 }
 
-async function imageSetWrite<T>(path: string, route: string, payload: unknown, method = "POST", form?: FormData): Promise<T> {
+async function imageSetWrite<T>(path: string, route: string, payload: unknown, method = "POST", form?: FormData,
+  scope?: ImageSetIntentScope): Promise<T> {
   const context = await request<{ environment: string }>("/api/image-sets/requests/context");
-  const intent = await beginImageSetIntent(sessionStorage, context.environment, route, payload);
+  const intent = await beginImageSetIntent(sessionStorage, context.environment, route, payload, scope);
   try {
     const response = await request<T>(path, { method, body: form ?? JSON.stringify(payload),
       headers: { "Idempotency-Key": intent.key, "X-Image-Set-Environment": intent.environment } });
-    if (!isImageSetWriteResponse(response, route)) throw new ApiError(503, "套图提交响应不完整，请核验原提交。");
+    if (!isImageSetIntentResponse(response, intent)) throw new ApiError(503, "套图提交响应不完整，请核验原提交。");
     clearImageSetIntent(sessionStorage, intent.key);
     return response;
   } catch (error) {
@@ -241,6 +252,127 @@ async function imageSetWrite<T>(path: string, route: string, payload: unknown, m
 }
 
 export const api = {
+  async preflightReferenceGeneration(context: ImageSetWorkflowContext, itemId: string, payload: ReferenceGenerationInput): Promise<ReferenceGenerationPreflight> {
+    const result = await request<unknown>(`/api/image-sets/${context.set_id}/workflow-contexts/${context.id}/items/${itemId}/generation/preflight`, {
+      method: "POST", headers: { "X-Image-Set-Environment": context.environment }, body: JSON.stringify(payload),
+    });
+    if (!isReferenceGenerationPreflight(result, context.set_id, context.id, itemId, context.environment)
+      || result.draft_id !== payload.expected_draft_id || result.draft_row_version !== payload.expected_row_version
+      || result.prompt_version_id !== payload.prompt_version_id || result.images.length !== payload.selected_asset_ids.length
+      || !result.images.every((a) => payload.selected_asset_ids.includes(a.asset_id))) throw new ApiError(503, "生成预检响应不匹配，请重新核对。");
+    return result;
+  },
+  getReferenceGeneration(context: ImageSetWorkflowContext): Promise<ImageSetGenerationStatus | null> {
+    return request(`/api/image-sets/${context.set_id}/workflow-contexts/${context.id}/generation`, {
+      headers: { "X-Image-Set-Environment": context.environment },
+    });
+  },
+  confirmReferenceGeneration(context: ImageSetWorkflowContext, itemId: string, payload: ReferenceGenerationConfirm,
+    firstRound: boolean): Promise<ReferenceGenerationReceipt> {
+    return imageSetWrite(`/api/image-sets/${context.set_id}/workflow-contexts/${context.id}/items/${itemId}/generation/confirm`,
+      `image_sets:${context.set_id}:workflow:${context.id}:${itemId}:generate`, payload, "POST", undefined,
+      { rootId: context.set_id, contextId: context.id, itemId, group: firstRound ? "shared" : "image" });
+  },
+  submitImageSetReferenceAnalysis(id: string, contextId: string, itemId: string, payload: WorkflowAnalysisSubmit): Promise<WorkflowOperationReceipt> {
+    return imageSetWrite(`/api/image-sets/${id}/workflow-contexts/${contextId}/items/${itemId}/analyses`,
+      `image_sets:${id}:workflow:${contextId}:${itemId}:analyses`, payload);
+  },
+  submitImageSetPromptRewrite(id: string, revisionId: string, payload: WorkflowRewriteSubmit, scope?: ImageSetIntentScope): Promise<WorkflowOperationReceipt> {
+    return imageSetWrite(`/api/image-sets/${id}/image-revisions/${revisionId}/prompt-rewrites`,
+      `image_sets:${id}:image-revisions:${revisionId}:prompt-rewrites`, payload, "POST", undefined, scope);
+  },
+  submitImageSetResultReview(id: string, compositeId: string, acknowledge = false, includeReference = false, scope?: ImageSetIntentScope): Promise<WorkflowOperationReceipt> {
+    return imageSetWrite(`/api/image-sets/${id}/composites/${compositeId}/reviews`,
+      `image_sets:${id}:composites:${compositeId}:reviews`, { acknowledge_possible_duplicate_charge: acknowledge, include_reference: includeReference }, "POST", undefined, scope);
+  },
+  async getImageSetReviewStatus(context: ImageSetWorkflowContext, itemId: string, compositeId: string): Promise<ResultReviewStatus> {
+    const result = await request<unknown>(`/api/image-sets/${context.set_id}/composites/${compositeId}/review-status`);
+    if (!isResultReviewStatus(result, context, itemId, compositeId)) throw new ApiError(503, "图片检查状态不匹配，请核验当前版本。");
+    return result;
+  },
+  async listImageSetReviews(context: ImageSetWorkflowContext, itemId: string, compositeId: string, sha: string, offset = 0): Promise<ResultReview[]> {
+    const result = await request<unknown>(`/api/image-sets/${context.set_id}/composites/${compositeId}/reviews?offset=${offset}&limit=20`);
+    if (!Array.isArray(result) || result.length > 20 || !result.every((row) => isResultReview(row, context, itemId, compositeId, sha))
+      || new Set(result.map((row) => row.id)).size !== result.length) throw new ApiError(503, "检查报告与图片版本不匹配，请刷新核验。");
+    return result;
+  },
+  async getImageSetWorkflowStatus(id: string, contextId: string): Promise<WorkflowStatus> {
+    const result = await request<unknown>(`/api/image-sets/${id}/workflow-contexts/${contextId}/status`);
+    if (!isWorkflowStatus(result, id, contextId)) throw new ApiError(503, "本稿执行状态响应不匹配，请刷新核验。");
+    return result;
+  },
+  async getImageSetWorkflowOperation(id: string, operationId: string): Promise<WorkflowOperationReceipt> {
+    const result = await request<unknown>(`/api/image-sets/${id}/workflow-operations/${operationId}`);
+    if (!isWorkflowOperationReceipt(result, id) || result.operation_id !== operationId) throw new ApiError(503, "单图操作响应不匹配，请核验原提交。");
+    return result;
+  },
+  actOnImageSetWorkflowOperation(id: string, operationId: string, action: WorkflowAction, version: number,
+    acknowledge = false, reason = "", scope?: ImageSetIntentScope): Promise<WorkflowOperationReceipt> {
+    return imageSetWrite(`/api/image-sets/${id}/workflow-operations/${operationId}/${action}`,
+      `image_sets:${id}:workflow-operations:${operationId}:${action}`, { expected_operation_version: version,
+        acknowledge_possible_duplicate_charge: acknowledge, reason }, "POST", undefined, scope);
+  },
+  async getImageSetWorkflowCapabilities(): Promise<ImageSetWorkflowCapabilities> {
+    const result = await request<unknown>("/api/image-sets/workflow-capabilities");
+    if (!isWorkflowCapabilities(result)) throw new ApiError(503, "目标图工作流配置暂不可用，请稍后刷新。");
+    return result;
+  },
+  createImageSetWorkflowContext(id: string, expectedRowVersion: number): Promise<ImageSetWorkflowContext> {
+    return imageSetWrite(`/api/image-sets/${id}/workflow-contexts`, `image_sets:${id}:workflow-contexts`,
+      { expected_row_version: expectedRowVersion });
+  },
+  imageSetAssetPreviewUrl(id: string, assetId: string): string {
+    return toApiUrl(`/api/image-sets/${id}/assets/${assetId}/preview`);
+  },
+  async listImageSetWorkflowContexts(id: string, offset = 0): Promise<ImageSetWorkflowContext[]> {
+    const result = await request<unknown>(`/api/image-sets/${id}/workflow-contexts?offset=${offset}&limit=20`);
+    if (!Array.isArray(result) || !result.every((value) => isWorkflowContext(value, id))) {
+      throw new ApiError(503, "本稿上下文响应不完整，请刷新重试。");
+    }
+    return result;
+  },
+  async getImageSetWorkflowContext(id: string, contextId: string): Promise<ImageSetWorkflowContext> {
+    const result = await request<unknown>(`/api/image-sets/${id}/workflow-contexts/${contextId}`);
+    if (!isWorkflowContext(result, id) || result.id !== contextId) throw new ApiError(503, "本稿上下文响应不匹配，请刷新重试。");
+    return result;
+  },
+  async getImageSetSlotDraft(id: string, contextId: string, itemId: string): Promise<ImageSetSlotDraft> {
+    const result = await request<unknown>(`/api/image-sets/${id}/workflow-contexts/${contextId}/items/${itemId}/draft`);
+    if (!isWorkflowDraft(result, id, contextId, itemId)) throw new ApiError(503, "图片草稿响应不匹配，请刷新重试。");
+    return result;
+  },
+  saveImageSetSlotDraft(id: string, contextId: string, itemId: string, payload: ImageSetSlotDraftPatch): Promise<ImageSetSlotDraft> {
+    return imageSetWrite(`/api/image-sets/${id}/workflow-contexts/${contextId}/items/${itemId}/draft`,
+      `image_sets:${id}:workflow:${contextId}:${itemId}:save`, payload, "PATCH");
+  },
+  async listImageSetSlotPrompts(id: string, contextId: string, itemId: string, offset = 0): Promise<WorkflowPromptVersion[]> {
+    const result = await request<unknown>(`/api/image-sets/${id}/workflow-contexts/${contextId}/items/${itemId}/prompt-versions?offset=${offset}&limit=20`);
+    if (!Array.isArray(result) || !result.every((v) => isWorkflowPrompt(v, id, contextId, itemId))) {
+      throw new ApiError(503, "方案历史响应不完整，请刷新核验。");
+    }
+    return result;
+  },
+  changeImageSetReferencePlan(id: string, contextId: string, itemId: string,
+    action: "prompt-selection" | "plan-confirmations", payload: WorkflowPlanWrite): Promise<ImageSetSlotDraft> {
+    return imageSetWrite(`/api/image-sets/${id}/workflow-contexts/${contextId}/items/${itemId}/${action}`,
+      `image_sets:${id}:workflow:${contextId}:${itemId}:${action}`, payload);
+  },
+  async uploadImageSetReference(id: string, file: File | null, scope?: ImageSetIntentScope): Promise<ImageSetReferenceAsset> {
+    if (!file) throw new ApiError(400, "请先选择目标图。");
+    const form = new FormData();
+    form.append("image", file);
+    const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+    return imageSetWrite(`/api/image-sets/${id}/reference-assets`, `image_sets:${id}:reference-assets`, { image: {
+      filename: file.name.replace(/\\/g, "/").split("/").at(-1),
+      mime_type: (file.type || "application/octet-stream").split(";", 1)[0].trim().toLowerCase(), byte_size: file.size,
+      sha256: Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""),
+    } }, "POST", form, scope);
+  },
+  async getImageSetReference(id: string, referenceId: string): Promise<ImageSetReferenceAsset> {
+    const result = await request<unknown>(`/api/image-sets/${id}/reference-assets/${referenceId}`);
+    if (!isWorkflowReference(result, id) || result.id !== referenceId) throw new ApiError(503, "目标图响应不匹配，请刷新重试。");
+    return result;
+  },
   async getImageSetExports(id: string, compositeId: string): Promise<ImageSetExports> {
     const result = await request<unknown>(`/api/image-sets/${id}/composites/${compositeId}/exports`);
     if (!isImageSetExports(result, id, compositeId)) throw new ApiError(503, "导出规格响应不完整，请刷新重试。");
@@ -263,16 +395,17 @@ export const api = {
   loginVerifiedSession(adminKey: string): Promise<{ ok: boolean }> {
     return request("/api/auth/verified-session", { method: "POST", body: JSON.stringify({ admin_key: adminKey }) });
   },
-  pendingImageSetWrite() { return readImageSetIntent(sessionStorage); },
-  async resolveImageSetWrite(): Promise<ExecutionRequestOutcome<ImageSetWriteResult>> {
-    const intent = readImageSetIntent(sessionStorage);
+  pendingImageSetWrite(key?: string) { return readImageSetIntent(sessionStorage, key); },
+  pendingImageSetWrites() { return readImageSetIntents(sessionStorage); },
+  async resolveImageSetWrite(key?: string): Promise<ExecutionRequestOutcome<ImageSetWriteResult>> {
+    const intent = readImageSetIntent(sessionStorage, key);
     if (!intent) throw new ApiError(409, "上次提交已核验，请刷新查看结果。");
     const outcome = await request<ExecutionRequestOutcome<ImageSetWriteResult>>(
       `/api/image-sets/requests/${intent.key}/resolve`, { method: "POST", body: JSON.stringify({
         route: intent.route, payload_sha256: intent.payloadHash, environment: intent.environment,
       }) },
     );
-    if (outcome.status !== "closed" && !(outcome.status === "committed" && isImageSetWriteResponse(outcome.response, intent.route)
+    if (outcome.status !== "closed" && !(outcome.status === "committed" && isImageSetIntentResponse(outcome.response, intent)
       && Number.isInteger(outcome.response_status) && outcome.response_status >= 200 && outcome.response_status < 300)) {
       throw new ApiError(503, "提交尚未核验，请稍后使用同一提交编号核验。");
     }
@@ -376,14 +509,14 @@ export const api = {
       `image_sets:${round.image_set_id}:generations:${round.id}:cancel`, { expected_generation_version: round.row_version });
   },
   imageSetGenerationAction(round: ImageSetGeneration, operation: ImageSetImageOperation,
-    action: ImageSetGenerationAction, acknowledge = false): Promise<ImageSetGeneration> {
+    action: ImageSetGenerationAction, acknowledge = false, scope?: ImageSetIntentScope): Promise<ImageSetGeneration> {
     return imageSetWrite(`/api/image-sets/${round.image_set_id}/generations/${round.id}/operations/${operation.id}/${action}`,
       `image_sets:${round.image_set_id}:generations:${round.id}:${operation.id}:${action}`, {
         expected_operation_version: operation.row_version, acknowledge_possible_duplicate_charge: acknowledge, reason: "",
-      });
+      }, "POST", undefined, scope);
   },
-  listImageSetComposites(id: string, itemId: string, offset = 0): Promise<ImageSetComposite[]> {
-    return request(`/api/image-sets/${id}/items/${itemId}/composites?offset=${offset}&limit=20`);
+  listImageSetComposites(id: string, itemId: string, offset = 0, contextId?: string): Promise<ImageSetComposite[]> {
+    return request(`/api/image-sets/${id}/items/${itemId}/composites?offset=${offset}&limit=20${contextId ? `&context_id=${contextId}` : ""}`);
   },
   getImageSetComposite(id: string, compositeId: string): Promise<ImageSetComposite> {
     return request(`/api/image-sets/${id}/composites/${compositeId}`);
@@ -402,25 +535,34 @@ export const api = {
   imageSetSelectionHistory(id: string, roundId: string, positionId: string, offset = 0): Promise<ImageSetSelectionEvent[]> {
     return request(`/api/image-sets/${id}/generations/${roundId}/items/${positionId}/selection-history?offset=${offset}&limit=20`);
   },
-  createImageSetRevision(id: string, compositeId: string): Promise<ImageSetRevisionDraft> {
+  createImageSetRevision(id: string, compositeId: string, scope?: ImageSetIntentScope): Promise<ImageSetRevisionDraft> {
     return imageSetWrite(`/api/image-sets/${id}/composites/${compositeId}/image-revisions`,
-      `image_sets:${id}:composites:${compositeId}:image-revisions`, {});
+      `image_sets:${id}:composites:${compositeId}:image-revisions`, {}, "POST", undefined, scope);
   },
   getImageSetRevision(id: string, draftId: string): Promise<ImageSetRevisionDraft> {
     return request(`/api/image-sets/${id}/image-revisions/${draftId}`);
   },
-  saveImageSetRevision(draft: ImageSetRevisionDraft, input: ImageSetRevisionInput): Promise<ImageSetRevisionDraft> {
+  saveImageSetRevision(draft: ImageSetRevisionDraft, input: ImageSetRevisionInput, scope?: ImageSetIntentScope): Promise<ImageSetRevisionDraft> {
     return imageSetWrite(`/api/image-sets/${draft.image_set_id}/image-revisions/${draft.id}`,
-      `image_sets:${draft.image_set_id}:image-revisions:${draft.id}:update`, { ...input, expected_draft_version: draft.row_version }, "PATCH");
+      `image_sets:${draft.image_set_id}:image-revisions:${draft.id}:update`, { prompt: input.prompt, copy: input.copy,
+        selected_asset_ids: input.selected_asset_ids, natural_language_feedback: input.natural_language_feedback, expected_draft_version: draft.row_version }, "PATCH", undefined, scope);
   },
-  preflightImageSetRevision(draft: ImageSetRevisionDraft): Promise<ImageSetRevisionDraft> {
+  preflightImageSetRevision(draft: ImageSetRevisionDraft, scope?: ImageSetIntentScope): Promise<ImageSetRevisionDraft> {
     return imageSetWrite(`/api/image-sets/${draft.image_set_id}/image-revisions/${draft.id}/preflight`,
-      `image_sets:${draft.image_set_id}:image-revisions:${draft.id}:preflight`, { expected_draft_version: draft.row_version });
+      `image_sets:${draft.image_set_id}:image-revisions:${draft.id}:preflight`, { expected_draft_version: draft.row_version }, "POST", undefined, scope);
   },
-  confirmImageSetRevision(draft: ImageSetRevisionDraft, acknowledge: boolean): Promise<ImageSetRevisionAccepted> {
+  confirmImageSetRevision(draft: ImageSetRevisionDraft, acknowledge: boolean, scope?: ImageSetIntentScope): Promise<ImageSetRevisionAccepted> {
     return imageSetWrite(`/api/image-sets/${draft.image_set_id}/image-revisions/${draft.id}/confirm`,
       `image_sets:${draft.image_set_id}:image-revisions:${draft.id}:confirm`, { expected_draft_version: draft.row_version,
-        input_sha256: draft.input_sha256, acknowledge_possible_duplicate_charge: acknowledge });
+        input_sha256: draft.input_sha256, acknowledge_possible_duplicate_charge: acknowledge }, "POST", undefined, scope);
+  },
+  listImageSetRevisionPrompts(id: string, revisionId: string, offset = 0): Promise<WorkflowPromptVersion[]> {
+    return request(`/api/image-sets/${id}/image-revisions/${revisionId}/prompt-versions?offset=${offset}&limit=20`);
+  },
+  selectImageSetRevisionPrompt(draft: ImageSetRevisionDraft, candidateId: string, scope: ImageSetIntentScope): Promise<ImageSetRevisionDraft> {
+    return imageSetWrite(`/api/image-sets/${draft.image_set_id}/image-revisions/${draft.id}/prompt-selection`,
+      `image_sets:${draft.image_set_id}:image-revisions:${draft.id}:prompt-selection`,
+      { expected_draft_version: draft.row_version, prompt_version_id: candidateId }, "POST", undefined, scope);
   },
   editImageSetComposite(id: string, compositeId: string): Promise<ImageSetCompositionDraft> {
     return imageSetWrite(`/api/image-sets/${id}/composites/${compositeId}/edit`, `image_sets:${id}:composites:${compositeId}:edit`, {});

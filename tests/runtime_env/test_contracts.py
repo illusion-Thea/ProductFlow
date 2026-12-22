@@ -19,6 +19,7 @@ from git_governance.policy import Refused
 from runtime_env.cleanup import archive_evidence, register_artifacts, verify_clean_worktree
 from runtime_env.configuration import child_environment
 from runtime_env.logs import ProcessLog, expire_logs, redact
+from runtime_env.resources import create_redis_config, ensure_redis_worker_acl
 from runtime_env.services import alive, process_birth, request_stop, start, stop_signals
 from runtime_env.state import contained, git, lock, system_environment, write_json
 from support import fixture
@@ -29,6 +30,24 @@ class Contracts(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.registry, self.value, self.code = fixture(Path(self.temp.name))
+
+    def test_redis_recovery_acl_upgrade_is_idempotent_and_preserves_other_rules(self):
+        create_redis_config(self.registry, self.value)
+        path = Path(self.value["redis_dir"]) / "redis.conf"
+        expected = path.read_text()
+        self.assertIn("-@dangerous +keys", expected)
+        path.write_text(expected.replace("-@dangerous +keys", "-@dangerous"))
+        ensure_redis_worker_acl(self.registry, self.value)
+        self.assertEqual(path.read_text(), expected)
+        ensure_redis_worker_acl(self.registry, self.value)
+        self.assertEqual(path.read_text(), expected)
+        unexpected = expected.replace("-@dangerous +keys", "-@dangerous -eval")
+        path.write_text(unexpected)
+        with self.assertRaisesRegex(RuntimeError, "Unexpected Redis app ACL"):
+            ensure_redis_worker_acl(self.registry, self.value)
+        self.assertEqual(path.read_text(), unexpected)
+        with self.assertRaisesRegex(RuntimeError, "outside"):
+            ensure_redis_worker_acl(self.registry, {**self.value, "redis_dir": str(self.code)})
 
     def test_terminal_interrupt_requests_guarded_stop_and_restores_handler(self):
         before = signal.getsignal(signal.SIGINT)

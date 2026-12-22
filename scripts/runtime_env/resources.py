@@ -233,15 +233,39 @@ def grant_application(registry: Registry, value: dict) -> None:
 def create_redis_config(registry: Registry, value: dict) -> None:
     private, directory = registry.secrets(value), Path(value["redis_dir"])
     directory.mkdir()
-    # Dedicated instance; app ACL cannot shut it down, flush databases or read other namespaces.
+    # Dedicated instance; app ACL cannot shut it down, flush databases or read foreign values.
+    # Dramatiq dead-worker recovery uses KEYS for its acknowledgement groups.
     lines = [
         "bind 127.0.0.1", "protected-mode yes", f"port {value['ports']['redis']}", "appendonly yes",
         f'dir "{directory.as_posix()}"', "user default off",
         f"user pf_admin on >{private['redis_admin']} ~* &* +@all",
         f"user pf_app on >{private['redis_app']} ~{value['queue_namespace']}* "
-        f"&{value['queue_namespace']}* +@all -@dangerous",
+        f"&{value['queue_namespace']}* +@all -@dangerous +keys",
     ]
     (directory / "redis.conf").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def ensure_redis_worker_acl(registry: Registry, value: dict) -> None:
+    """Upgrade this stopped dedicated instance's original ACL for Dramatiq crash recovery.
+
+    Caller owns both service/operation locks and has verified the registered resources.
+    Preserve passwords, namespace patterns and all denied administrative commands.
+    """
+    directory = Path(value["redis_dir"]).resolve()
+    if not directory.is_relative_to(Path(value["root"]).resolve()):
+        raise RuntimeError("Redis directory is outside the registered environment")
+    path = directory / "redis.conf"
+    source = path.read_text(encoding="utf-8")
+    private = registry.secrets(value)
+    old = (f"user pf_app on >{private['redis_app']} ~{value['queue_namespace']}* "
+           f"&{value['queue_namespace']}* +@all -@dangerous")
+    lines = source.splitlines()
+    if old + " +keys" in lines:
+        return
+    if lines.count(old) != 1:
+        raise RuntimeError("Unexpected Redis app ACL; refusing to replace it")
+    lines[lines.index(old)] = old + " +keys"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def redis_client(registry: Registry, value: dict, *, admin: bool = False):
