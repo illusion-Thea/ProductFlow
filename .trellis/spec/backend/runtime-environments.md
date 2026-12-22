@@ -123,6 +123,10 @@ progress, `Restart.activation` compensates an interrupted control-file switch, a
 Local S0/S1/S2 entrypoints retain their existing commands and expose `resume` for partial-stop recovery.
 
 ### Contracts
+Use explicit exceptions for source and manager checks, including installed manager upgrades. Run preflight
+tests under both normal Python and `python -O` and verify that invalid inputs stop zero processes.
+Use the same manager check for preflight and start. Match the manifest's `source_sha` and `code_root` to `SHA`
+and `CODE` before entering the stop sequence.
 Before shutdown, validate current and candidate frozen file inventory, hashes/base/build, manager identity and web
 launcher syntax. Git checks compare against HEAD (both staged and unstaged) and scan loadable roots for untracked inputs,
 including ignored source. Generated `__pycache__` is excluded. Keep frozen application files immutable.

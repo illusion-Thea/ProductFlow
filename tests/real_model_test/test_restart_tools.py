@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/real_model_test"))
+from install_restart_tools import patch_manager  # noqa: E402
 from restart_tools import (  # noqa: E402
     capture_trees,
     owned_alive,
@@ -41,7 +42,9 @@ class Cluster:
         self.manager = SimpleNamespace(CODE=tmp_path / "code", SHA="approved", ROOT=tmp_path,
                                        environment=lambda: {})
         digest = frozen(self.manager.CODE)
-        self.manager.read = lambda path: {"source_tree_sha256": digest}
+        self.manager.read = lambda path: {
+            "source_sha": "approved", "code_root": str(self.manager.CODE), "source_tree_sha256": digest,
+        }
         self.records = {role: {"pid": i, "creation_time": i * 10}
                         for i, role in enumerate(("redis", "api", "worker", "scanner", "web"), 1)}
         self.running = {p["pid"]: p["creation_time"] for p in self.records.values()}
@@ -173,7 +176,7 @@ def test_bad_frozen_package_is_rejected_before_any_service_stop(tmp_path, change
         value = json.loads((code / "source-manifest.json").read_text())
         value["source_tree_sha256"] = "b" * 64
         (code / "source-manifest.json").write_text(json.dumps(value))
-    with pytest.raises(AssertionError), cluster.guard(tmp_path):
+    with pytest.raises(RuntimeError), cluster.guard(tmp_path):
         pytest.fail("Preflight should reject before entering shutdown")
     assert cluster.stopped == cluster.started == []
 
@@ -199,8 +202,15 @@ def test_git_source_checks_staged_unstaged_and_extra_runtime_inputs(tmp_path, ch
             git("add", ".")
     else:
         file.with_name("ignored.py" if change == "ignored-source" else "added.py").write_text("extra = True\n")
-    with pytest.raises((AssertionError, subprocess.CalledProcessError)):
+    with pytest.raises((RuntimeError, subprocess.CalledProcessError)):
         validate_source(tmp_path, sha)
+    optimized = subprocess.run([
+        sys.executable, "-O", "-c",
+        "import sys; from pathlib import Path; from restart_tools import validate_source; "
+        "validate_source(Path(sys.argv[1]), sys.argv[2])", str(tmp_path), sha,
+    ], cwd=Path(__file__).resolve().parents[2] / "scripts/real_model_test", capture_output=True, text=True)
+    assert optimized.returncode != 0 and ("Untracked runtime input" in optimized.stderr
+                                         or "CalledProcessError" in optimized.stderr)
 
 
 def test_activation_failure_restores_control_files_but_not_business_data(tmp_path):
@@ -222,10 +232,10 @@ def test_candidate_manager_is_checked_before_switch(tmp_path):
     code = tmp_path / "release"
     source = f"CODE = Path({str(code)!r})\nSHA = 'approved'\nBUILD = 'build'\n"
     validate_manager_source(source, code, "approved", "build")
-    with pytest.raises(AssertionError):
+    with pytest.raises(RuntimeError):
         validate_manager_source(source, tmp_path / "other", "approved", "build")
     frozen(code)
-    with pytest.raises(AssertionError, match="Unexpected frozen build"):
+    with pytest.raises(RuntimeError, match="Unexpected frozen build"):
         validate_source(code, "approved", "b" * 64)
 
 
@@ -265,3 +275,85 @@ def test_normal_restart_and_native_process_exit(tmp_path):
         if child.poll() is None:
             child.terminate()
             child.wait(timeout=10)
+
+
+@pytest.mark.parametrize("flags", [[], ["-O"]], ids=["normal", "optimized"])
+def test_preflight_also_runs_in_optimized_python(tmp_path, flags):
+    code = tmp_path / "code"
+    digest = frozen(code)
+    script = """
+import subprocess, sys
+from pathlib import Path
+from types import SimpleNamespace
+from restart_tools import recovering_restart, validate_manager_source, validate_source
+
+root = Path(sys.argv[1])
+code = root / 'code'
+data = {'code_root': str(code), 'source_sha': 'approved', 'source_tree_sha256': sys.argv[2]}
+manager = SimpleNamespace(CODE=code, SHA='approved', ROOT=root, environment=lambda: {}, read=lambda path: data)
+validate_source(code, manager.SHA, sys.argv[2])
+stops = []
+def rejected():
+    try:
+        with recovering_restart(manager, root / 'evidence'):
+            stops.append('stop')
+    except (RuntimeError, subprocess.CalledProcessError):
+        if not stops:
+            return
+    sys.exit('preflight did not reject before shutdown')
+
+with recovering_restart(manager, root / 'evidence'):
+    pass
+for key in ('source_sha', 'code_root'):
+    original = data[key]
+    data[key] = 'wrong'
+    rejected()
+    data[key] = original
+manager.SHA = data['source_sha'] = 'wrong'
+rejected()
+manager.SHA = data['source_sha'] = 'approved'
+file = code / 'backend/src/app.py'
+extra = file.with_name('extra.py')
+extra.write_text('extra')
+rejected()
+extra.unlink()
+file.write_text('edited')
+rejected()
+file.unlink()
+rejected()
+for field in ('CODE', 'SHA', 'BUILD'):
+    values = dict(CODE=str(code), SHA='approved', BUILD='release')
+    values[field] = 'wrong'
+    candidate = "CODE = Path({CODE!r})\\nSHA = {SHA!r}\\nBUILD = {BUILD!r}".format(**values)
+    try:
+        validate_manager_source(candidate, code, manager.SHA, 'release')
+    except RuntimeError:
+        continue
+    sys.exit('incorrect manager accepted: ' + field)
+"""
+    subprocess.run([sys.executable, *flags, "-c", script, str(tmp_path), digest], check=True,
+                   cwd=Path(__file__).resolve().parents[2] / "scripts/real_model_test")
+
+
+@pytest.mark.parametrize("previous", [
+    "    assert data['source_sha'] == SHA and Path(data['code_root']) == CODE",
+    "    if data['source_sha'] != SHA or Path(data['code_root']) != CODE:\n"
+    "        raise RuntimeError('Manager source does not match manifest')",
+])
+def test_manager_patch_upgrades_previous_install_once(previous):
+    source = f"""def start():
+    data = read(ROOT / 'manifest.json')
+{previous}
+    validate_source(CODE, SHA)
+    start_missing()
+"""
+    updated = patch_manager(source)
+    assert updated == patch_manager(updated)
+    assert "assert " not in updated
+    assert updated.count("validate_manager_manifest(") == 1
+    assert updated.count("validate_source(") == 1
+    assert "data.get('source_tree_sha256')" in updated
+    globals_ = dict(ROOT=Path("."), CODE=Path("."), SHA="approved", read=lambda path: {"source_sha": "wrong"})
+    exec(compile(updated, "<test-manager>", "exec", optimize=1), globals_)
+    with pytest.raises(RuntimeError):
+        globals_["start"]()
