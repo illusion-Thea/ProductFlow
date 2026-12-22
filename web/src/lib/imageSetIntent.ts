@@ -158,7 +158,10 @@ export function isImageSetIntentResponse(value: unknown, intent: ImageSetIntent)
   const expected = intent.expected;
   if (expected.revisionVersion !== undefined) {
     const revision = data.draft && typeof data.draft === "object" ? data.draft as Record<string, unknown> : data;
-    if (revision.row_version !== expected.revisionVersion || revision.context_id !== intent.scope?.contextId
+    // A save that changed nothing preserves the draft version, selection and preflight.
+    const unchanged = intent.route.split(":")[2] === "image-revisions" && intent.route.endsWith(":update")
+      && revision.row_version === expected.revisionVersion - 1;
+    if ((!unchanged && revision.row_version !== expected.revisionVersion) || revision.context_id !== intent.scope?.contextId
       || revision.item_id !== intent.scope?.itemId
       || expected.revisionPromptId !== undefined && revision.selected_prompt_version_id !== expected.revisionPromptId
       || expected.revisionInputSha256 !== undefined && revision.input_sha256 !== expected.revisionInputSha256) return false;

@@ -5,7 +5,8 @@ import type { ImageSetWorkflowContext } from "../../../lib/imageSetWorkflowTypes
 import type { ResultReview } from "../../../lib/imageSetReview";
 import type { WorkflowAction } from "../../../lib/imageSetWorkflowExecutionTypes";
 import { useResultReviews } from "./useResultReviews";
-import { reviewCategoryKeys } from "./reviewFeedback";
+import { retryAcknowledged } from "./workflowState";
+import { reviewCategoryKeys, reviewHistory } from "./reviewFeedback";
 import { workflowT as w } from "./messages";
 
 const actionLabels = { cancel: "cancel", retry: "retry", "close-wait": "closeWait", "resume-local": "resumeLocal", "end-local": "endLocal" } as const;
@@ -18,10 +19,10 @@ export function ResultReviewPanel({ context, itemId, viewed, disabled, addDisabl
   const review = useResultReviews(context, itemId, viewed);
   const [modal, modalContext] = Modal.useModal();
   const [includeReference, setIncludeReference] = useState(false);
-  const [selectedId, setSelectedId] = useState<string>();
+  const [chosen, setChosen] = useState<ResultReview>();
   const [selection, setSelection] = useState<{ id: string; indices: number[] }>();
   const [notice, setNotice] = useState("");
-  const report = review.rows.find((row) => row.id === selectedId) ?? review.rows[0];
+  const { options, report } = reviewHistory(review.rows, viewed, chosen);
   const selected = selection?.id === report?.id ? selection?.indices ?? [] : [];
   const status = review.status;
   const operation = status?.operation;
@@ -37,7 +38,7 @@ export function ResultReviewPanel({ context, itemId, viewed, disabled, addDisabl
   async function action(name: WorkflowAction) {
     if (name === "retry" && !await modal.confirm({ title: w("retryTitle"), content: w("retryBody"),
       okText: w("continue"), cancelText: w("back") })) return;
-    try { await review.action(name, name === "retry" && operation?.state === "unknown"); }
+    try { await review.action(name, retryAcknowledged(name, operation?.state, status?.admission.requires_acknowledgement)); }
     catch { /* The scoped error leaves image actions available. */ }
   }
   return <Flex vertical gap="small" className="set-result-review" aria-label={w("reviewSection")}>
@@ -65,8 +66,8 @@ export function ResultReviewPanel({ context, itemId, viewed, disabled, addDisabl
     {review.historyLoading && <Spin />}
     {!review.historyLoading && !review.historyError && !report && <Typography.Text type="secondary">{w("reviewEmpty")}</Typography.Text>}
     {report && <>
-      <Select aria-label={w("reviewHistory")} value={report.id} onChange={(id) => { setSelectedId(id); setNotice(""); }}
-        options={review.rows.map((row) => ({ value: row.id, label: `${new Date(row.created_at).toLocaleString("zh-CN")} · ${row.model}` }))} />
+      <Select aria-label={w("reviewHistory")} value={report.id} onChange={(id) => { setChosen(options.find((row) => row.id === id)); setNotice(""); }}
+        options={options.map((row) => ({ value: row.id, label: `${new Date(row.created_at).toLocaleString("zh-CN")} · ${row.model}` }))} />
       {report.is_mock && <Alert type="info" title={w("mock")} />}
       {report.historical && <Alert type="info" title={w("reviewHistorical")} />}
       <Typography.Text type="secondary">{w("reviewRule", { rule: report.rules_version })}</Typography.Text>
@@ -83,7 +84,7 @@ export function ResultReviewPanel({ context, itemId, viewed, disabled, addDisabl
         { key: "visual", label: w("reviewVisual"), children: <Flex vertical gap="middle">
           {report.document.items.map((item, index) => <Flex key={index} vertical gap="small">
             <Checkbox checked={selected.includes(index)} disabled={addDisabled || ["pass", "passed"].includes(item.status)}
-              onChange={(event) => { setSelectedId(report.id); setSelection({ id: report.id,
+              onChange={(event) => { setChosen(report); setSelection({ id: report.id,
                 indices: event.target.checked ? [...selected, index] : selected.filter((i) => i !== index) }); }}>
               {w(reviewCategoryKeys[item.category])}</Checkbox>
             <Tag color={item.status === "issue" ? "warning" : ["pass", "passed"].includes(item.status) ? "success" : "default"}>{w(statusKeys[item.status])}</Tag>

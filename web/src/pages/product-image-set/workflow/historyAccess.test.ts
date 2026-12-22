@@ -99,7 +99,7 @@ beforeEach(() => {
 });
 
 describe("image operation access and risk acknowledgement", () => {
-  it.each(["queued", "unknown", "awaiting_local_decision"])("keeps %s management reachable after draft changes", (status) => {
+  it.each(["queued", "unknown", "awaiting_local_decision", "cancelled"])("keeps %s management reachable after draft changes", (status) => {
     const operation: ImageSetImageOperation = { id: "operation", row_version: 1, state: status, kind: "image", phase: "model_image",
       wait_closed: false, error: null, is_mock: true, model: "mock", request_id: null, cost_state: null, cost_actual: null, usage: null };
     const round: ImageSetGeneration = { id: "round", image_set_id: context.set_id, context_id: context.id, workflow_mode: "reference_guided",
@@ -120,7 +120,16 @@ describe("image operation access and risk acknowledgement", () => {
       renderToStaticMarkup(createElement(GenerateStep, { context, selected: [], onSelect: vi.fn(), disabled,
         actionDisabled: false, operation, round, action }));
       expect(captured.buttons.length).toBeGreaterThan(0);
-      expect(captured.buttons.every((button) => !button.disabled)).toBe(true);
+      if (status === "cancelled") {
+        expect(captured.buttons[0].children).toBe("按原方案重新生成");
+        expect(Boolean(captured.buttons[0].disabled)).toBe(disabled);
+        captured.buttons = [];
+        renderToStaticMarkup(createElement(GenerateStep, { context, selected: [], onSelect: vi.fn(), disabled,
+          actionDisabled: false, operation: { ...operation, cost_state: "unconfirmed" }, round, action }));
+        expect(captured.buttons).toHaveLength(0);
+      } else {
+        expect(captured.buttons.every((button) => !button.disabled)).toBe(true);
+      }
       expect(state.server.confirmed_prompt_version_id).toBeNull();
     }
   });

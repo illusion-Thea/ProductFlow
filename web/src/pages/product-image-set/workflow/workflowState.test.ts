@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ImageSetSlotDraft } from "../../../lib/imageSetWorkflowTypes";
-import { draftInput, needsManualPlanSave, restoreWorkflowDraft, shouldPollWorkflow, workflowDraftKey, workflowProgress } from "./workflowState";
+import { retryAcknowledged, draftInput, needsManualPlanSave, restoreWorkflowDraft, shouldPollWorkflow, workflowDraftKey, workflowProgress } from "./workflowState";
 
 const server: ImageSetSlotDraft = { environment: "a".repeat(64), set_id: "root", context_id: "context", item_id: "slot",
   id: "draft", row_version: 2, reference_asset_id: null, copy: "服务器文案", visual_prompt: "服务器提示词",
@@ -35,4 +35,11 @@ describe("slot draft and displayed steps", () => {
     expect(workflowProgress(server, undefined, false, true)).toBe(0);
     expect(shouldPollWorkflow()).toBe(false);
   });
+});
+
+it("passes earlier risks only on explicitly confirmed retries", () => {
+  expect(retryAcknowledged("retry", "failed", true)).toBe(true);
+  expect(retryAcknowledged("retry", "failed", false)).toBe(false);
+  expect(retryAcknowledged("retry", "unknown", false)).toBe(true);
+  expect(retryAcknowledged("cancel", "unknown", true)).toBe(false);
 });

@@ -5,6 +5,7 @@ import { ArrowRight, Plus } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { useI18n } from "../lib/preferences";
 import { api } from "../lib/api";
+import { WorkflowReceiptContext } from "./product-image-set/workflow/useWorkflowPending";
 import { ReferenceWorkflowWorkspace } from "./product-image-set/workflow/ReferenceWorkflowWorkspace";
 import { useWorkflowContexts } from "./product-image-set/workflow/useWorkflowContexts";
 import { workflowT } from "./product-image-set/workflow/messages";
@@ -40,6 +41,7 @@ function ImageSetWorkbench() {
   const workflowContexts = useWorkflowContexts(state.id);
   const workflowEnabled = workflowCapabilities.data?.reference_guided_enabled === true;
   const [referenceMode, setReferenceMode] = useState(() => sessionStorage.getItem("productflow.image-set.workbench-mode") === "reference");
+  const [visibleReceipt, showReceipt] = useState<string>();
   const generation = useImageSetGeneration(state, !referenceMode);
   function chooseReferenceMode(enabled: boolean) {
     setReferenceMode(enabled);
@@ -134,8 +136,12 @@ function ImageSetWorkbench() {
             </Flex>
             {state.dirty && <Typography.Text type="secondary">{t("sets.unsaved")}</Typography.Text>}
             {state.notice && <Alert type="success" showIcon title={state.notice} />}
-            {state.pending && <Alert type="warning" showIcon title={t("sets.pendingWrite")}
-              description={<Button loading={state.busy} onClick={state.resolveWrite}>{t("sets.resolveWrite")}</Button>} />}
+            {state.pending && (!state.pendingKey
+              ? <Alert type="error" showIcon title={workflowT("receiptUnavailable")} />
+              : state.pendingKey === visibleReceipt
+              ? <Typography.Text type="secondary">{workflowT("pendingLocation")}</Typography.Text>
+              : <Alert type="warning" showIcon title={t("sets.pendingWrite")}
+                description={<Button loading={state.busy} onClick={state.resolveWrite}>{t("sets.resolveWrite")}</Button>} />)}
             {state.recoveredId && <Typography.Link href={`/product-images?set=${state.recoveredId}`} target="_blank" rel="noreferrer">
               {t("sets.recoveredSet")}</Typography.Link>}
             {state.conflict && <Alert type="warning" showIcon title={t("sets.conflict")}
@@ -179,16 +185,18 @@ function ImageSetWorkbench() {
           </Tooltip>
         </div>
       </aside>
-      {referenceMode ? <ReferenceWorkflowWorkspace key={state.id ?? "draft"} enabled={workflowEnabled} contexts={workflowContexts}
-        activeGeneration={generation.activeStatus}
-        shared={{ id: state.id, revision: state.server?.draft_revision, initialImage: images[0]?.url, dirty: state.dirty,
-          blocked: disabled || state.dirty || state.conflict,
-          initialSlots: buildPlans(draft, {}).map((row) => ({ item_id: row.id, kind: row.kind, number: row.number,
-            width: draft.sizes[groupOf(row.kind)].width, height: draft.sizes[groupOf(row.kind)].height })) }}
-        preparation={{ busy: state.busy, blocked: state.locked || state.pending || state.conflict || !images.length || !state.loaded,
-          run: state.planActions.perform,
-          saveSharedInputs: async () => state.dirty || !state.server ? state.planActions.saveDraft() : state.server }}
-        onLegacy={() => chooseReferenceMode(false)} /> : demo ? <ResultsPanel demo={demo} items={results} hasImages={images.length > 0}
+      {referenceMode ? <WorkflowReceiptContext.Provider value={{ key: state.pendingKey, show: showReceipt }}>
+        <ReferenceWorkflowWorkspace key={state.id ?? "draft"} enabled={workflowEnabled} contexts={workflowContexts}
+          activeGeneration={generation.activeStatus}
+          shared={{ id: state.id, revision: state.server?.draft_revision, initialImage: images[0]?.url, dirty: state.dirty,
+            blocked: disabled || state.dirty || state.conflict,
+            initialSlots: buildPlans(draft, {}).map((row) => ({ item_id: row.id, kind: row.kind, number: row.number,
+              width: draft.sizes[groupOf(row.kind)].width, height: draft.sizes[groupOf(row.kind)].height })) }}
+          preparation={{ busy: state.busy, blocked: state.locked || state.pending || state.conflict || !images.length || !state.loaded,
+            run: state.planActions.perform,
+            saveSharedInputs: async () => state.dirty || !state.server ? state.planActions.saveDraft() : state.server }}
+          onLegacy={() => chooseReferenceMode(false)} />
+      </WorkflowReceiptContext.Provider> : demo ? <ResultsPanel demo={demo} items={results} hasImages={images.length > 0}
         onDemo={toggleDemo} onHistory={() => setHistoryOpen(true)} onAssociate={() => setAssociationOpen(true)}
         onEdit={setEditId} onVersion={selectVersion}
         onFeedback={(id, feedback) => setResults((current) => current.map((item) => item.id === id ? updateFeedback(item, feedback) : item))} />

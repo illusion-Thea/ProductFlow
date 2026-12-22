@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 
 export async function verifyReferenceRevision({ api, evaluate, click, wait, step, fill, screenshot,
-  root, context, config, writes, reload, cdp }) {
+  root, context, config, writes, reload, cdp, setFile, draftPath }) {
   const panel = "document.querySelector('.set-workflow-panel')", dialog = "document.querySelector('[role=dialog]')";
   const item = context.snapshot.items[0].item_id;
   const viewKey = `productflow.workflow.view:${root.id}:${context.id}:${item}`;
@@ -16,13 +17,69 @@ export async function verifyReferenceRevision({ api, evaluate, click, wait, step
     await wait(() => evaluate(`sessionStorage.getItem(${JSON.stringify(viewKey)})===${JSON.stringify(id)}`), "persist exact viewed version");
     await wait(() => evaluate(`${panel}?.innerText.includes('正在查看 V${version}')`), "viewed version label");
   }
-  await step(3);
+  async function loseReceipt(suffix, method = "POST") {
+    await evaluate(`(() => {const original=window.fetch;window.fetch=async(...args)=>{
+      const response=await original(...args);
+      if(args[1]?.method===${JSON.stringify(method)} && String(args[0]).endsWith(${JSON.stringify(suffix)}) && response.ok) {
+        window.fetch=original;throw new TypeError('synthetic lost receipt');
+      }
+      return response;
+    };})()`);
+  }
+  async function recover() {
+    await wait(() => evaluate(`${panel}?.innerText.includes('本槽提交结果尚未核验')`), "scoped receipt retained");
+    assert.equal(await evaluate(`[...document.querySelectorAll('button')].filter(e=>e.getClientRects().length && /核验原提交|核验上次提交/.test(e.innerText)).length`), 1);
+    await click("核验原提交", panel);
+    await wait(() => evaluate(`!${panel}?.innerText.includes('本槽提交结果尚未核验')`), "scoped receipt resolved");
+  }
+  const uploads = () => writes.filter(row => row.url.endsWith("/reference-assets")).length;
+  const before = uploads(), original = await api(draftPath(0));
+  await step(0); await loseReceipt("/reference-assets");
+  await setFile([resolve(config.root, "target.png")]);
+  await wait(() => evaluate(`${panel}?.innerText.includes('本槽提交结果尚未核验')`), "target upload receipt lost");
+  await click("下一张", panel);
+  await wait(() => evaluate("document.querySelector('.set-config')?.innerText.includes('核验上次提交')"), "global fallback on another slot");
+  await click("上一张", panel); await step(3);
+  await recover();
+  await wait(() => evaluate(`${panel}?.innerText.includes('使用已上传目标图')`), "recovered upload available in review step");
+  assert.equal((await api(draftPath(0))).reference_asset_id, original.reference_asset_id);
+  assert.equal(uploads(), before + 1);
   const v1 = (await history())[0];
+  await loseReceipt("/image-revisions");
   await click("以查看版本为修改基准", panel);
+  await recover();
   await wait(() => evaluate(`${panel}?.innerText.includes('修改基准：V1')`), "chosen source");
   await fill('textarea[aria-label="本次修改要求"]', "背景改为浅蓝色，只改背景，保留商品与文字。");
+  const id = (await draft()).id;
+  const backup = () => evaluate(`JSON.parse(sessionStorage.getItem(${JSON.stringify(pointerKey + ":" + id)}))`);
+  const saves = () => writes.filter(row => row.method === "PATCH" && row.url.endsWith("/image-revisions/" + id)).length;
+  const beforeSave = saves();
+  await loseReceipt("/image-revisions/" + id, "PATCH");
   await click("保存改稿草稿", panel);
-  await wait(async () => (await draft()).natural_language_feedback.includes("浅蓝色"), "saved natural language");
+  await recover();
+  const committed = await draft();
+  assert(committed.natural_language_feedback.includes("浅蓝色"));
+  await wait(async () => (await backup())?.dirty === false, "committed revision save reconciled");
+  assert.equal((await backup()).baseVersion, committed.row_version);
+  assert.equal(saves(), beforeSave + 1);
+  assert(!await evaluate(`${panel}.innerText.includes('服务器草稿已更新')`));
+  // A later local edit while a save receipt is missing must survive the page-level resolver.
+  await fill('textarea[aria-label="本次修改要求"]', "背景改为浅蓝色，保留原文字。");
+  await loseReceipt("/image-revisions/" + id, "PATCH");
+  await click("保存改稿草稿", panel);
+  await wait(() => evaluate(`${panel}?.innerText.includes('本槽提交结果尚未核验')`), "second PATCH lost");
+  await wait(async () => (await draft()).row_version > committed.row_version, "second PATCH committed");
+  const changed = { ...await backup(), natural_language_feedback: "回执之后的新输入" };
+  await evaluate(`sessionStorage.setItem(${JSON.stringify(pointerKey + ":" + id)}, ${JSON.stringify(JSON.stringify(changed))})`);
+  await reload(); await step(0);
+  await click("核验上次提交", "document.querySelector('.set-config')");
+  await wait(() => evaluate("!document.querySelector('.set-config').innerText.includes('核验上次提交')"), "fallback resolved PATCH");
+  await step(3);
+  await wait(() => evaluate(`${panel}?.innerText.includes('服务器草稿已更新')`), "real conflict preserved");
+  assert.deepEqual(await backup(), changed);
+  assert.equal(await evaluate(`document.querySelector('textarea[aria-label="本次修改要求"]').value`), changed.natural_language_feedback);
+  assert.equal(saves(), beforeSave + 2);
+  await click("使用服务器版本", panel);
   const initial = await draft();
   await click("下一张", panel); await click("上一张", panel); await step(3);
   await reload(); await step(3);

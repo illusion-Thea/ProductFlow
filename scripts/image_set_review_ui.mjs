@@ -47,10 +47,50 @@ export async function verifyResultReviews({ api, evaluate, click, wait, step, fi
   await wait(() => evaluate(`!document.querySelector('textarea[aria-label="本次修改要求"]')?.disabled`), "editable chosen base");
   await fill('textarea[aria-label="本次修改要求"]', "保留我手写的修改要求。");
   const beforeAppend = writes.length;
-  await wait(() => evaluate(`(() => {const box=${section}?.querySelector('.ant-collapse input[type=checkbox]');if(!box||box.disabled)return false;box.click();return true;})()`), "select a concrete review observation");
+  const selected = (await reports(v1))[0];
+  await wait(() => evaluate(`${section}?.innerText.includes(new Date('${selected.created_at}').toLocaleString("zh-CN"))`), "latest report displayed");
+  for (const index of [0, 1]) {
+    await wait(() => evaluate(`(() => {
+      const box = ${section}?.querySelectorAll('.ant-collapse input[type=checkbox]')[${index}];
+      if (!box || box.disabled) return false;
+      box.click(); return true;
+    })()`), "check an issue on the latest report");
+  }
+  // Simulate another tab appending reports using only read responses. Keep the real saved report intact.
+  await evaluate(`(() => {
+    const original = window.fetch, selected = ${JSON.stringify(selected)};
+    const rows = Array.from({length:20}, (_, i) => ({...selected, id:crypto.randomUUID(), model:'page-' + i}));
+    rows.push(selected);
+    window.reviewCount = 20;
+    window.fetch = async (...args) => {
+      const url = new URL(args[0], location.href);
+      const response = await original(...args);
+      if (url.pathname.endsWith('/' + selected.document.composite_id + '/review-status')) {
+        const data = await response.json();
+        return Response.json({...data, artifact_revision:data.artifact_revision + window.reviewCount});
+      }
+      if (url.pathname.endsWith('/' + selected.document.composite_id + '/reviews') && url.searchParams.has('offset')) {
+        const start = Number(url.searchParams.get('offset'));
+        const page = rows.slice(-window.reviewCount).slice(start, start+20);
+        if (start === 20) page.unshift(rows[19]); // Two fetched pages share one report.
+        window.reviewPage = window.reviewCount + ':' + start;
+        return Response.json(page);
+      }
+      return response;
+    };
+  })()`);
+  await wait(() => evaluate(`${section}?.innerText.includes('加载更早版本') && window.reviewPage==='20:0'`), "selected report now twentieth");
+  await evaluate("window.reviewCount=21");
+  await wait(() => evaluate(`window.reviewPage==='21:0' && !${section}?.querySelector('.ant-spin-spinning')`), "selected report pushed off first page");
+  const checked = () => evaluate(`${section}.querySelectorAll('.ant-collapse input:checked').length`);
+  assert.equal(await checked(), 2);
+  await click("加载更早版本", section);
+  await wait(() => evaluate(`window.reviewPage==='21:20' && !${section}?.innerText.includes('加载更早版本')`), "second page merged");
+  assert.equal(await checked(), 2);
   await click("将选中问题加入改稿要求", section);
   await wait(() => evaluate(`document.querySelector('textarea[aria-label="本次修改要求"]')?.value.includes('来自成图 V1 的检查报告')`), "append review evidence to retained draft");
   assert(await evaluate(`document.querySelector('textarea[aria-label="本次修改要求"]').value.startsWith('保留我手写的修改要求。')`));
+  assert(await evaluate(`document.querySelector('textarea[aria-label="本次修改要求"]').value.includes('${selected.id}')`));
   assert.equal(writes.length, beforeAppend, "adding selected issues must not save, rewrite or generate");
   await evaluate("localStorage.setItem('productflow.theme','dark')"); await reload(); await step(3);
   await wait(() => evaluate(`${section}?.innerText.includes('文件核验（程序读取）')`), "report survives reload in dark theme");

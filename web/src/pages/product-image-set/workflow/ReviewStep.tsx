@@ -59,7 +59,7 @@ export function ReviewStep({ context, itemId, viewed, slotDraft, slot, disabled,
       : <Typography.Text type="secondary">{w("noResult")}</Typography.Text>}
     {revision.loading && <Spin />}
     {revision.error && <Alert type="error" title={revision.error} action={<Button onClick={revision.refresh}>{w("refresh")}</Button>} />}
-    {[...revision.pending.rows, ...revision.imagePending.rows.filter((r) => !revision.pending.rows.some((p) => p.key === r.key))].map((intent) =>
+    {[...revision.pending.rows, ...revision.imagePending.rows].map((intent) =>
       <Alert key={intent.key} type="warning" title={w("pending")} action={<Button loading={revision.busy} onClick={() => run(revision.resolve(intent.key))}>{w("resolve")}</Button>} />)}
     {server && input && <>
       <Alert type="info" title={w("revisionBase", { version: server.source_composite.version_no })} description={w("baseFixed")} />

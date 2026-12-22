@@ -161,6 +161,13 @@ server version on the separate input-adoption path, which updates the backup and
 selection and V1/V2 switching through the Hook/UI, including refresh and conflicting server versions; helper-only tests
 cannot detect an opening path that bypasses restoration. These actions retain the existing feature-switch restrictions.
 
+Derive the receipt handler from route and scope independently of write conflicts. Resolve each retained key once
+in its original panel when mounted, otherwise offer page-level recovery for the same key. If the receipt is
+unreadable, preserve it and show recovery guidance while writes stay blocked. Preserve recovered uploads until
+explicitly used. Only revision PATCH can return the unchanged version. On recovery, mark a matching draft clean
+only if the receipt covers the local base and no newer server version is cached. Preserve differing edits and
+their original conflict baseline. Confirmed retries carry the scoped acknowledgement even when an older call caused the risk.
+
 Revision writes use preparation scope; image confirmation uses image scope. Confirmed receipts match exact revision version,
 preflight hash and nested context/item, while candidate selection also matches the selected prompt ID. Resolve original UUIDs
 without repeating model dispatch. Feedback and setting current remain independent existing server actions, and downloads
@@ -177,6 +184,10 @@ scope and selected image hash before displaying it; refresh history when the art
 `ResultReviewPanel` only submits on an explicit check/recheck. It separates program file facts from model observations,
 retains immutable history and exposes existing scoped receipt/retry/recovery actions. Missing capability and failed checks
 do not disable image downloads, feedback or revision editing. Old reports have no deterministic file-check claim.
+
+Keep the explicitly selected report in component memory when it leaves the loaded pages. Prefer a refreshed row
+with the same ID. Deduplicate overlapping pages by report ID for display only, keeping the first occurrence and
+the original page offsets. Unselected views follow the latest report.
 
 Selected issue/unverifiable observations append to local natural-language feedback only when the chosen revision source
 matches the viewed image. Preserve typed text; no implicit source switch, save, rewrite or image submission. Feedback and

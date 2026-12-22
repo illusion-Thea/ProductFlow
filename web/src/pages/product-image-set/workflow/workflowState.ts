@@ -1,8 +1,12 @@
 import type { ImageSetSlotDraft } from "../../../lib/imageSetWorkflowTypes";
-import type { WorkflowOperationSummary, WorkflowStatus } from "../../../lib/imageSetWorkflowExecutionTypes";
+import type { WorkflowAction, WorkflowOperationSummary, WorkflowStatus } from "../../../lib/imageSetWorkflowExecutionTypes";
 
 export type WorkflowStep = 0 | 1 | 2 | 3;
 export type WorkflowSlotStatus = WorkflowStatus["items"][number];
+
+export function retryAcknowledged(action: WorkflowAction, state?: WorkflowOperationSummary["state"], risk = false) {
+  return action === "retry" && (state === "unknown" || risk);
+}
 
 export function workflowRunning(operation: WorkflowOperationSummary | null | undefined) {
   return Boolean(operation && ["queued", "running"].includes(operation.state));
