@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isResultReview, isResultReviewStatus, reviewCategories, type ResultReview } from "./imageSetReview";
 import type { ImageSetWorkflowContext } from "./imageSetWorkflowTypes";
-import { appendReviewFeedback } from "../pages/product-image-set/workflow/reviewFeedback";
+import { appendReviewFeedback, reviewHistory } from "../pages/product-image-set/workflow/reviewFeedback";
 
 const id = (n: number) => `${String(n).padStart(8, "0")}-1111-4111-8111-111111111111`;
 const sha = "a".repeat(64);
@@ -52,4 +52,27 @@ describe("version-bound image reviews", () => {
     const passed = { ...report, document: { ...report.document, items: report.document.items.map((i) => ({ ...i, status: "pass" as const })) } };
     expect(appendReviewFeedback(original, passed, [0, 1], 2)).toBe(original);
   });
+});
+
+it("keeps the checked report across a page shift, without duplicating it or leaking into another composite", () => {
+  const rows = Array.from({ length: 21 }, (_, index) => ({ ...report, id: id(index + 20) }));
+  const selected = rows[20];
+  const first = rows.slice(0, 20);
+  const viewed = { id: report.document.composite_id, sha256: report.composite_sha256 };
+  expect(reviewHistory(first, viewed).report).toBe(first[0]);
+  const overlap = [...first, { ...first[19] }, selected];
+  expect(reviewHistory(overlap, viewed).options).toEqual(rows);
+  expect(reviewHistory(overlap, viewed, first[19]).report).toBe(first[19]);
+  expect(reviewHistory(overlap, viewed, selected).options).toEqual(rows);
+  expect(overlap).toHaveLength(22);
+  const shifted = reviewHistory(first, viewed, selected);
+  expect(shifted.report).toBe(selected);
+  expect(shifted.options).toEqual(rows);
+  expect(appendReviewFeedback("手写", shifted.report!, [0, 1], 1)).toContain(selected.id);
+  const updated = { ...selected, historical: true };
+  const next = reviewHistory([...first, updated], viewed, selected);
+  expect(next.report).toBe(updated);
+  expect(next.options).toHaveLength(21);
+  expect(reviewHistory([], { ...viewed, id: id(99) }, selected).report).toBeUndefined();
+  expect(reviewHistory([], { ...viewed, sha256: "b".repeat(64) }, selected).options).toEqual([]);
 });

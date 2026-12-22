@@ -12,17 +12,20 @@ from productflow_backend.infrastructure.db.execution_models import (
 )
 
 
-def uncertain_request_ids(session: Session, root_id: str) -> list[str]:
-    calls = select(ExecutionAttempt.operation_id).join(ExecutionStage).join(ModelCall).where(
+def uncertain_call_ids():
+    return select(ExecutionAttempt.operation_id).join(ExecutionStage).join(ModelCall).where(
         ModelCall.transport_kind == "real",
         or_(ModelCall.outcome == "unknown", and_(
             ModelCall.outcome == "pending", ExecutionOperation.state.not_in(["queued", "running"]),
         )),
     ).correlate(ExecutionOperation)
+
+
+def uncertain_request_ids(session: Session, root_id: str) -> list[str]:
     return list(session.scalars(select(ExecutionOperation.id).where(
         ExecutionOperation.image_set_id == root_id,
         ExecutionOperation.image_set_workflow_task.is_(None),
-        or_(ExecutionOperation.state == "unknown", ExecutionOperation.id.in_(calls)),
+        or_(ExecutionOperation.state == "unknown", ExecutionOperation.id.in_(uncertain_call_ids())),
     )))
 
 

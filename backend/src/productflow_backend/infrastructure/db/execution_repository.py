@@ -195,9 +195,17 @@ def idempotent(
     payload: dict[str, Any],
     action: Callable[[], tuple[int, dict[str, Any]]],
     prepare: Callable[[], None] | None = None,
+    legacy_payload: dict[str, Any] | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Reserve before hydrating mutable input. An ambiguous commit is never retried here."""
     digest = canonical_hash(payload)
+
+    def matches(record: RequestIdempotency) -> bool:
+        return record.payload_sha256 == digest or (
+            legacy_payload is not None and record.response_json is not None
+            and record.payload_sha256 == canonical_hash(legacy_payload)
+        )
+
     if prepare is not None:
         existing = session.scalar(
             select(RequestIdempotency).where(
@@ -210,7 +218,7 @@ def idempotent(
             if request_is_closed(existing):
                 session.rollback()
                 return 409, {"detail": "submission_closed"}
-            conflict = existing.payload_sha256 != digest
+            conflict = not matches(existing)
             result = existing.response_status, existing.response_json
             session.rollback()
             if conflict:
@@ -243,7 +251,7 @@ def idempotent(
         if request_is_closed(row):
             session.rollback()
             return 409, {"detail": "submission_closed"}
-        if row.payload_sha256 != digest:
+        if not matches(row):
             raise ExecutionConflict("idempotency_payload_conflict")
         if row.response_json is not None:
             response = row.response_status, row.response_json

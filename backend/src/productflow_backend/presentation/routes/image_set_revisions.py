@@ -79,7 +79,10 @@ def save_draft(image_set_id: UUID, draft_id: UUID, payload: RevisionDraftEdit, i
 
     code, response = idempotent(session, actor=actor,
         route=f"image_sets:{image_set_id}:image-revisions:{draft_id}:update",
-        key=str(idempotency_key), payload=payload.model_dump(mode="json"), action=action)
+        key=str(idempotency_key), payload=payload.model_dump(mode="json"), action=action,
+        # Earlier receipts predate this field. An explicit empty string still clears feedback.
+        legacy_payload=payload.model_dump(mode="json", exclude={"natural_language_feedback"})
+        if payload.natural_language_feedback is None else None)
     return JSONResponse(response, status_code=code)
 
 

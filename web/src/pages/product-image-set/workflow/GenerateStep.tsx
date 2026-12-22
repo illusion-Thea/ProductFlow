@@ -14,10 +14,13 @@ export function GenerateStep({ context, selected, onSelect, disabled, actionDisa
   const { t } = useI18n();
   const labels = { cancel: "cancel", retry: "retry", "close-wait": "closeWait", "resume-local": "resumeLocal", "end-local": "endLocal" } as const;
   const actions: ImageSetGenerationAction[] = [];
+  const retryOriginal = operation?.state === "cancelled" && operation.kind === "image" && operation.cost_state === null
+    && round?.workflow_mode === "reference_guided" && round.kind === "whole"
+    && round.items.some((item) => item.operation?.id === operation.id && !item.composite);
   if (operation && !round?.cancel_requested) {
     if (["queued", "running", "dispatch_blocked"].includes(operation.state)) actions.push("cancel");
     if (operation.state === "unknown") actions.push(operation.wait_closed ? "retry" : "close-wait");
-    if (operation.state === "failed") actions.push("retry");
+    if (operation.state === "failed" || retryOriginal) actions.push("retry");
     if (operation.state === "awaiting_local_decision") actions.push("resume-local", "end-local", "cancel");
   }
   return <div className="set-workflow-step"><Typography.Paragraph>{w(operation ? "frozenInputs" : "generationInputs")}</Typography.Paragraph>
@@ -32,7 +35,7 @@ export function GenerateStep({ context, selected, onSelect, disabled, actionDisa
         {operation.request_id && <Typography.Paragraph copyable>{operation.request_id}</Typography.Paragraph>}
         {operation.cost_state === "unconfirmed" && <p>{w("cost")}</p>}
         <Flex gap="small" wrap>{actions.map((name) => <Button key={name} size="small"
-          disabled={actionDisabled || name === "retry" && disabled} onClick={() => action(name)}>{w(labels[name])}</Button>)}</Flex>
+          disabled={actionDisabled || name === "retry" && disabled} onClick={() => action(name)}>{w(retryOriginal ? "retryOriginal" : labels[name])}</Button>)}</Flex>
       </>} />}
     <Typography.Paragraph type="secondary">{w("busyOther")}</Typography.Paragraph>
   </div>;

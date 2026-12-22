@@ -136,11 +136,11 @@ def test_local_storage_recovery_retains_attempt_and_never_calls_model(client, mo
     assert len(history(client, url)) == (0 if end else 1)
 
 
-def test_quota_is_shared_across_slots_and_unknown_is_not_refunded(client, monkeypatch):
+def real_text_binding(monkeypatch, limit):
     from productflow_backend.infrastructure.db.models import ProviderBinding, ProviderProfile
 
     monkeypatch.setattr(get_settings(), "execution_stub_only", False)
-    monkeypatch.setattr(get_settings(), "image_set_real_request_limit", 1)
+    monkeypatch.setattr(get_settings(), "image_set_real_request_limit", limit)
     with get_session_factory()() as session, session.begin():
         profile = ProviderProfile(
             name="mock transport quota",
@@ -152,6 +152,57 @@ def test_quota_is_shared_across_slots_and_unknown_is_not_refunded(client, monkey
         session.flush()
         binding = session.scalar(select(ProviderBinding).where(ProviderBinding.purpose == "text"))
         binding.provider_kind, binding.provider_profile_id = "openai", profile.id
+
+
+@pytest.mark.parametrize("task", ["analysis", "rewrite", "review"])
+def test_cancelled_unknown_requires_acknowledgement_only_in_its_scope(client, monkeypatch, task):
+    from test_image_set_reference_generation import execution_ids
+
+    root, ctx, url, draft, composite, revision = sources(client)
+    real_text_binding(monkeypatch, 3)
+    prefix = f"/api/image-sets/{root['id']}"
+    path = url.removesuffix("/draft") + "/analyses"
+    payload = {"expected_draft_id": draft["id"], "expected_draft_version": draft["row_version"]}
+    if task == "rewrite":
+        path = f"{prefix}/image-revisions/{revision}/prompt-rewrites"
+        payload["expected_revision_version"] = 1
+    if task == "review":
+        path, payload = f"{prefix}/composites/{composite}/reviews", {}
+
+    class Lost:
+        def send(self, permit):
+            raise TimeoutError("injected")
+
+    first = client.post(path, headers=wh(client), json=payload)
+    assert first.status_code == 202, first.text
+    original = first.json()["operation_id"]
+    run_model(original, Lost())
+    assert act(client, root, original, "cancel").status_code == 200
+    item = client.get(f"{prefix}/workflow-contexts/{ctx['id']}/status").json()["items"][0]
+    risk = {"can_submit": True, "requires_acknowledgement": True}
+    safe = {"can_submit": True, "requires_acknowledgement": False}
+    assert item["preparation_admission"] == item["rewrite_admission"] == (safe if task == "review" else risk)
+    check = client.get(f"{prefix}/composites/{composite}/review-status").json()
+    assert check["admission"] == (risk if task == "review" else safe)
+    before = execution_ids()
+    assert client.post(path, headers=wh(client), json=payload).status_code == 409
+    assert execution_ids() == before
+    key = wh(client)
+    payload["acknowledge_possible_duplicate_charge"] = True
+    accepted = client.post(path, headers=key, json=payload)
+    assert accepted.status_code == 202, accepted.text
+    assert client.post(path, headers=key, json=payload).json() == accepted.json()
+    for _ in range(2):
+        run_model(accepted.json()["operation_id"], Lost())
+    assert count_calls() == 2
+    summary = operation(client, root, original)
+    assert (summary["state"], summary["request_outcome"], summary["cost_state"]) == (
+        "cancelled", "unknown", "unconfirmed"
+    )
+
+
+def test_quota_is_shared_across_slots_and_unknown_is_not_refunded(client, monkeypatch):
+    real_text_binding(monkeypatch, 1)
     root, ctx, url, draft = setup(client)
     first = submit(client, url, draft).json()["operation_id"]
     other_url = draft_url(root, ctx, 1)

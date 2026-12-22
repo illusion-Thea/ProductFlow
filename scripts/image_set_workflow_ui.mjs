@@ -208,7 +208,7 @@ try {
     root, context, draftPath, setFile, config, writes, reload }));
   const { verifyReferenceRevision } = await import("./image_set_revision_ui.mjs");
   passed.push(await verifyReferenceRevision({ api, evaluate, click, wait, step, fill, screenshot,
-    root, context, config, writes, reload, cdp }));
+    root, context, config, writes, reload, cdp, setFile, draftPath }));
   const { verifyResultReviews } = await import("./image_set_review_ui.mjs");
   passed.push(await verifyResultReviews({ api, evaluate, click, wait, step, fill, screenshot,
     root, context, writes, reload, cdp }));
@@ -341,7 +341,34 @@ try {
   }
   await navigate(`${web}/product-images?set=${historical.root}`); await readyPanel();
   await assertSource(currentPath);
+  const pendingKey = "productflow.image-set.pending.v2";
+  const savedPending = await evaluate(`sessionStorage.getItem('${pendingKey}')`);
+  assert.deepEqual(JSON.parse(savedPending ?? "[]"), []);
+  const beforeChecks = writes.length;
+  async function simulatePending(raw) {
+    await evaluate(`(() => {
+      const raw=${JSON.stringify(raw)};
+      if(raw===null)sessionStorage.removeItem('${pendingKey}');else sessionStorage.setItem('${pendingKey}',raw);
+      window.dispatchEvent(new Event("productflow-image-set-intents-changed"));
+    })()`);
+  }
+  await simulatePending("{");
+  await wait(() => evaluate("document.querySelector('.set-config')?.innerText.includes('提交记录不可用')"), "damaged receipt guidance");
+  assert(await evaluate("[...document.querySelectorAll('.set-config button')].find(e=>e.textContent==='保存草稿').disabled"));
+  assert(!await evaluate("document.querySelector('.set-config').innerText.includes('核验上次提交')"));
+  assert.equal(await evaluate(`sessionStorage.getItem('${pendingKey}')`), "{");
+  const oldItem = historical.draft_path.split("/").at(-2);
+  await simulatePending(JSON.stringify([{ key: await evaluate("crypto.randomUUID()"), environment: context.environment,
+    route: `image_sets:${historical.root}:workflow:${historical.old_context}:${oldItem}:save`, payloadHash: "a".repeat(64),
+    scope: { rootId: historical.root, contextId: historical.old_context, itemId: oldItem, group: "preparation" } }]));
+  await wait(() => evaluate("document.querySelector('.set-config')?.innerText.includes('核验上次提交')"), "fallback for other context");
   await chooseContext("ArrowDown", historical.old_context); await assertSource(originalPath);
+  await reload();
+  await wait(() => evaluate("document.querySelector('.set-workflow-panel')?.innerText.includes('核验原提交')"), "local resolver after context reload");
+  assert(!await evaluate("document.querySelector('.set-config').innerText.includes('核验上次提交')"));
+  await simulatePending(savedPending);
+  assert.equal(writes.length, beforeChecks);
+  passed.push("damaged-receipt-blocks-writes-and-context-switch-restores-single-resolver");
   const oldDraft = await api(historical.draft_path);
   const oldVersions = await api(historical.draft_path.replace(/draft$/, "prompt-versions"));
   assert.equal(oldDraft.reference_asset_id, null);

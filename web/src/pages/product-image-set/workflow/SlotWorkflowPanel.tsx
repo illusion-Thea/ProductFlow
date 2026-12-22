@@ -3,7 +3,7 @@ import { Alert, Button, Flex, Modal, Spin, Steps, Typography, theme } from "antd
 import type { WorkflowAction } from "../../../lib/imageSetWorkflowExecutionTypes";
 import type { ImageSetWorkflowContext } from "../../../lib/imageSetWorkflowTypes";
 import { useSlotWorkflow } from "./useSlotWorkflow";
-import { workflowProgress, needsManualPlanSave, type WorkflowSlotStatus, type WorkflowStep } from "./workflowState";
+import { retryAcknowledged, workflowProgress, needsManualPlanSave, type WorkflowSlotStatus, type WorkflowStep } from "./workflowState";
 import { ReferenceStep } from "./ReferenceStep";
 import { PlanStep } from "./PlanStep";
 import { PlanHistory } from "./PlanHistory";
@@ -70,13 +70,15 @@ export function SlotWorkflowPanel({ context, itemId, title, index, count, slot, 
   }
   async function action(name: WorkflowAction) {
     if (!operation) return;
-    const acknowledge = name === "retry" && operation.state === "unknown";
+    const admission = operation.task === "prompt_rewrite" ? slot?.rewrite_admission : slot?.preparation_admission;
+    const acknowledge = retryAcknowledged(name, operation.state, admission?.requires_acknowledgement);
     if (name === "retry" && !await modal.confirm({ title: w("retryTitle"), content: w("retryBody"), okText: w("continue"), cancelText: w("back") })) return;
     state.action(operation, name, acknowledge);
   }
   async function imageAction(name: ImageSetGenerationAction) {
     if (!position?.operation) return;
-    if (name === "retry" && !await modal.confirm({ title: w("retryTitle"), content: w("retryBody"), okText: w("continue"), cancelText: w("back") })) return;
+    const retryTitle = position.operation.state === "cancelled" ? "retryOriginal" : "retryTitle";
+    if (name === "retry" && !await modal.confirm({ title: w(retryTitle), content: w("retryBody"), okText: w("continue"), cancelText: w("back") })) return;
     try { await image.action(position.operation, name, name === "retry" && (position.operation.state === "unknown" || round?.has_uncertain_request === true)); }
     catch { /* Display the scoped error. */ }
   }
@@ -90,7 +92,7 @@ export function SlotWorkflowPanel({ context, itemId, title, index, count, slot, 
       {state.loading && <Spin description={w("loading")} />}
       {state.error && <Alert type="error" title={state.error} showIcon action={<Button size="small" onClick={state.refresh}>{w("refresh")}</Button>} />}
       {image.error && <Alert type="error" title={image.error} showIcon />}
-      {image.pending.rows.filter((row) => !state.pending.rows.some((other) => other.key === row.key)).map((intent) => <Alert key={intent.key}
+      {image.pending.rows.map((intent) => <Alert key={intent.key}
         type="warning" title={w("pending")} action={<Button size="small" loading={image.busy}
           onClick={() => { void image.resolve(intent.key).catch(() => undefined); }}>{w("resolve")}</Button>} />)}
       {state.notice && <Alert type="success" title={state.notice} showIcon />}

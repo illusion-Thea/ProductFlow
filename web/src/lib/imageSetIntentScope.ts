@@ -21,6 +21,15 @@ export function imageSetIntentScope(route: string, hint?: ImageSetIntentScope): 
   return hint ?? { rootId, group: "shared" };
 }
 
+// Mutually exclusive writes can have different recovery handlers.
+export function workflowReceiptOwner(route: string, scope?: ImageSetIntentScope) {
+  if (!scope?.contextId || !scope.itemId) return "shared";
+  const parts = route.split(":");
+  if (parts[2] === "image-revisions" || parts[4] === "image-revisions") return "revision";
+  if (parts[2] === "workflow" && parts[5] === "generate") return "image";
+  return scope.group;
+}
+
 export function imageSetScopesConflict(a: ImageSetIntentScope, b: ImageSetIntentScope): boolean {
   if (a.rootId !== b.rootId) return a.rootId === "create" || b.rootId === "create";
   if (a.group === "shared" || b.group === "shared") return true;

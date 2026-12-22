@@ -5,7 +5,8 @@ import { isRevisionDraft } from "../../../lib/imageSetGenerationContracts";
 import type { ImageSetComposite, ImageSetRevisionDraft, ImageSetRevisionInput } from "../../../lib/types";
 import type { ImageSetSlotDraft, ImageSetWorkflowContext } from "../../../lib/imageSetWorkflowTypes";
 import { useWorkflowPending } from "./useWorkflowPending";
-import { restoreRevisionInput, revisionInput, type RevisionInput } from "./revisionDraftState";
+import { cacheRevision, recoverWorkflowRevision, restoreRevisionInput, revisionInput, workflowRevisionPointer,
+  type RevisionInput } from "./revisionDraftState";
 import { workflowT as w } from "./messages";
 
 export function useReferenceRevision(context: ImageSetWorkflowContext, itemId: string, artifactRevision: number | undefined,
@@ -13,10 +14,10 @@ export function useReferenceRevision(context: ImageSetWorkflowContext, itemId: s
   const root = context.set_id;
   const scope = { rootId: root, contextId: context.id, itemId, group: "preparation" as const };
   const imageScope = { ...scope, group: "image" as const };
-  const pending = useWorkflowPending(context.environment, scope);
-  const imagePending = useWorkflowPending(context.environment, imageScope);
-  const pointer = `productflow.workflow.revision:${context.environment}:${root}:${context.id}:${itemId}`;
-  const [draftId, setDraftId] = useState<string | null>(() => sessionStorage.getItem(pointer));
+  const pending = useWorkflowPending(context.environment, scope, "revision");
+  const imagePending = useWorkflowPending(context.environment, imageScope, "revision");
+  const pointer = workflowRevisionPointer(context.environment, root, context.id, itemId);
+  const draftId = sessionStorage.getItem(pointer);
   const cache = useQueryClient();
   const key = ["image-set-revision", root, draftId];
   const query = useQuery({ queryKey: key, enabled: Boolean(draftId), retry: false,
@@ -42,8 +43,8 @@ export function useReferenceRevision(context: ImageSetWorkflowContext, itemId: s
     setLocal({ id, input: value }); sessionStorage.setItem(backup(id), JSON.stringify(value));
   }
   function openDraft(value: ImageSetRevisionDraft) {
-    setDraftId(value.id); sessionStorage.setItem(pointer, value.id);
-    cache.setQueryData(["image-set-revision", root, value.id], value);
+    sessionStorage.setItem(pointer, value.id);
+    cacheRevision(cache, value);
   }
   function adopt(value: ImageSetRevisionDraft) {
     openDraft(value); remember(value.id, revisionInput(value));
@@ -94,12 +95,14 @@ export function useReferenceRevision(context: ImageSetWorkflowContext, itemId: s
       adopt(accepted.draft);
     }),
     resolve: (id: string) => perform(async () => {
+      const intent = api.pendingImageSetWrite(id);
       const result = await api.resolveImageSetWrite(id);
       if (result.status === "committed") {
         const value = result.response;
         const candidate = isRevisionDraft(value) ? value : value && typeof value === "object" && "draft" in value ? value.draft : null;
-        if (isRevisionDraft(candidate) && candidate.context_id === context.id && candidate.item_id === itemId) {
-          openDraft(candidate);
+        if (intent && isRevisionDraft(candidate) && candidate.context_id === context.id && candidate.item_id === itemId) {
+          const savedId = recoverWorkflowRevision(cache, intent, candidate);
+          if (savedId) setLocal((previous) => previous?.id === savedId ? undefined : previous);
         }
       }
     }, true),

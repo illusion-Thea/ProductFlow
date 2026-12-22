@@ -4,6 +4,8 @@ import { useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../../lib/api";
 import { imageSetIntentsChanged } from "../../lib/imageSetIntent";
 import { isWorkflowDraft, isWorkflowReference } from "../../lib/imageSetWorkflowContracts";
+import { cacheRevision, recoverWorkflowRevision } from "./workflow/revisionDraftState";
+import { workflowT } from "./workflow/messages";
 import { retainWorkflowUpload } from "./workflow/recoveredUpload";
 import { executionErrorMessage } from "../../lib/executionErrors";
 import { compositionPointerKey, isCompositionDraft, isRevisionDraft, revisionPointerKey } from "../../lib/imageSetGenerationContracts";
@@ -14,9 +16,9 @@ import { resolveRetainedUpload, retainOtherUploads, uploadOneByOne, type Retaine
 
 interface Editor { id: string | null; draft: ImageSetDraft; baseVersion: number; dirty: boolean; loaded: boolean }
 const cacheKey = (id: string | null) => `productflow.image-set.draft:${id ?? "new"}`;
-function hasPendingWrite(rootId?: string | null) {
-  try { return api.pendingImageSetWrites().some((row) => !rootId || !row.scope || row.scope.rootId === rootId || row.scope.rootId === "create"); }
-  catch { return true; } // Keep writes blocked while a damaged receipt is unresolved.
+function pendingWrite(rootId?: string | null) {
+  try { return api.pendingImageSetWrites().find((row) => !rootId || !row.scope || row.scope.rootId === rootId || row.scope.rootId === "create"); }
+  catch { return null; } // Keep writes blocked while a damaged receipt is unresolved.
 }
 function cachedEditor(id: string | null, record?: ImageSetDetail): Editor {
   const fallback = { id, draft: normalizeDraft(record?.draft ?? createDraft()), baseVersion: record?.row_version ?? 0,
@@ -41,7 +43,8 @@ export function useImageSet() {
   const [editor, setEditor] = useState<Editor>(() => cachedEditor(id));
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [pending, setPending] = useState(() => hasPendingWrite(id));
+  const [receipt, setPending] = useState(() => pendingWrite(id));
+  const pending = receipt !== undefined;
   const [recoveredId, setRecoveredId] = useState<string | null>(null);
   const [failedUpload, setFailedUpload] = useState<RetainedUpload | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -65,7 +68,7 @@ export function useImageSet() {
   const conflict = Boolean(server && editor.loaded && editor.dirty && editor.baseVersion !== server.row_version);
 
   useEffect(() => {
-    const refresh = () => setPending(hasPendingWrite(id));
+    const refresh = () => setPending(pendingWrite(id));
     refresh();
     window.addEventListener(imageSetIntentsChanged, refresh);
     window.addEventListener("storage", refresh);
@@ -107,7 +110,7 @@ export function useImageSet() {
       }
       if (failure instanceof ApiError && failure.status === 401) void queryClient.invalidateQueries({ queryKey: ["verified-session"] });
     },
-    onSettled: () => { setPending(hasPendingWrite(id)); inFlight.current = false; },
+    onSettled: () => { setPending(pendingWrite(id)); inFlight.current = false; },
   });
 
   function perform(work: () => Promise<void>) {
@@ -170,7 +173,7 @@ export function useImageSet() {
             // Avoid allocating a full-size browser bitmap just to upload a high-resolution original.
           },
           submit: (current, file, replaceId) => api.uploadImageSetAssets(current, [file], replaceId),
-          isUncertain: hasPendingWrite,
+          isUncertain: () => pendingWrite() !== undefined,
           describeError: (failure) => failure instanceof Error && /[\u4e00-\u9fff]/.test(failure.message)
             ? failure.message : executionErrorMessage(failure, t),
           onRecord: adopt,
@@ -203,7 +206,9 @@ export function useImageSet() {
   }
   function resolveWrite() {
     perform(async () => {
-      const intent = api.pendingImageSetWrites().find((row) => !row.scope || !id || row.scope.rootId === id || row.scope.rootId === "create");
+      if (receipt === null) throw new Error(workflowT("receiptUnavailable"));
+      if (!receipt) return;
+      const intent = api.pendingImageSetWrite(receipt.key);
       if (!intent) return;
       const outcome = await api.resolveImageSetWrite(intent.key);
       if (outcome.status === "committed" && outcome.response) {
@@ -226,8 +231,13 @@ export function useImageSet() {
           void queryClient.invalidateQueries({ queryKey: ["image-set-status", record.id] });
         } else if (revisionDraft) {
           const draft = revisionDraft;
-          queryClient.setQueryData(["image-set-revision", draft.image_set_id, draft.id], draft);
-          sessionStorage.setItem(revisionPointerKey(draft.image_set_id, draft.source_composite.id), draft.id);
+          if (draft.context_id && draft.item_id) {
+            recoverWorkflowRevision(queryClient, intent, draft);
+            window.dispatchEvent(new Event(imageSetIntentsChanged));
+          } else {
+            cacheRevision(queryClient, draft);
+            sessionStorage.setItem(revisionPointerKey(draft.image_set_id, draft.source_composite.id), draft.id);
+          }
         } else if (compositionDraft) {
           const draft = compositionDraft;
           queryClient.setQueryData(["image-set-composition", draft.image_set_id, draft.id], draft);
@@ -286,7 +296,7 @@ export function useImageSet() {
       originalBytes: asset.byte_size, processedBytes: asset.processed_byte_size ?? undefined,
       width: asset.width, height: asset.height })),
     error: error || (detailQuery.error || statusQuery.error ? t("sets.loadFailed") : ""), setError, notice,
-    pending, recoveredId, conflict, locked, busy: mutation.isPending, failedUpload, clearing,
+    pending, pendingKey: receipt?.key, recoveredId, conflict, locked, busy: mutation.isPending, failedUpload, clearing,
     uploadRequest,
     uploadDisabledReason: locked ? t(status?.active_planning_operation_id ? "sets.planningLocked" : "sets.analysisLocked") : pending ? t("sets.pendingWrite")
       : conflict ? t("sets.conflict") : !editor.loaded ? t("sets.loading") : undefined,

@@ -74,11 +74,16 @@ it("verifies the exact scoped revision version, selected candidate and preflight
     removeItem: (key: string) => { values.delete(key); },
   }; };
   const store = storage();
+  const update = await beginImageSetIntent(storage(), "a".repeat(64), `image_sets:${id(2)}:image-revisions:${id(1)}:update`,
+    { expected_draft_version: 5 }, scope);
+  expect(isImageSetIntentResponse(scoped, update)).toBe(true);
+  expect(isImageSetIntentResponse({ ...scoped, row_version: 6 }, update)).toBe(true);
+  for (const row_version of [4, 7]) expect(isImageSetIntentResponse({ ...scoped, row_version }, update)).toBe(false);
   const selected = await beginImageSetIntent(store, "a".repeat(64), `image_sets:${id(2)}:image-revisions:${id(1)}:prompt-selection`,
     { expected_draft_version: 4, prompt_version_id: id(5) }, scope);
   expect(readImageSetIntents(store)[0]).toEqual(selected);
   expect(isImageSetIntentResponse(scoped, selected)).toBe(true);
-  for (const patch of [{ row_version: 6 }, { selected_prompt_version_id: id(6) }, { context_id: id(6) }, { item_id: id(6) }])
+  for (const patch of [{ row_version: 4 }, { row_version: 6 }, { selected_prompt_version_id: id(6) }, { context_id: id(6) }, { item_id: id(6) }])
     expect(isImageSetIntentResponse({ ...scoped, ...patch }, selected)).toBe(false);
   const accepted = await beginImageSetIntent(storage(), "a".repeat(64), `image_sets:${id(2)}:image-revisions:${id(1)}:confirm`,
     { expected_draft_version: 5, input_sha256: "b".repeat(64) }, { ...scope, group: "image" });

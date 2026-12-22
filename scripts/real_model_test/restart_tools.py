@@ -22,26 +22,36 @@ def write_json(path: Path, value: dict) -> None:
     temporary.replace(path)
 
 
+def _require(condition: bool, message: str) -> None:
+    if not condition:
+        raise RuntimeError(message)
+
+
+def validate_manager_manifest(data: dict, code: Path, sha: str) -> None:
+    _require(data["source_sha"] == sha and Path(data["code_root"]) == code, "Manager source does not match manifest")
+
+
 def validate_source(code: Path, sha: str, digest: str | None = None) -> None:
     """Validate the actual loadable tree, including staged changes and extra source files, before stopping."""
     manifest = code / "source-manifest.json"
     if manifest.is_file():
         source = json.loads(manifest.read_text(encoding="utf-8"))
-        assert source["base_source_sha"] == sha, "Unexpected frozen base"
+        _require(source["base_source_sha"] == sha, "Unexpected frozen base")
         calculated = hashlib.sha256(json.dumps(source["files"], sort_keys=True).encode()).hexdigest()
-        assert calculated == source["source_tree_sha256"], "Invalid frozen manifest"
-        assert digest is None or calculated == digest, "Unexpected frozen build"
+        _require(calculated == source["source_tree_sha256"], "Invalid frozen manifest")
+        _require(digest is None or calculated == digest, "Unexpected frozen build")
         expected = source["files"]
         actual = {p.relative_to(code).as_posix() for p in code.rglob("*")
                   if p.is_file() and "__pycache__" not in p.relative_to(code).parts and p != manifest}
-        assert actual == set(expected), "Frozen package contains missing or extra files"
+        _require(actual == set(expected), "Frozen package contains missing or extra files")
         for name, checksum in expected.items():
             path = (code / name).resolve()
-            assert path.is_relative_to(code.resolve()), "Frozen path escapes package"
-            assert hashlib.sha256(path.read_bytes()).hexdigest() == checksum, f"Frozen file changed: {name}"
+            _require(path.is_relative_to(code.resolve()), "Frozen path escapes package")
+            _require(hashlib.sha256(path.read_bytes()).hexdigest() == checksum, f"Frozen file changed: {name}")
         return
-    assert digest is None, "Frozen package manifest missing"
-    assert subprocess.check_output(["git", "-C", str(code), "rev-parse", "HEAD"], text=True).strip() == sha
+    _require(digest is None, "Frozen package manifest missing")
+    head = subprocess.check_output(["git", "-C", str(code), "rev-parse", "HEAD"], text=True).strip()
+    _require(head == sha, "Unexpected Git HEAD")
     subprocess.run(["git", "-C", str(code), "diff", "HEAD", "--exit-code", "--quiet"], check=True)
     tracked = set(subprocess.check_output(["git", "-C", str(code), "ls-files", "-z"], text=True).split("\0"))
     # Scan import/build roots directly so .gitignore cannot hide an added loadable source.
@@ -49,7 +59,7 @@ def validate_source(code: Path, sha: str, digest: str | None = None) -> None:
         for path in (code / folder).rglob("*"):
             relative = path.relative_to(code)
             if path.is_file() and "__pycache__" not in relative.parts:
-                assert relative.as_posix() in tracked, f"Untracked runtime input: {relative}"
+                _require(relative.as_posix() in tracked, f"Untracked runtime input: {relative}")
 
 
 def validate_manager_source(source: str, code: Path, sha: str, build: str) -> None:
@@ -57,10 +67,11 @@ def validate_manager_source(source: str, code: Path, sha: str, build: str) -> No
     assignments = {node.targets[0].id: node.value for node in ast.parse(source).body
                    if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)}
     target = assignments["CODE"]
-    assert isinstance(target, ast.Call) and isinstance(target.func, ast.Name) and target.func.id == "Path"
-    assert Path(ast.literal_eval(target.args[0])).resolve() == code.resolve(), "Manager selects another source"
-    assert ast.literal_eval(assignments["SHA"]) == sha, "Manager selects another base"
-    assert ast.literal_eval(assignments["BUILD"]) == build, "Manager selects another build"
+    _require(isinstance(target, ast.Call) and isinstance(target.func, ast.Name) and target.func.id == "Path",
+             "Invalid manager source path")
+    _require(Path(ast.literal_eval(target.args[0])).resolve() == code.resolve(), "Manager selects another source")
+    _require(ast.literal_eval(assignments["SHA"]) == sha, "Manager selects another base")
+    _require(ast.literal_eval(assignments["BUILD"]) == build, "Manager selects another build")
 
 
 def process_birth(pid: int) -> int:
@@ -228,6 +239,7 @@ class Restart:
 def recovering_restart(manager, evidence: Path, *, recover: Callable = resume_services,
                        identity: Callable = process_birth) -> Iterator[Restart]:
     data = manager.read(manager.ROOT / "manifest.json")
+    validate_manager_manifest(data, manager.CODE, manager.SHA)
     validate_source(manager.CODE, manager.SHA, data.get("source_tree_sha256"))
     manager.environment()  # Configuration errors must also precede shutdown.
     restart = Restart(manager, evidence, recover, identity)

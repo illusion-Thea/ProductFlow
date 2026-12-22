@@ -11,9 +11,9 @@ from productflow_backend.application.image_sets.generation_queries import get_co
 from productflow_backend.application.image_sets.reference_assets import get_reference
 from productflow_backend.application.image_sets.revision_sources import image_operation, inherited_inputs
 from productflow_backend.application.image_sets.workflow_contexts import get_context
+from productflow_backend.application.image_sets.workflow_execution import workflow_admissions
 from productflow_backend.config import get_settings
 from productflow_backend.domain.errors import BusinessError
-from productflow_backend.domain.image_set_workflow_execution import BLOCKING_STATES, blocks_workflow_submission
 from productflow_backend.domain.model_execution import ExecutionConflict, canonical_hash
 from productflow_backend.infrastructure.db.execution_models import ExecutionArtifact, ExecutionOperation
 from productflow_backend.infrastructure.db.image_set_workflow_models import (
@@ -112,17 +112,9 @@ def review_status(session: Session, root_id: str, composite_id: str) -> dict:
         and settings.image_set_execution_enabled
         and root.archived_at is None
     )
-    risk = False
-    for state, closed in session.execute(
-        scoped.with_only_columns(
-            ExecutionOperation.state,
-            ExecutionOperation.wait_closed_at,
-        ).where(ExecutionOperation.state.in_(BLOCKING_STATES))
-    ):
-        if blocks_workflow_submission(state, closed is not None, True):
-            available = False
-        elif blocks_workflow_submission(state, closed is not None):
-            risk = True
+    item_id = composite.image_set_item_id
+    admission = workflow_admissions(session, scoped, [item_id], available)[item_id]
+    available = admission["can_submit"]
     provider_error, model = None, None
     try:
         model = provider_snapshot(session)["model"]
@@ -151,7 +143,7 @@ def review_status(session: Session, root_id: str, composite_id: str) -> dict:
         item_id=composite.image_set_item_id,
         composite_id=composite_id,
         operation=summaries(session, [latest], editable=root.archived_at is None)[latest.id] if latest else None,
-        admission={"can_submit": available, "requires_acknowledgement": risk},
+        admission={**admission, "can_submit": available},
         provider_error=provider_error,
         model=model,
         reference_available=bool(source_prompt and source_prompt.reference_asset_id),

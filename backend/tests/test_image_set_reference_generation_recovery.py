@@ -97,3 +97,78 @@ def test_preflight_risk_is_advisory_and_admission_rechecks_current_ledger(client
     refreshed, risk = preflight(client, ctx, url, draft)
     assert risk["has_uncertain_request"] is True
     assert refreshed["preflight_sha256"] == payload["preflight_sha256"]
+
+
+def test_cancel_before_image_dispatch_can_explicitly_retry_same_position(client):
+    from test_image_set_analysis import count_calls
+    from test_image_set_generation_recovery import act
+
+    root, ctx, url, draft = setup(client)
+    payload, _ = preflight(client, ctx, url, confirmed(client, url, draft))
+    receipt = generate(client, url, payload).json()
+    generation, original = receipt["generation"], receipt["operation_id"]
+    cancelled = act(client, root, generation, 0, "cancel").json()["items"][0]["operation"]
+    assert cancelled["state"] == "cancelled" and count_calls() == 0
+    path = f"/api/image-sets/{root['id']}/generations/{generation['id']}/operations/{original}/retry"
+    body, key = {"expected_operation_version": cancelled["row_version"]}, wh(client)
+    result = client.post(path, headers=key, json=body)
+    assert result.status_code == 200, result.text
+    assert client.post(path, headers=key, json=body).json() == result.json()
+    assert client.post(path, headers=wh(client), json=body).status_code == 409
+    current = result.json()["items"][0]["operation"]["id"]
+    with get_session_factory()() as session:
+        old, new = (session.get(ExecutionOperation, op) for op in (original, current))
+        assert old.state == "cancelled" and new.parent_operation_id == old.id
+        assert new.input_snapshot_json == old.input_snapshot_json
+    for op in (original, current, current):
+        finish_image(op)
+    assert count_calls() == 1
+    assert round_detail(client, root, generation)["items"][0]["composite"]
+
+
+def test_cancel_after_image_dispatch_does_not_enable_undispatched_retry(client):
+    from test_image_set_generation_recovery import act
+
+    root, ctx, url, draft = setup(client)
+    payload, _ = preflight(client, ctx, url, confirmed(client, url, draft))
+    receipt = generate(client, url, payload).json()
+
+    class Lost:
+        def send(self, permit):
+            raise UnknownProviderOutcome("injected")
+
+    finish_image(receipt["operation_id"], Lost())
+    generation = receipt["generation"]
+    assert act(client, root, generation, 0, "cancel").status_code == 200
+    before = execution_ids()
+    assert act(client, root, generation, 0, "retry", acknowledge_possible_duplicate_charge=True).status_code == 409
+    assert execution_ids() == before
+
+
+def test_claimed_first_image_can_be_cancelled_twice_without_dispatching_old_claim(client, monkeypatch):
+    from test_image_set_analysis import count_calls, stages
+    from test_image_set_generation_recovery import act
+
+    from productflow_backend.application.execution.dispatch import authorize_dispatch, claim_stage
+    from productflow_backend.config import get_settings
+
+    root, ctx, url, draft = setup(client)
+    payload, _ = preflight(client, ctx, url, confirmed(client, url, draft))
+    receipt = generate(client, url, payload).json()
+    generation, current = receipt["generation"], receipt["operation_id"]
+    settings = get_settings()
+    for _ in range(2):
+        stage = stages(current, "model_image")[0]
+        token = claim_stage(stage.id, stage.schedule_generation, settings.execution_environment_id,
+                            settings.execution_release_id)
+        assert token and act(client, root, generation, 0, "cancel").status_code == 200
+        assert authorize_dispatch(stage.id, token) is None
+        with monkeypatch.context() as off:
+            off.setattr(settings, "image_set_reference_workflow_enabled", False)
+            assert act(client, root, generation, 0, "retry").status_code == 403
+        retry = act(client, root, generation, 0, "retry")
+        assert retry.status_code == 200, retry.text
+        current = retry.json()["items"][0]["operation"]["id"]
+    assert count_calls() == 0
+    finish_image(current)
+    assert count_calls() == 1

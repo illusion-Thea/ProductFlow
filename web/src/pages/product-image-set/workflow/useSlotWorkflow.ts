@@ -128,7 +128,7 @@ export function useSlotWorkflow(context: ImageSetWorkflowContext, itemId: string
       const outcome = await api.resolveImageSetWrite(intentKey);
       if (outcome.status === "committed") {
         const result = outcome.response;
-        if (isWorkflowReference(result, root, context.environment)) { keepReference(result); setNotice(w("uploadRecovered")); return; }
+        if (isWorkflowReference(result, root, context.environment)) { retainWorkflowUpload(result, scope); setNotice(w("uploadRecovered")); return; }
         // Recover only the server record. Preserve newer local edits and let CAS/conflict UI reconcile them.
         if (isWorkflowDraft(result, root, context.id, itemId, context.environment)) {
           if (input && input.draftId === result.id && input.copy === result.copy && input.prompt === result.visual_prompt

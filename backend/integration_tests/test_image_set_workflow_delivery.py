@@ -649,3 +649,31 @@ def test_review_competing_admission_and_immutable_reports_through_real_queue(cli
         assert all(call.modality == 'text' for call in calls(ids))
     finally:
         stop(workers)
+
+
+def test_cancelled_queued_first_image_retries_once_on_existing_position(client):
+    from test_image_set_generation_recovery import act
+    from test_image_set_reference_generation import confirmed, generate, preflight
+
+    root, ctx, url, draft = setup(client)
+    payload, _ = preflight(client, ctx, url, confirmed(client, url, draft))
+    first = generate(client, url, payload).json()
+    generation = first["generation"]
+    old = first["operation_id"]
+    cancelled = act(client, root, generation, 0, "cancel").json()["items"][0]["operation"]
+    path = f"/api/image-sets/{root['id']}/generations/{generation['id']}/operations/{old}/retry"
+
+    def retry():
+        return client.post(path, headers=wh(client), json={"expected_operation_version": cancelled["row_version"]})
+
+    results = parallel(retry, retry)
+    assert sorted(r.status_code for r in results) == [200, 409], [r.text for r in results]
+    position = next(r.json()["items"][0] for r in results if r.status_code == 200)
+    assert position["id"] == first["generation_item_id"]
+    current = position["operation"]["id"]
+    workers = start_workers()
+    try:
+        drain([current])
+    finally:
+        stop(workers)
+    assert not calls([old]) and len(calls([current])) == 1

@@ -1,3 +1,4 @@
+import { workflowReceiptOwner } from "./imageSetIntentScope";
 import { describe, expect, it } from "vitest";
 import { beginImageSetIntent, clearImageSetIntent, imageSetIntentKey, imageSetIntentsKey, readImageSetIntents } from "./imageSetIntent";
 
@@ -65,4 +66,14 @@ describe("independent slot submission intents", () => {
       expect(storage.getItem(imageSetIntentsKey)).toBe(raw);
     }
   });
+});
+
+it("uses the receipt route to separate recovery from mutual exclusion", () => {
+  const prep = { rootId: root, itemId: one, contextId: context, group: "preparation" as const };
+  expect(workflowReceiptOwner(`image_sets:${root}:reference-assets`, prep)).toBe("preparation");
+  expect(workflowReceiptOwner(route(one, "save"), prep)).toBe("preparation");
+  expect(workflowReceiptOwner(`image_sets:${root}:composites:${two}:image-revisions`, prep)).toBe("revision");
+  expect(workflowReceiptOwner(`image_sets:${root}:image-revisions:${two}:confirm`, { ...prep, group: "image" })).toBe("revision");
+  expect(workflowReceiptOwner(route(one, "generate"), { ...prep, group: "shared" })).toBe("image");
+  expect(workflowReceiptOwner(route(one))).toBe("shared");
 });

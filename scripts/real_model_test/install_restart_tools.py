@@ -6,6 +6,16 @@ import ast
 from pathlib import Path
 from uuid import uuid4
 
+_OLD_CHECK = "    assert data['source_sha'] == SHA and Path(data['code_root']) == CODE\n"
+_PREVIOUS_CHECK = (
+    "    if data['source_sha'] != SHA or Path(data['code_root']) != CODE:\n"
+    "        raise RuntimeError('Manager source does not match manifest')\n"
+)
+_START_CHECK = (
+    "    from restart_tools import validate_manager_manifest\n"
+    "    validate_manager_manifest(data, CODE, SHA)\n"
+)
+
 
 def patch_manager(source: str) -> str:
     tree = ast.parse(source)
@@ -13,7 +23,8 @@ def patch_manager(source: str) -> str:
     lines = source.splitlines(keepends=True)
     old = "".join(lines[start.lineno - 1:start.end_lineno])
     if "start_missing(" in old:
-        return source.replace("    validate_source(CODE, SHA)\n",
+        updated = old.replace(_OLD_CHECK, _START_CHECK, 1).replace(_PREVIOUS_CHECK, _START_CHECK, 1)
+        return source.replace(old, updated, 1).replace("    validate_source(CODE, SHA)\n",
                               "    validate_source(CODE, SHA, data.get('source_tree_sha256'))\n", 1).replace(
             "                  lambda: write(ROOT / 'manifest.json', data), process_birth)",
             "                  process_birth)", 1)
@@ -25,8 +36,8 @@ def patch_manager(source: str) -> str:
         "def start():\n"
         "    from restart_tools import process_birth, start_missing, validate_source\n"
         "    data = read(ROOT / 'manifest.json')\n"
-        "    assert data['source_sha'] == SHA and Path(data['code_root']) == CODE\n"
-        "    validate_source(CODE, SHA, data.get('source_tree_sha256'))\n"
+        + _START_CHECK
+        + "    validate_source(CODE, SHA, data.get('source_tree_sha256'))\n"
         "    env = environment()\n"
         + commands
         + "    def launch(name, cmd):\n"
@@ -38,7 +49,8 @@ def patch_manager(source: str) -> str:
     lines[start.lineno - 1:start.end_lineno] = [updated]
     result = "".join(lines)
     old_write = "    path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding='utf-8')"
-    assert result.count(old_write) == 1, "Unexpected manager write function"
+    if result.count(old_write) != 1:
+        raise RuntimeError("Unexpected manager write function")
     result = result.replace(old_write, "    from restart_tools import write_json\n    write_json(path, value)")
     ast.parse(result)
     return result
