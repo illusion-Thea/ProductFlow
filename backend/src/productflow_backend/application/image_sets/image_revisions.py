@@ -103,11 +103,16 @@ def update_draft(session: Session, root_id: str, draft_id: str, version: int,
     draft = lock_draft(session, root_id, draft_id, version)
     inherited = inherited_inputs(session, get_composite(session, root_id, draft.source_composite_id))
     chosen = selected_evidence(inherited["evidence_pool"], asset_ids)
+    selected_ids = [asset["id"] for asset in chosen]
+    if (draft.context_id and draft.prompt == prompt and draft.selected_asset_ids_json == selected_ids
+            and (copy is None or copy == draft.copy_override)
+            and (natural_language_feedback is None or natural_language_feedback == draft.natural_language_feedback)):
+        return draft
     if copy is not None:
         if inherited.get("render_mode") != "native":
             raise BusinessValidationError("旧版分层图片请使用本地编辑文案，不在画面修订中改字")
         draft.copy_override = copy
-    draft.prompt, draft.selected_asset_ids_json = prompt, [asset["id"] for asset in chosen]
+    draft.prompt, draft.selected_asset_ids_json = prompt, selected_ids
     if natural_language_feedback is not None:
         draft.natural_language_feedback = natural_language_feedback
     draft.selected_prompt_version_id = None

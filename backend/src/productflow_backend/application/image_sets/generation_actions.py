@@ -75,6 +75,22 @@ def cancel_generation(session: Session, root_id: str, generation_id: str, expect
     return generation
 
 
+def cancelled_before_first_image(session: Session, generation, position, operation, attempt) -> bool:
+    if not (
+        generation.workflow_mode == "reference_guided" and generation.kind == "whole"
+        and operation.kind == "image" and operation.state == "cancelled"
+        and attempt.initial_outcome == "cancelled" and operation.input_hash == position.input_hash
+    ):
+        return False
+    from productflow_backend.infrastructure.db.composition_models import CompositeVersion
+
+    return not session.scalar(select(ModelCall.id).join(ExecutionStage).where(
+        ExecutionStage.attempt_id == attempt.id,
+    )) and not session.scalar(select(CompositeVersion.id).where(
+        CompositeVersion.image_set_generation_item_id == position.id,
+    ).limit(1))
+
+
 def generation_operation_action(
     session: Session, root_id: str, generation_id: str, operation_id: str, action: str, payload: dict, actor: str,
 ) -> ExecutionOperation:
@@ -101,8 +117,13 @@ def generation_operation_action(
 
                 require_workflow_enabled()
             attempt = session.scalar(select(ExecutionAttempt).where(ExecutionAttempt.operation_id == operation.id))
-            require_retry(operation.state, operation.wait_closed_at is not None,
-                          payload.get("acknowledge_possible_duplicate_charge", False), attempt.terminal_at)
+            acknowledge = payload.get("acknowledge_possible_duplicate_charge", False)
+            if cancelled_before_first_image(session, generation, position, operation, attempt):
+                from productflow_backend.application.image_sets.generation_admission import acknowledged_unknowns
+
+                acknowledged_unknowns(session, root_id, acknowledge)
+            else:
+                require_retry(operation.state, operation.wait_closed_at is not None, acknowledge, attempt.terminal_at)
             if has_blocking_item_operation(session, operation):
                 raise ExecutionConflict("同一图片位置还有未处理操作，请先核对")
             kind, snapshot = operation.kind, operation.input_snapshot_json
@@ -123,8 +144,7 @@ def generation_operation_action(
                 image_set_generation_item_id=operation.image_set_generation_item_id, snapshot=snapshot,
                 retry_of=attempt, parent_operation_id=operation.id,
                 authorization={**operation.authorization_snapshot_json, "actor_label": actor,
-                               "acknowledge_possible_duplicate_charge": payload.get(
-                                   "acknowledge_possible_duplicate_charge", False)},
+                               "acknowledge_possible_duplicate_charge": acknowledge},
                 stage_kinds=[("compose", "local_compose")] if kind == "local_composition" else None,
             )
             position.latest_operation_id = retried.id

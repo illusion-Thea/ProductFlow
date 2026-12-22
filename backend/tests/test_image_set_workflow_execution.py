@@ -275,3 +275,28 @@ def test_expired_claim_can_recover_but_dispatch_intent_never_redelivers_model(cl
     scan_deadlines(source_kind="image_set")
     run_model(identifier)
     assert operation(client, root, identifier)["state"] == "unknown" and count_calls() == 1
+
+
+def test_failed_retry_still_requires_earlier_unknown_acknowledgement(client):
+    root, _, url, draft = setup(client)
+
+    class Lost:
+        def send(self, permit):
+            raise UnknownProviderOutcome("injected")
+
+    class Invalid:
+        def send(self, permit):
+            return ImageSetAnalysisTransport.mock_response(permit, {"invalid": True})
+
+    original = submit(client, url, draft).json()["operation_id"]
+    run_model(original, Lost())
+    assert act(client, root, original, "close-wait").status_code == 200
+    second = submit(client, url, draft, acknowledge_possible_duplicate_charge=True).json()["operation_id"]
+    run_model(second, Invalid())
+    run_local(second)
+    assert operation(client, root, second)["state"] == "failed"
+    assert act(client, root, second, "retry").status_code == 409
+    accepted = act(client, root, second, "retry", acknowledge_possible_duplicate_charge=True)
+    assert accepted.status_code == 202 and accepted.json()["operation"]["parent_operation_id"] == second
+    run_model(accepted.json()["operation_id"])
+    assert count_calls() == 3

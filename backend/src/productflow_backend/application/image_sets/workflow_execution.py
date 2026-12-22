@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.orm import Session
 
 from productflow_backend.application.execution.recovery import act_on_operation
@@ -10,6 +10,7 @@ from productflow_backend.application.execution.submission import accept_operatio
 from productflow_backend.application.image_sets.analysis import require_execution_enabled, validate_real_budget
 from productflow_backend.application.image_sets.drafts import lock_image_set
 from productflow_backend.application.image_sets.generation_actions import cancel_operation
+from productflow_backend.application.image_sets.generation_admission import uncertain_call_ids
 from productflow_backend.application.image_sets.workflow_contexts import require_unarchived, require_workflow_enabled
 from productflow_backend.application.image_sets.workflow_inputs import build_inputs, source_matches
 from productflow_backend.domain.errors import NotFoundError
@@ -37,12 +38,32 @@ def scoped_operations(snapshot: dict):
     )
 
 
+def workflow_admissions(session: Session, scoped: Select, items, enabled: bool = True) -> dict:
+    """Aggregate the whole scope, including real dispatches left uncertain by cancellation."""
+    decisions = {item: {"can_submit": enabled, "requires_acknowledgement": False} for item in items}
+    op = ExecutionOperation
+    query = scoped.with_only_columns(op.image_set_item_id, op.state, op.wait_closed_at).where(or_(
+        op.state.in_(BLOCKING_STATES),
+        and_(op.state == "cancelled", op.id.in_(uncertain_call_ids())),
+    ))
+    for item, state, closed in session.execute(query):
+        if blocks_workflow_submission(state, closed is not None, True):
+            decisions[item]["can_submit"] = False
+        else:
+            decisions[item]["requires_acknowledgement"] = True
+    return decisions
+
+
 def require_available(session: Session, snapshot: dict, acknowledge: bool, *, exclude: str | None = None) -> None:
-    for operation in session.scalars(scoped_operations(snapshot).where(ExecutionOperation.state.in_(BLOCKING_STATES))):
-        if operation.id == exclude:
-            continue
-        if blocks_workflow_submission(operation.state, operation.wait_closed_at is not None, acknowledge):
-            raise ExecutionConflict("本槽准备或此版本检查仍有未解决操作，请先处理；其他槽位可继续")
+    query = scoped_operations(snapshot)
+    if exclude:
+        query = query.where(ExecutionOperation.id != exclude)
+    item = snapshot["item_id"]
+    admission = workflow_admissions(session, query, [item])[item]
+    if not admission["can_submit"]:
+        raise ExecutionConflict("本槽准备或此版本检查仍有未解决操作，请先处理；其他槽位可继续")
+    if admission["requires_acknowledgement"] and not acknowledge:
+        raise ExecutionConflict("此前请求结果未知，请明确确认可能重复计费后再提交")
 
 
 def require_workflow_retry(session: Session, root, operation, attempt, acknowledge: bool) -> None:

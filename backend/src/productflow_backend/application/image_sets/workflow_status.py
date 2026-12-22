@@ -8,14 +8,10 @@ from sqlalchemy.orm import Session, defer
 from productflow_backend.application.image_sets.drafts import get_image_set
 from productflow_backend.application.image_sets.status import ERROR_MESSAGES
 from productflow_backend.application.image_sets.workflow_contexts import get_context
-from productflow_backend.application.image_sets.workflow_execution import require_workflow_retry
+from productflow_backend.application.image_sets.workflow_execution import require_workflow_retry, workflow_admissions
 from productflow_backend.config import get_settings
 from productflow_backend.domain.errors import BusinessError
-from productflow_backend.domain.image_set_workflow_execution import (
-    BLOCKING_STATES,
-    PREPARATION_TASKS,
-    blocks_workflow_submission,
-)
+from productflow_backend.domain.image_set_workflow_execution import PREPARATION_TASKS
 from productflow_backend.domain.model_execution import canonical_hash
 from productflow_backend.infrastructure.db.execution_models import (
     ExecutionAttempt,
@@ -183,9 +179,8 @@ def workflow_status(session: Session, root_id: str, context_id: str) -> dict:
     scoped = select(ExecutionOperation).where(
         ExecutionOperation.image_set_id == root_id, ExecutionOperation.image_set_context_id == context_id
     )
-    preparations = latest_operations(
-        session, scoped.where(ExecutionOperation.image_set_workflow_task.in_(PREPARATION_TASKS))
-    )
+    preparation_scope = scoped.where(ExecutionOperation.image_set_workflow_task.in_(PREPARATION_TASKS))
+    preparations = latest_operations(session, preparation_scope)
     reviews = latest_operations(session, scoped.where(ExecutionOperation.image_set_workflow_task == "result_review"))
     images = latest_operations(
         session,
@@ -202,17 +197,7 @@ def workflow_status(session: Session, root_id: str, context_id: str) -> dict:
     settings = get_settings()
     can_submit = bool(settings.image_set_reference_workflow_enabled and settings.image_set_execution_enabled
                       and root.archived_at is None)
-    admissions = {identifier: {"can_submit": can_submit, "requires_acknowledgement": False} for identifier in drafts}
-    # Latest summaries cannot represent earlier closed unknowns. Derive admission from every relevant operation.
-    for identifier, state, closed in session.execute(scoped.with_only_columns(
-        ExecutionOperation.image_set_item_id, ExecutionOperation.state, ExecutionOperation.wait_closed_at,
-    ).where(ExecutionOperation.image_set_workflow_task.in_(PREPARATION_TASKS),
-            ExecutionOperation.state.in_(BLOCKING_STATES))):
-        decision = admissions[identifier]
-        if blocks_workflow_submission(state, closed is not None, True):
-            decision["can_submit"] = False
-        elif blocks_workflow_submission(state, closed is not None):
-            decision["requires_acknowledgement"] = True
+    admissions = workflow_admissions(session, preparation_scope, drafts, can_submit)
     values = summaries(session, [*preparations, *reviews, *images], editable=root.archived_at is None)
     prompt_heads = artifact_heads(session, ImageSetSlotPromptVersion, context_id)
     review_heads = artifact_heads(session, ImageSetResultReview, context_id)

@@ -211,6 +211,8 @@ confirmed prompt version. Confirmation revalidates provider, context, release, e
 creates one reference_guided/per_slot round and all frozen positions, then submits only the selected position. Other slots
 join that round with their own confirmed snapshots. Previously accepted positions use existing operation controls;
 cancelled/finished rounds remain historical and this first-image endpoint never silently starts a repeat round.
+The explicit retry action can continue the latest individually cancelled first image before dispatch when it has
+no model call or composite. Keep the original frozen input, attempt history, slot lock and existing admission checks.
 
 `reference_rebuild_v1` is independent of the legacy native compiler and planning style. The copy field is the exact final
 text source. Primary product evidence is mandatory; supplementary originals are explicitly selected, validated and ordered
@@ -252,8 +254,9 @@ Planned native/overlay revisions keep their existing default selections and comp
 The rewrite snapshot includes the selected composite, original copy/prompt, current revision copy/prompt and natural-language
 feedback. `slot_text_prompt_rewrite_v2` returns immutable change/preserve items, exact copy, edit prompt and conflicts.
 Completion does not change the draft. `/image-revisions/{id}/prompt-selection` applies only a successful, non-cancelled
-candidate with matching context/item/revision/source versions under the root lock and revision CAS. Manual saves clear the
-selected candidate; all edited inputs clear hash, result and input-summary preflight fields. JSON null and SQL NULL both
+candidate with matching context/item/revision/source versions under the root lock and revision CAS. After CAS, identical
+reference draft saves retain the version, candidate and preflight. Changed inputs clear the selected candidate and
+preflight fields. Only absent/null feedback permits an exact committed pre-feedback PATCH digest on replay. JSON null and SQL NULL both
 represent cleared optional preflight values. `rewrite_admission` shares the preparation mutex/risk ledger but permits an old
 context's explicitly selected result; initial `preparation_admission` still requires current shared inputs.
 
@@ -270,6 +273,9 @@ rewrite old snapshots or weaken initial admission to implement continuation.
 The focused reference-revision tests cover late/stale selection, source restoration, V1→V3 with V2 still current, cancelled
 continuation, optional originals and actual Images SDK multipart order/one request on success and unknown failure. Registered
 PG/Redis checks additionally cover selection races, exact-key admission replay, migration history hashes and real delivery.
+
+For both preparation and exact-version review, include cancelled operations with pending or unknown real calls in
+the existing scoped risk query. Recheck at admission under the root lock, including earlier calls on retry.
 
 ## S8 immutable exact-version reviews
 

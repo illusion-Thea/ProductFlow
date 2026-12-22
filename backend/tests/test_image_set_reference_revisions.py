@@ -81,6 +81,14 @@ def test_rewrite_explicit_selection_parent_current_and_one_image_request(client)
                           json={'expected_draft_version': draft['row_version']})
     assert checked.status_code == 200, checked.text
     draft = checked.json()
+    # A save after editing back to the same content preserves candidate provenance and preflight.
+    unchanged = {key: draft[key] for key in ("prompt", "copy", "selected_asset_ids", "natural_language_feedback")}
+    unchanged["expected_draft_version"] = draft["row_version"]
+    save_key = wh(client)
+    for headers in (save_key, save_key, wh(client)):
+        assert client.patch(prefix, headers=headers, json=unchanged).json() == draft
+    stale = {**unchanged, "expected_draft_version": draft["row_version"] - 1}
+    assert client.patch(prefix, headers=wh(client), json=stale).status_code == 409
     summary = draft['preflight']['input_summary']
     assert summary['source_composite_id'] == source['id'] and summary['image_count'] == 2
     key = wh(client)

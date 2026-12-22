@@ -284,3 +284,32 @@ def test_closed_unknown_revision_needs_acknowledgement_and_does_not_block_later_
     result = round_detail(client, root, generation)["items"][0]["composite"]
     edit_locally(client, root, result)
     assert count_calls() == 4
+
+
+def test_pre_workflow_revision_save_replays_only_the_original_payload(client, generation_ready):
+    from productflow_backend.domain.model_execution import canonical_hash
+    from productflow_backend.infrastructure.db.execution_models import RequestIdempotency
+
+    root = generation_ready
+    generation = start(client, root).json()
+    finish_image(generation["items"][0]["operation"]["id"])
+    source = round_detail(client, root, generation)["items"][0]["composite"]
+    prefix, draft = revision(client, root, source)
+    key = headers()
+    body = {"expected_draft_version": draft["row_version"], "prompt": "original prompt",
+            "selected_asset_ids": draft["selected_asset_ids"], "copy": None}
+    saved = client.patch(prefix, headers=key, json=body)
+    assert saved.status_code == 200, saved.text
+    assert client.patch(prefix, headers=key, json=body).json() == saved.json()
+    # Emulate the pre-upgrade ledger, when feedback was not part of RevisionDraftEdit.
+    with get_session_factory()() as session, session.begin():
+        row = session.scalar(select(RequestIdempotency).where(
+            RequestIdempotency.idempotency_key == key["Idempotency-Key"],
+        ))
+        legacy = {**body, "copy_text": body["copy"]}
+        del legacy["copy"]
+        row.payload_sha256 = canonical_hash(legacy)
+    assert client.patch(prefix, headers=key, json=body).json() == saved.json()
+    for change in ({"prompt": "changed"}, {"natural_language_feedback": "new"}, {"natural_language_feedback": ""}):
+        assert client.patch(prefix, headers=key, json={**body, **change}).status_code == 409
+    assert client.get(prefix).json() == saved.json()
